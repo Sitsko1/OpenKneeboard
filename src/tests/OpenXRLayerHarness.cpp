@@ -17,9 +17,11 @@
 #include <Windows.h>
 
 #include <d3d11_4.h>
-#include <dxgi1_2.h>
+#include <d3d12.h>
+#include <dxgi1_4.h>
 
 #define XR_USE_GRAPHICS_API_D3D11
+#define XR_USE_GRAPHICS_API_D3D12
 #include <openxr/openxr_platform.h>
 
 #include <algorithm>
@@ -196,6 +198,92 @@ const std::optional<std::pair<D3D_DRIVER_TYPE, std::string>>& ProbeResult() {
   return sResult;
 }
 
+///// D3D12 /////
+
+// On the feeder's adapter, so it is WARP when the feeder is.
+winrt::com_ptr<ID3D12Device> CreateDevice12(uint64_t luid) {
+  winrt::com_ptr<IDXGIFactory4> factory;
+  winrt::com_ptr<IDXGIAdapter> adapter;
+  winrt::com_ptr<ID3D12Device> device;
+  if (
+    FAILED(CreateDXGIFactory2(0, IID_PPV_ARGS(factory.put())))
+    || FAILED(factory->EnumAdapterByLuid(
+      std::bit_cast<LUID>(luid), IID_PPV_ARGS(adapter.put())))
+    || FAILED(D3D12CreateDevice(
+      adapter.get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(device.put())))) {
+    return nullptr;
+  }
+  return device;
+}
+
+struct Device12 {
+  winrt::com_ptr<ID3D12Device> mDevice;
+  winrt::com_ptr<ID3D12CommandQueue> mQueue;
+  winrt::com_ptr<ID3D12CommandAllocator> mAllocator;
+  winrt::com_ptr<ID3D12GraphicsCommandList> mList;
+  winrt::com_ptr<ID3D12Fence> mFence;
+  uint64_t mFenceValue {};
+};
+
+Device12 CreateSession12(uint64_t luid) {
+  Device12 ret {.mDevice = CreateDevice12(luid)};
+  Check(static_cast<bool>(ret.mDevice), "D3D12CreateDevice");
+  const D3D12_COMMAND_QUEUE_DESC queueDesc {
+    .Type = D3D12_COMMAND_LIST_TYPE_DIRECT};
+  CheckHR(
+    ret.mDevice->CreateCommandQueue(
+      &queueDesc, IID_PPV_ARGS(ret.mQueue.put())),
+    "CreateCommandQueue");
+  CheckHR(
+    ret.mDevice->CreateCommandAllocator(
+      D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(ret.mAllocator.put())),
+    "CreateCommandAllocator");
+  CheckHR(
+    ret.mDevice->CreateCommandList(
+      0,
+      D3D12_COMMAND_LIST_TYPE_DIRECT,
+      ret.mAllocator.get(),
+      nullptr,
+      IID_PPV_ARGS(ret.mList.put())),
+    "CreateCommandList");
+  CheckHR(ret.mList->Close(), "ID3D12GraphicsCommandList::Close");
+  CheckHR(
+    ret.mDevice->CreateFence(
+      0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(ret.mFence.put())),
+    "ID3D12Device::CreateFence");
+  return ret;
+}
+
+// Blocks until everything submitted to the queue so far has run.
+bool WaitForQueue(Device12& device) {
+  const auto value = ++device.mFenceValue;
+  return SUCCEEDED(device.mQueue->Signal(device.mFence.get(), value))
+    && SUCCEEDED(device.mFence->SetEventOnCompletion(value, nullptr));
+}
+
+bool Probe12(D3D_DRIVER_TYPE type) {
+  const auto device = CreateDevice(type);
+  if (!device) {
+    return false;
+  }
+  const auto shared = CreateShared(*device, {64, 64}, nullptr);
+  const auto device12 = CreateDevice12(device->mLuid);
+  if (!(shared && device12)) {
+    return false;
+  }
+  winrt::com_ptr<ID3D12Resource> texture;
+  winrt::com_ptr<ID3D12Fence> fence;
+  return SUCCEEDED(device12->OpenSharedHandle(
+           shared->mTextureHandle.get(), IID_PPV_ARGS(texture.put())))
+    && SUCCEEDED(device12->OpenSharedHandle(
+      shared->mFenceHandle.get(), IID_PPV_ARGS(fence.put())));
+}
+
+bool Probe12Result() {
+  static const bool sResult = ProbeResult() && Probe12(ProbeResult()->first);
+  return sResult;
+}
+
 // texel (x, y) = premultiplied (x % 251, y % 241, (x + y) % 239, 255), as BGRA
 std::vector<uint8_t> MakePattern(const PixelSize& size) {
   std::vector<uint8_t> ret(size.mWidth * size.mHeight * 4);
@@ -236,8 +324,13 @@ struct FakeSwapchain {
   int64_t mFormat {};
   uint32_t mWidth {};
   uint32_t mHeight {};
+  // D3D11 session
   std::vector<winrt::com_ptr<ID3D11Texture2D>> mImages;
   winrt::com_ptr<ID3D11Texture2D> mStaging;
+  // D3D12 session
+  std::vector<winrt::com_ptr<ID3D12Resource>> mImages12;
+  winrt::com_ptr<ID3D12Resource> mReadback;
+  D3D12_PLACED_SUBRESOURCE_FOOTPRINT mFootprint {};
   uint32_t mNextImage {};
   uint32_t mAcquired {};
 };
@@ -245,6 +338,7 @@ struct FakeSwapchain {
 struct State {
   const HarnessScript& mScript;
   const Device& mDevice;
+  Device12* mDevice12 {};// D3D12 session only
   const HarnessStep* mStep {};
   const XrFrameEndInfo* mGameEndInfo {};
   std::vector<const XrCompositionLayerBaseHeader*> mGameLayers;
@@ -319,6 +413,18 @@ xrCreateSession(XrInstance, const XrSessionCreateInfo*, XrSession* session) {
 
 XRAPI_ATTR XrResult XRAPI_CALL xrDestroySession(XrSession) {
   gState->mSessionDestroyed = true;
+  const auto d3d12 = gState->mDevice12;
+  if (d3d12 && !WaitForQueue(*d3d12)) {
+    return Fail("xrDestroySession: waiting for the D3D12 queue");
+  }
+  const auto removed = d3d12
+    ? d3d12->mDevice->GetDeviceRemovedReason()
+    : gState->mDevice.mDevice->GetDeviceRemovedReason();
+  if (removed != S_OK) {
+    return Fail(std::format(
+      "xrDestroySession: device removed: {:#010x}",
+      static_cast<uint32_t>(removed)));
+  }
   return XR_SUCCESS;
 }
 
@@ -378,24 +484,15 @@ XRAPI_ATTR XrResult XRAPI_CALL xrEnumerateSwapchainFormats(
   return XR_SUCCESS;
 }
 
-XRAPI_ATTR XrResult XRAPI_CALL xrCreateSwapchain(
-  XrSession,
-  const XrSwapchainCreateInfo* info,
-  XrSwapchain* swapchain) {
+XrResult CreateImages11(const XrSwapchainCreateInfo& info, FakeSwapchain& sc) {
   const auto& device = gState->mDevice;
-  FakeSwapchain sc {
-    .mOrdinal = static_cast<int>(gState->mSwapchains.size()),
-    .mFormat = info->format,
-    .mWidth = info->width,
-    .mHeight = info->height,
-  };
   D3D11_TEXTURE2D_DESC desc {
-    .Width = info->width,
-    .Height = info->height,
+    .Width = info.width,
+    .Height = info.height,
     .MipLevels = 1,
     .ArraySize = 1,
     // As real runtimes: typeless, so the app picks UNORM or SRGB views.
-    .Format = TypelessFormat(info->format),
+    .Format = TypelessFormat(info.format),
     .SampleDesc = {1, 0},
     .BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE,
   };
@@ -411,6 +508,76 @@ XRAPI_ATTR XrResult XRAPI_CALL xrCreateSwapchain(
   if (FAILED(
         device.mDevice->CreateTexture2D(&desc, nullptr, sc.mStaging.put()))) {
     return Fail("CreateTexture2D(staging)");
+  }
+  return XR_SUCCESS;
+}
+
+XrResult CreateImages12(const XrSwapchainCreateInfo& info, FakeSwapchain& sc) {
+  const auto d3d12 = gState->mDevice12;
+  const D3D12_HEAP_PROPERTIES defaultHeap {.Type = D3D12_HEAP_TYPE_DEFAULT};
+  const D3D12_RESOURCE_DESC desc {
+    .Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+    .Width = info.width,
+    .Height = info.height,
+    .DepthOrArraySize = 1,
+    .MipLevels = 1,
+    .Format = TypelessFormat(info.format),
+    .SampleDesc = {1, 0},
+    .Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,
+  };
+  for (uint32_t i = 0; i < SwapchainImageCount; ++i) {
+    // Acquired D3D12 color images are in RENDER_TARGET, per the spec.
+    if (FAILED(d3d12->mDevice->CreateCommittedResource(
+          &defaultHeap,
+          D3D12_HEAP_FLAG_NONE,
+          &desc,
+          D3D12_RESOURCE_STATE_RENDER_TARGET,
+          nullptr,
+          IID_PPV_ARGS(sc.mImages12.emplace_back().put())))) {
+      return Fail("CreateCommittedResource(swapchain)");
+    }
+  }
+  // Rows padded to D3D12_TEXTURE_DATA_PITCH_ALIGNMENT (256 bytes).
+  uint64_t readbackBytes {};
+  d3d12->mDevice->GetCopyableFootprints(
+    &desc, 0, 1, 0, &sc.mFootprint, nullptr, nullptr, &readbackBytes);
+  const D3D12_HEAP_PROPERTIES readbackHeap {
+    .Type = D3D12_HEAP_TYPE_READBACK};
+  const D3D12_RESOURCE_DESC bufferDesc {
+    .Dimension = D3D12_RESOURCE_DIMENSION_BUFFER,
+    .Width = readbackBytes,
+    .Height = 1,
+    .DepthOrArraySize = 1,
+    .MipLevels = 1,
+    .SampleDesc = {1, 0},
+    .Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
+  };
+  if (FAILED(d3d12->mDevice->CreateCommittedResource(
+        &readbackHeap,
+        D3D12_HEAP_FLAG_NONE,
+        &bufferDesc,
+        D3D12_RESOURCE_STATE_COPY_DEST,
+        nullptr,
+        IID_PPV_ARGS(sc.mReadback.put())))) {
+    return Fail("CreateCommittedResource(readback)");
+  }
+  return XR_SUCCESS;
+}
+
+XRAPI_ATTR XrResult XRAPI_CALL xrCreateSwapchain(
+  XrSession,
+  const XrSwapchainCreateInfo* info,
+  XrSwapchain* swapchain) {
+  FakeSwapchain sc {
+    .mOrdinal = static_cast<int>(gState->mSwapchains.size()),
+    .mFormat = info->format,
+    .mWidth = info->width,
+    .mHeight = info->height,
+  };
+  const auto created =
+    gState->mDevice12 ? CreateImages12(*info, sc) : CreateImages11(*info, sc);
+  if (XR_FAILED(created)) {
+    return created;
   }
 
   gState->mSwapchainEvents.push_back(
@@ -455,9 +622,14 @@ XRAPI_ATTR XrResult XRAPI_CALL xrEnumerateSwapchainImages(
   if (capacity < SwapchainImageCount) {
     return XR_ERROR_SIZE_INSUFFICIENT;
   }
-  const auto d3d = reinterpret_cast<XrSwapchainImageD3D11KHR*>(images);
   for (uint32_t i = 0; i < SwapchainImageCount; ++i) {
-    d3d[i].texture = sc->mImages[i].get();
+    if (gState->mDevice12) {
+      reinterpret_cast<XrSwapchainImageD3D12KHR*>(images)[i].texture =
+        sc->mImages12[i].get();
+    } else {
+      reinterpret_cast<XrSwapchainImageD3D11KHR*>(images)[i].texture =
+        sc->mImages[i].get();
+    }
   }
   return XR_SUCCESS;
 }
@@ -481,32 +653,110 @@ xrWaitSwapchainImage(XrSwapchain, const XrSwapchainImageWaitInfo*) {
   return XR_SUCCESS;
 }
 
-XRAPI_ATTR XrResult XRAPI_CALL xrReleaseSwapchainImage(
-  XrSwapchain swapchain,
-  const XrSwapchainImageReleaseInfo*) {
-  const auto found = FindSwapchain(swapchain);
-  if (!found) {
-    return Fail("xrReleaseSwapchainImage: unknown swapchain");
+void RecordReleased(
+  const FakeSwapchain& sc,
+  const void* data,
+  uint64_t rowPitch) {
+  const auto rowBytes = sc.mWidth * 4;
+  gState->mReleasedPixels.resize(rowBytes * sc.mHeight);
+  for (uint32_t y = 0; y < sc.mHeight; ++y) {
+    memcpy(
+      gState->mReleasedPixels.data() + y * rowBytes,
+      static_cast<const uint8_t*>(data) + y * rowPitch,
+      rowBytes);
   }
-  auto& sc = *found;
+  gState->mReleasedWidth = sc.mWidth;
+  gState->mReleasedFormat = sc.mFormat;
+}
+
+XrResult ReadBack11(const FakeSwapchain& sc) {
   const auto& ctx = gState->mDevice.mContext;
   ctx->CopyResource(sc.mStaging.get(), sc.mImages[sc.mAcquired].get());
   D3D11_MAPPED_SUBRESOURCE mapped {};
   if (FAILED(ctx->Map(sc.mStaging.get(), 0, D3D11_MAP_READ, 0, &mapped))) {
     return Fail("Map(staging)");
   }
-  const auto rowBytes = sc.mWidth * 4;
-  gState->mReleasedPixels.resize(rowBytes * sc.mHeight);
-  for (uint32_t y = 0; y < sc.mHeight; ++y) {
-    memcpy(
-      gState->mReleasedPixels.data() + y * rowBytes,
-      static_cast<const uint8_t*>(mapped.pData) + y * mapped.RowPitch,
-      rowBytes);
-  }
+  RecordReleased(sc, mapped.pData, mapped.RowPitch);
   ctx->Unmap(sc.mStaging.get(), 0);
-  gState->mReleasedWidth = sc.mWidth;
-  gState->mReleasedFormat = sc.mFormat;
   return XR_SUCCESS;
+}
+
+D3D12_RESOURCE_BARRIER Transition(
+  ID3D12Resource* resource,
+  D3D12_RESOURCE_STATES before,
+  D3D12_RESOURCE_STATES after) {
+  return {
+    .Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
+    .Transition = {
+      .pResource = resource,
+      .Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
+      .StateBefore = before,
+      .StateAfter = after,
+    },
+  };
+}
+
+XrResult ReadBack12(const FakeSwapchain& sc) {
+  auto& d3d12 = *gState->mDevice12;
+  // The layer's work is on the same queue; waiting also frees the allocator.
+  if (!WaitForQueue(d3d12)) {
+    return Fail("waiting for the D3D12 queue before the readback");
+  }
+  const auto image = sc.mImages12[sc.mAcquired].get();
+  const auto& list = d3d12.mList;
+  if (
+    FAILED(d3d12.mAllocator->Reset())
+    || FAILED(list->Reset(d3d12.mAllocator.get(), nullptr))) {
+    return Fail("resetting the D3D12 command list");
+  }
+  const auto toCopy = Transition(
+    image,
+    D3D12_RESOURCE_STATE_RENDER_TARGET,
+    D3D12_RESOURCE_STATE_COPY_SOURCE);
+  list->ResourceBarrier(1, &toCopy);
+  const D3D12_TEXTURE_COPY_LOCATION dst {
+    .pResource = sc.mReadback.get(),
+    .Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
+    .PlacedFootprint = sc.mFootprint,
+  };
+  const D3D12_TEXTURE_COPY_LOCATION src {
+    .pResource = image,
+    .Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
+    .SubresourceIndex = 0,
+  };
+  list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+  const auto toRenderTarget = Transition(
+    image,
+    D3D12_RESOURCE_STATE_COPY_SOURCE,
+    D3D12_RESOURCE_STATE_RENDER_TARGET);
+  list->ResourceBarrier(1, &toRenderTarget);
+  if (FAILED(list->Close())) {
+    return Fail("ID3D12GraphicsCommandList::Close");
+  }
+  ID3D12CommandList* lists[] {list.get()};
+  d3d12.mQueue->ExecuteCommandLists(1, lists);
+  if (!WaitForQueue(d3d12)) {
+    return Fail("waiting for the D3D12 readback");
+  }
+  void* data {};
+  // nullptr: the CPU may read the whole buffer.
+  if (FAILED(sc.mReadback->Map(0, nullptr, &data))) {
+    return Fail("Map(readback)");
+  }
+  RecordReleased(sc, data, sc.mFootprint.Footprint.RowPitch);
+  const D3D12_RANGE noWrites {};
+  sc.mReadback->Unmap(0, &noWrites);
+  return XR_SUCCESS;
+}
+
+XRAPI_ATTR XrResult XRAPI_CALL xrReleaseSwapchainImage(
+  XrSwapchain swapchain,
+  const XrSwapchainImageReleaseInfo*) {
+  const auto sc = FindSwapchain(swapchain);
+  if (!sc) {
+    return Fail("xrReleaseSwapchainImage: unknown swapchain");
+  }
+  return gState->mDevice12 ? ReadBack12(*sc) : ReadBack11(*sc);
 }
 
 const char* SpaceName(const XrSpace space) {
@@ -621,7 +871,17 @@ T GetLayerFn(
 
 }// namespace
 
-bool HarnessSupported() { return ProbeResult().has_value(); }
+bool HarnessSupported(HarnessGraphicsApi api) {
+  return api == HarnessGraphicsApi::D3D11 ? ProbeResult().has_value()
+                                          : Probe12Result();
+}
+
+std::string HarnessSkipMessage(HarnessGraphicsApi api) {
+  return api == HarnessGraphicsApi::D3D11
+    ? "no D3D11 adapter supports shared NT-handle textures and fences"
+    : "no D3D11 adapter supports shared NT-handle textures and fences that a "
+      "D3D12 device on the same adapter can open";
+}
 
 std::string HarnessAdapterDescription() {
   return ProbeResult() ? ProbeResult()->second : std::string {};
@@ -631,7 +891,9 @@ std::vector<RecordedFrame> RunHarness(
   const std::filesystem::path& layerDll,
   const HarnessScript& script,
   std::vector<SwapchainEvent>* swapchainEvents) {
-  Check(HarnessSupported(), HarnessSkipMessage);
+  Check(
+    HarnessSupported(script.mGraphicsApi),
+    HarnessSkipMessage(script.mGraphicsApi));
   const auto device = CreateDevice(ProbeResult()->first);
   Check(device.has_value(), "D3D11CreateDevice");
 
@@ -644,7 +906,15 @@ std::vector<RecordedFrame> RunHarness(
   SHM::Writer writer {device->mLuid};
   Check(static_cast<bool>(writer), "SHM::Writer");
 
-  State state {.mScript = script, .mDevice = *device};
+  std::optional<Device12> device12;
+  if (script.mGraphicsApi == HarnessGraphicsApi::D3D12) {
+    device12 = CreateSession12(device->mLuid);
+  }
+  State state {
+    .mScript = script,
+    .mDevice = *device,
+    .mDevice12 = device12 ? &*device12 : nullptr,
+  };
   gState = &state;
   const std::unique_ptr<State*, void (*)(State**)> resetState {
     &gState, [](State** p) { *p = nullptr; }};
@@ -718,13 +988,18 @@ std::vector<RecordedFrame> RunHarness(
   const auto layerDestroySession =
     GetLayerFn<PFN_xrDestroySession>(gipa, instance, "xrDestroySession");
 
-  XrGraphicsBindingD3D11KHR binding {
+  const XrGraphicsBindingD3D11KHR binding11 {
     .type = XR_TYPE_GRAPHICS_BINDING_D3D11_KHR,
     .device = device->mDevice.get(),
   };
+  const XrGraphicsBindingD3D12KHR binding12 {
+    .type = XR_TYPE_GRAPHICS_BINDING_D3D12_KHR,
+    .device = device12 ? device12->mDevice.get() : nullptr,
+    .queue = device12 ? device12->mQueue.get() : nullptr,
+  };
   XrSessionCreateInfo sessionInfo {
     .type = XR_TYPE_SESSION_CREATE_INFO,
-    .next = &binding,
+    .next = device12 ? static_cast<const void*>(&binding12) : &binding11,
     .systemId = SystemId,
   };
   XrSession session {};

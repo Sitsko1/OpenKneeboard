@@ -206,8 +206,10 @@ jobs:
         shell: pwsh
         env:
           # Inherited through OpenCppCoverage and ctest: the OpenXR layer
-          # parity tests fail, rather than skip, without a usable D3D11 adapter.
+          # parity tests fail, rather than skip, without a usable D3D11 or D3D12
+          # adapter.
           OKB_REQUIRE_D3D11_HARNESS: "1"
+          OKB_REQUIRE_D3D12_HARNESS: "1"
         run: |
           $out = source/scripts/coverage-cpp.ps1 -BuildDir ${{github.workspace}}/build -Config Debug
           $code = $LASTEXITCODE

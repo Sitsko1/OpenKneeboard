@@ -41,34 +41,41 @@ SHM::Config MakeConfig(const HarnessScript& script) {
   return {.mTextureSize = script.mSourceTextureSize};
 }
 
-// CI sets OKB_REQUIRE_D3D11_HARNESS=1 so the parity gate cannot silently
-// turn into skips.
-bool HarnessRequired() {
-  const auto* value = std::getenv("OKB_REQUIRE_D3D11_HARNESS");
+// CI sets OKB_REQUIRE_D3D11_HARNESS=1 and OKB_REQUIRE_D3D12_HARNESS=1 so the
+// parity gate cannot silently turn into skips.
+const char* RequireVariable(HarnessGraphicsApi api) {
+  return api == HarnessGraphicsApi::D3D11 ? "OKB_REQUIRE_D3D11_HARNESS"
+                                          : "OKB_REQUIRE_D3D12_HARNESS";
+}
+
+bool HarnessRequired(HarnessGraphicsApi api) {
+  const auto* value = std::getenv(RequireVariable(api));
   return value && std::string_view {value} == "1";
 }
 
-#define SKIP_IF_UNSUPPORTED() \
-  if (!HarnessSupported()) { \
-    if (HarnessRequired()) { \
-      FAIL() << HarnessSkipMessage << ", and OKB_REQUIRE_D3D11_HARNESS=1"; \
+#define REQUIRE_HARNESS(api) \
+  if (!HarnessSupported(api)) { \
+    if (HarnessRequired(api)) { \
+      FAIL() << HarnessSkipMessage(api) << ", and " << RequireVariable(api) \
+             << "=1"; \
     } \
-    GTEST_SKIP() << HarnessSkipMessage; \
+    GTEST_SKIP() << HarnessSkipMessage(api); \
   } \
   ::testing::Test::RecordProperty("d3d11_adapter", HarnessAdapterDescription());
 
-}// namespace
+#define SKIP_IF_UNSUPPORTED() REQUIRE_HARNESS(HarnessGraphicsApi::D3D11)
 
-TEST(CppLayer, SingleLayerAppendsOneQuad) {
-  SKIP_IF_UNSUPPORTED();
-  HarnessScript script;
-  const PixelRect location {{0, 0}, {512, 768}};
+HarnessScript SingleLayerScript(HarnessGraphicsApi api) {
+  HarnessScript script {.mGraphicsApi = api};
   script.mSteps.push_back({
     .mConfig = MakeConfig(script),
-    .mLayers = {MakeLayer(1, location)},
+    .mLayers = {MakeLayer(1, {{0, 0}, {512, 768}})},
   });
+  return script;
+}
 
-  const auto frames = RunHarness(CppLayer, script);
+void ExpectSingleLayerAppendsOneQuad(HarnessGraphicsApi api) {
+  const auto frames = RunHarness(CppLayer, SingleLayerScript(api));
   ASSERT_EQ(frames.size(), 1);
   const auto& frame = frames.front();
   EXPECT_TRUE(frame.mGameLayersForwardedUnchanged);
@@ -80,7 +87,7 @@ TEST(CppLayer, SingleLayerAppendsOneQuad) {
   EXPECT_EQ(quad.mSpace, "LOCAL");
   EXPECT_EQ(quad.mSwapchainOrdinal, 0);
 
-  PixelSize sizes[] {location.mSize};
+  PixelSize sizes[] {{512, 768}};
   const auto rect = SpriteAtlas {sizes}.GetRect(0);
   EXPECT_EQ(quad.mImageRect.offset.x, static_cast<int>(rect.mOffset.mX));
   EXPECT_EQ(quad.mImageRect.offset.y, static_cast<int>(rect.mOffset.mY));
@@ -114,6 +121,26 @@ TEST(CppLayer, SingleLayerAppendsOneQuad) {
   EXPECT_NEAR(texel[3], 255, 1);
 }
 
+void ExpectNoFeederPassesThrough(HarnessGraphicsApi api) {
+  HarnessScript script {.mGraphicsApi = api};
+  script.mSteps.push_back({.mDetach = true});
+
+  const auto frames = RunHarness(CppLayer, script);
+  ASSERT_EQ(frames.size(), 1);
+  EXPECT_TRUE(frames.front().mGameLayersForwardedUnchanged);
+  EXPECT_TRUE(frames.front().mGameLayersPointerForwarded);
+  EXPECT_EQ(frames.front().mLayerCount, 1);
+  EXPECT_TRUE(frames.front().mQuads.empty());
+  EXPECT_TRUE(frames.front().mSwapchainPixels.empty());
+}
+
+}// namespace
+
+TEST(CppLayer, SingleLayerAppendsOneQuad) {
+  SKIP_IF_UNSUPPORTED();
+  ExpectSingleLayerAppendsOneQuad(HarnessGraphicsApi::D3D11);
+}
+
 TEST(CppLayer, TruncatesToRuntimeMax) {
   SKIP_IF_UNSUPPORTED();
   HarnessScript script {.mMaxLayerCount = 3};
@@ -137,16 +164,7 @@ TEST(CppLayer, TruncatesToRuntimeMax) {
 
 TEST(CppLayer, NoFeederPassesThrough) {
   SKIP_IF_UNSUPPORTED();
-  HarnessScript script;
-  script.mSteps.push_back({.mDetach = true});
-
-  const auto frames = RunHarness(CppLayer, script);
-  ASSERT_EQ(frames.size(), 1);
-  EXPECT_TRUE(frames.front().mGameLayersForwardedUnchanged);
-  EXPECT_TRUE(frames.front().mGameLayersPointerForwarded);
-  EXPECT_EQ(frames.front().mLayerCount, 1);
-  EXPECT_TRUE(frames.front().mQuads.empty());
-  EXPECT_TRUE(frames.front().mSwapchainPixels.empty());
+  ExpectNoFeederPassesThrough(HarnessGraphicsApi::D3D11);
 }
 
 ///// C++/Rust parity /////
@@ -174,14 +192,16 @@ SHM::LayerConfig AheadLayer(uint64_t id, float x, const PixelRect& location) {
 
 void ExpectPixelsNear(
   const std::vector<uint8_t>& cpp,
-  const std::vector<uint8_t>& rust) {
+  const std::vector<uint8_t>& rust,
+  std::string_view cppName = "C++",
+  std::string_view rustName = "Rust") {
   ASSERT_EQ(cpp.size(), rust.size());
   size_t mismatches = 0;
   for (size_t i = 0; i < cpp.size(); ++i) {
     if (std::abs(int {cpp[i]} - int {rust[i]}) > 1 && ++mismatches <= 5) {
       ADD_FAILURE() << "byte " << i << " (pixel " << i / 4 << ", channel "
-                    << i % 4 << "): C++ " << int {cpp[i]} << ", Rust "
-                    << int {rust[i]};
+                    << i % 4 << "): " << cppName << " " << int {cpp[i]}
+                    << ", " << rustName << " " << int {rust[i]};
     }
   }
   EXPECT_EQ(mismatches, 0) << "bytes differing by more than 1";
@@ -528,4 +548,31 @@ TEST(RustLayerParity, SameDisplayTimeUsesCachedPose) {
   // Still looking at the layer: the second HMD pose is never located.
   EXPECT_EQ(cpp[0].mActiveInGameViewID, 1);
   EXPECT_EQ(cpp[1].mActiveInGameViewID, 1);
+}
+
+///// C++ layer, D3D12 session /////
+
+TEST(CppLayerD3D12, SingleLayerAppendsOneQuad) {
+  REQUIRE_HARNESS(HarnessGraphicsApi::D3D12);
+  ExpectSingleLayerAppendsOneQuad(HarnessGraphicsApi::D3D12);
+}
+
+TEST(CppLayerD3D12, NoFeederPassesThrough) {
+  REQUIRE_HARNESS(HarnessGraphicsApi::D3D12);
+  ExpectNoFeederPassesThrough(HarnessGraphicsApi::D3D12);
+}
+
+// The SingleLayer script copies 1:1, so this proves the D3D12 readback.
+TEST(CppLayerD3D12, PixelsMatchD3D11ForOneToOneCopy) {
+  REQUIRE_HARNESS(HarnessGraphicsApi::D3D12);
+  const auto d3d11 =
+    RunHarness(CppLayer, SingleLayerScript(HarnessGraphicsApi::D3D11));
+  const auto d3d12 =
+    RunHarness(CppLayer, SingleLayerScript(HarnessGraphicsApi::D3D12));
+  ASSERT_EQ(d3d11.size(), 1);
+  ASSERT_EQ(d3d12.size(), 1);
+  EXPECT_EQ(d3d11[0].mSwapchainWidth, d3d12[0].mSwapchainWidth);
+  EXPECT_EQ(d3d11[0].mSwapchainFormat, d3d12[0].mSwapchainFormat);
+  ExpectPixelsNear(
+    d3d11[0].mSwapchainPixels, d3d12[0].mSwapchainPixels, "D3D11", "D3D12");
 }
