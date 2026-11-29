@@ -124,16 +124,32 @@ fn create_instance_chains_to_next() {
     assert!(STATE.lock().unwrap().is_some());
 }
 
+fn end_frame_with_layers(session: xr::Session, layers: &[*const xr::CompositionLayerBaseHeader]) {
+    let info = xr::FrameEndInfo {
+        ty: xr::StructureType::FRAME_END_INFO,
+        next: ptr::null(),
+        display_time: xr::Time::from_nanos(1),
+        environment_blend_mode: xr::EnvironmentBlendMode::OPAQUE,
+        layer_count: layers.len() as u32,
+        layers: layers.as_ptr(),
+    };
+    // SAFETY: valid pointer to a live local.
+    let ret = unsafe { xr_end_frame(session, &info) };
+    assert_eq!(ret, xr::Result::SUCCESS);
+    let forwarded = CALLS.with_borrow(|c| c.end_frame.clone());
+    assert_eq!(
+        forwarded,
+        vec![(ptr::from_ref(&info), layers.as_ptr(), layers.len() as u32)]
+    );
+}
+
 #[test]
-fn d3d12_session_passes_through() {
+fn vulkan_session_passes_through() {
     let _g = setup();
     let _chain = create_instance().2;
-    let binding = xr::GraphicsBindingD3D12KHR {
-        ty: xr::StructureType::GRAPHICS_BINDING_D3D12_KHR,
-        next: ptr::null(),
-        device: ptr::without_provenance_mut(0x1000),
-        queue: ptr::without_provenance_mut(0x2000),
-    };
+    // SAFETY: all-zero is a valid (null handles) Vulkan binding.
+    let mut binding: xr::GraphicsBindingVulkanKHR = unsafe { std::mem::zeroed() };
+    binding.ty = xr::StructureType::GRAPHICS_BINDING_VULKAN_KHR;
     let (ret, session) = create_session(ptr::from_ref(&binding).cast());
     assert_eq!(ret, xr::Result::SUCCESS);
     assert!(!has_kneeboard());
@@ -141,21 +157,63 @@ fn d3d12_session_passes_through() {
         STATE.lock().unwrap().as_ref().unwrap().runtime_name,
         FAKE_RUNTIME_NAME
     );
+    end_frame_with_layers(session, &[ptr::null(); 2]);
+}
 
-    let layers: [*const xr::CompositionLayerBaseHeader; 2] = [ptr::null(); 2];
-    let info = xr::FrameEndInfo {
-        ty: xr::StructureType::FRAME_END_INFO,
+fn d3d12_binding() -> (
+    xr::GraphicsBindingD3D12KHR,
+    (
+        windows::Win32::Graphics::Direct3D12::ID3D12Device,
+        windows::Win32::Graphics::Direct3D12::ID3D12CommandQueue,
+    ),
+) {
+    use windows::core::Interface;
+    let (device, queue) = crate::d3d12::tests::warp12();
+    let binding = xr::GraphicsBindingD3D12KHR {
+        ty: xr::StructureType::GRAPHICS_BINDING_D3D12_KHR,
         next: ptr::null(),
-        display_time: xr::Time::from_nanos(1),
-        environment_blend_mode: xr::EnvironmentBlendMode::OPAQUE,
-        layer_count: 2,
-        layers: layers.as_ptr(),
+        device: device.as_raw(),
+        queue: queue.as_raw(),
     };
-    // SAFETY: valid pointer to a live local.
-    let ret = unsafe { xr_end_frame(session, &info) };
+    (binding, (device, queue))
+}
+
+#[test]
+fn d3d12_session_creates_kneeboard() {
+    let _g = setup();
+    let _chain = create_instance().2;
+    let (binding, _keep) = d3d12_binding();
+    let (ret, _session) = create_session(ptr::from_ref(&binding).cast());
     assert_eq!(ret, xr::Result::SUCCESS);
-    let forwarded = CALLS.with_borrow(|c| c.end_frame.clone());
-    assert_eq!(forwarded, vec![(ptr::from_ref(&info), layers.as_ptr(), 2)]);
+    assert!(has_kneeboard());
+}
+
+#[test]
+fn d3d11_binding_with_null_device_falls_through_to_d3d12() {
+    let _g = setup();
+    let _chain = create_instance().2;
+    let (d3d12, _keep) = d3d12_binding();
+    let d3d11 = xr::GraphicsBindingD3D11KHR {
+        ty: xr::StructureType::GRAPHICS_BINDING_D3D11_KHR,
+        next: ptr::from_ref(&d3d12).cast(),
+        device: ptr::null_mut(),
+    };
+    let (ret, _session) = create_session(ptr::from_ref(&d3d11).cast());
+    assert_eq!(ret, xr::Result::SUCCESS);
+    assert!(has_kneeboard());
+}
+
+#[test]
+fn d3d12_session_end_frame_without_feeder_forwards_untouched() {
+    let _g = setup();
+    let _chain = create_instance().2;
+    let (binding, _keep) = d3d12_binding();
+    let (ret, session) = create_session(ptr::from_ref(&binding).cast());
+    assert_eq!(ret, xr::Result::SUCCESS);
+    assert!(has_kneeboard());
+    // One game layer; the fake only compares pointers, never dereferences it.
+    let game_layer: *const xr::CompositionLayerBaseHeader = ptr::without_provenance(0x10);
+    end_frame_with_layers(session, &[game_layer]);
 }
 
 #[test]

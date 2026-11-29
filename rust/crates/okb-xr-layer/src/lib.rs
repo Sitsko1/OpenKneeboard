@@ -57,12 +57,14 @@ const _: () = assert!(LAYER_DESCRIPTION.len() <= xr::MAX_API_LAYER_DESCRIPTION_S
 /// drop it unlocked.
 pub(crate) enum SessionKneeboard {
     D3d11(kneeboard::Kneeboard<d3d11::D3d11Graphics>),
+    D3d12(kneeboard::Kneeboard<d3d12::D3d12Graphics>),
 }
 
 impl SessionKneeboard {
     fn end_frame(&mut self, session: xr::Session, info: *const xr::FrameEndInfo) -> xr::Result {
         match self {
             Self::D3d11(kneeboard) => kneeboard.end_frame(session, info),
+            Self::D3d12(kneeboard) => kneeboard.end_frame(session, info),
         }
     }
 }
@@ -190,32 +192,48 @@ pub(crate) unsafe extern "system" fn xr_create_session(
         // chain is made of valid `XrBaseInStructure`-prefixed structs, and the
         // session the next layer just created.
         unsafe {
-            let mut p = (*create_info).next.cast::<xr::BaseInStructure>();
-            while !p.is_null() && (*p).ty != xr::StructureType::GRAPHICS_BINDING_D3D11_KHR {
-                p = (*p).next;
-            }
+            let find = |ty| {
+                let mut p = (*create_info).next.cast::<xr::BaseInStructure>();
+                while !p.is_null() && (*p).ty != ty {
+                    p = (*p).next;
+                }
+                p
+            };
+            let system_id = (*create_info).system_id;
+            let p = find(xr::StructureType::GRAPHICS_BINDING_D3D11_KHR);
             if !p.is_null() {
                 let binding = &*p.cast::<xr::GraphicsBindingD3D11KHR>();
                 if !binding.device.is_null() {
                     let kneeboard = kneeboard::Kneeboard::new(
                         &next,
                         instance,
-                        (*create_info).system_id,
+                        system_id,
                         *session,
                         &runtime_name,
                         || d3d11::D3d11Graphics::new(binding),
                     );
-                    STATE
-                        .lock()
-                        .unwrap()
-                        .as_mut()
-                        .expect("no instance")
-                        .kneeboard = Some(SessionKneeboard::D3d11(kneeboard));
+                    set_kneeboard(SessionKneeboard::D3d11(kneeboard));
+                    return ret;
+                }
+            }
+            let p = find(xr::StructureType::GRAPHICS_BINDING_D3D12_KHR);
+            if !p.is_null() {
+                let binding = &*p.cast::<xr::GraphicsBindingD3D12KHR>();
+                if !binding.device.is_null() {
+                    let kneeboard = kneeboard::Kneeboard::new(
+                        &next,
+                        instance,
+                        system_id,
+                        *session,
+                        &runtime_name,
+                        || d3d12::D3d12Graphics::new(binding),
+                    );
+                    set_kneeboard(SessionKneeboard::D3d12(kneeboard));
                     return ret;
                 }
             }
 
-            log("Unsupported graphics API (this layer supports D3D11 only)");
+            log("Unsupported graphics API (this layer supports D3D11 and D3D12 only)");
             let mut p = create_info.cast::<xr::BaseInStructure>();
             while !p.is_null() {
                 log(&format!("xrCreateSession next chain: {:?}", (*p).ty));
@@ -224,6 +242,15 @@ pub(crate) unsafe extern "system" fn xr_create_session(
         }
         ret
     })
+}
+
+fn set_kneeboard(kneeboard: SessionKneeboard) {
+    STATE
+        .lock()
+        .unwrap()
+        .as_mut()
+        .expect("no instance")
+        .kneeboard = Some(kneeboard);
 }
 
 /// Takes the kneeboard out of [`STATE`]; dropping it (which calls the next
