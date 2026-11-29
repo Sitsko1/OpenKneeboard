@@ -55,6 +55,8 @@ Result:
 
 ## Results
 
+The Phase 1c (D3D12) hardware run is pending; the owner runs it.
+
 ### 2026-11-28: Phase 1b, commit `b896c4c9` (RelWithDebInfo)
 
 Environment: Quest 3, Virtual Desktop 1.34.25 (VDXR active runtime), `hello_xr` from OpenXR-SDK-Source `release-1.1.65`, DCS World 2.9.32.30490. Layers were switched with `OpenKneeboard-OpenXR-Helper.exe enable-HKLM-64` / `enable-HKLM-64-rust` (the commands the VR settings toggle runs), and the loaded DLL was confirmed in each process's module list.
