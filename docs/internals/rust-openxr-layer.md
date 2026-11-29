@@ -3,13 +3,13 @@ title: Rust OpenXR layer
 parent: Internals
 ---
 
-# Rust OpenXR layer (Phase 1b)
+# Rust OpenXR layer (Phase 1c)
 
 OpenKneeboard ships two OpenXR API layers: the C++ layer (the default) and a Rust port. They are behavior-identical by design; see [the parity contract](rust-port-parity-contract.md). Only one is registered and enabled per bitness at a time.
 
 ## Scope
 
-The Rust layer supports **D3D11 only** until Phases 1c (D3D12) and 1d (Vulkan). D3D12 and Vulkan sessions pass through with no kneeboard, so use the C++ layer for those games.
+The Rust layer supports **D3D11 and D3D12**. Vulkan sessions pass through with no kneeboard until Phase 1d, so use the C++ layer for Vulkan games.
 
 ## Selecting the Rust layer
 
@@ -40,6 +40,12 @@ Setup:
 - [ ] Exiting hello_xr leaves no crash report or orphaned process.
 
 One 64-bit D3D11 game:
+
+- [ ] The game launches in VR, the kneeboard is visible and usable (page turns, gaze zoom), and the game does not crash during 10 minutes of play.
+
+`hello_xr -g D3D12` on VDXR: repeat every `hello_xr` item above.
+
+One 64-bit D3D12 game (for example MSFS 2020 or 2024 in DX12 mode):
 
 - [ ] The game launches in VR, the kneeboard is visible and usable (page turns, gaze zoom), and the game does not crash during 10 minutes of play.
 

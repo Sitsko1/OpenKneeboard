@@ -54,11 +54,11 @@ Both harnesses are built in Phase 1.
 - **Layer recorded-frame comparison:** implemented as `RustLayerParity.*` in `src/tests/OpenXRLayerParity_test.cpp`. A fake OpenXR runtime and a D3D11 feeder publish a fixed set of layers (including more layers than the runtime allows, and a global-input layer that is not last in SHM order), once through the C++ layer and once through the Rust layer. Every script runs for both a D3D11 and a D3D12 session (`Apis/RustLayerParity.*/D3D11` and `/D3D12`). The harness records the appended quads per `xrEndFrame`; Phase 1 passes when every recorded frame matches under the rules above. It also compares the swapchain pixels within ±1 per 8-bit channel against the C++ layer on the same graphics API. D3D11 and D3D12 both run on WARP in CI. The C++/Rust layer switch (the `OpenXRLayer` app setting) is only needed for the manual hardware check in `rust-openxr-layer.md`.
 - **Unit tests:** the C++ characterization tests in `src/tests/` (`VRKneeboard_test.cpp`, `RayIntersectsRect_test.cpp`, `SHM_test.cpp`) are mirrored in Rust with the same inputs and expected values.
 
-## Phase 1b scope
+## Phase 1c scope
 
-The Rust layer supports D3D11 only. D3D12 and Vulkan sessions pass through with no kneeboard. This is temporary, until Phases 1c and 1d. Two observable differences follow from it:
+The Rust layer supports D3D11 and D3D12. Vulkan sessions pass through with no kneeboard. This is temporary, until Phase 1d. Two observable differences follow from it:
 
-- After a D3D12 or Vulkan session, a second `xrCreateSession` is accepted, where the C++ layer returns `XR_ERROR_LIMIT_REACHED`.
+- After a Vulkan session, a second `xrCreateSession` is accepted, where the C++ layer returns `XR_ERROR_LIMIT_REACHED`.
 - `xrCreateVulkanInstanceKHR` and `xrCreateVulkanDeviceKHR` are forwarded to the next layer, not hooked.
 
 ## Known quirks (preserve in Phase 1)
