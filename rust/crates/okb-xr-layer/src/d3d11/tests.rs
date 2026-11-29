@@ -262,7 +262,7 @@ fn blend_is_premultiplied_over() {
     }
 }
 
-struct Shared {
+pub(crate) struct Shared {
     _texture: ID3D11Texture2D,
     _fence: ID3D11Fence,
     texture: HANDLE,
@@ -280,7 +280,7 @@ impl Drop for Shared {
 }
 
 /// A feeder-style texture and fence, shared through NT handles.
-fn shared(device: &ID3D11Device) -> Shared {
+pub(crate) fn shared(device: &ID3D11Device) -> Shared {
     let tex = texture(
         device,
         4,
@@ -309,7 +309,7 @@ fn shared(device: &ID3D11Device) -> Shared {
     }
 }
 
-fn frame(shared: &Shared) -> Frame {
+pub(crate) fn frame(shared: &Shared) -> Frame {
     Frame {
         config: Config::default(),
         layers: Vec::new(),

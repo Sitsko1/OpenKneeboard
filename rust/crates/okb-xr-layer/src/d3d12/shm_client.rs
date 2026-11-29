@@ -1,0 +1,158 @@
+//! C++ `SHM::D3D12::Reader` (`src/lib/SHM/D3D12.cpp`).
+#![allow(unsafe_code)]
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use okb_shm::wire::{Config, PixelSize};
+use okb_shm::{ConsumerKind, Frame, Reader, SWAPCHAIN_LENGTH};
+use windows::Win32::Foundation::HANDLE;
+use windows::Win32::Graphics::Direct3D12::{
+    D3D12_FENCE_FLAG_NONE, ID3D12CommandQueue, ID3D12Device, ID3D12Fence, ID3D12Resource,
+};
+use windows::Win32::System::Threading::{CreateEventW, INFINITE, WaitForSingleObject};
+use windows::core::{Owned, PCWSTR};
+
+/// C++ `SHM::D3D12::Frame`; `layers` stay in the [`Frame`].
+pub struct MappedFrame<'a> {
+    pub config: &'a Config,
+    pub texture: &'a ID3D12Resource,
+    pub texture_size: PixelSize,
+    pub fence: &'a ID3D12Fence,
+    pub fence_in: u64,
+}
+
+/// C++ `FrameD3D12Resources`.
+#[derive(Default)]
+struct CachedResources {
+    texture_handle: u64,
+    texture: Option<(ID3D12Resource, PixelSize)>,
+    fence_handle: u64,
+    fence: Option<ID3D12Fence>,
+}
+
+pub struct ShmClient {
+    reader: Reader<Box<dyn FnMut()>>,
+    /// Set by the reader's session callback; [`ShmClient::map`] then drops the
+    /// cache (C++ `OnSessionChanged`: `DropResources()`).
+    pub(super) session_changed: Rc<Cell<bool>>,
+    device: ID3D12Device,
+    queue: ID3D12CommandQueue,
+    frames: [CachedResources; SWAPCHAIN_LENGTH],
+}
+
+/// Blocks until `queue` has finished its submitted work (C++ `DropResources`'s wait).
+///
+/// # Panics
+/// On HRESULT failure.
+pub(super) fn wait_for_queue(device: &ID3D12Device, queue: &ID3D12CommandQueue) {
+    // SAFETY: live device, queue and fence; `event` is a valid auto-reset event
+    // that outlives the wait.
+    unsafe {
+        let fence: ID3D12Fence = device
+            .CreateFence(0, D3D12_FENCE_FLAG_NONE)
+            .expect("CreateFence");
+        queue.Signal(&fence, 1).expect("Signal");
+        let event = Owned::new(CreateEventW(None, false, false, PCWSTR::null()).expect("event"));
+        fence
+            .SetEventOnCompletion(1, *event)
+            .expect("SetEventOnCompletion");
+        // C++ ignores the wait result.
+        WaitForSingleObject(*event, INFINITE);
+    }
+}
+
+impl ShmClient {
+    /// `None` where the SHM reader can't be opened.
+    pub fn new(device: &ID3D12Device, queue: &ID3D12CommandQueue) -> Option<Self> {
+        // SAFETY: plain COM call on a live device.
+        let luid = unsafe { device.GetAdapterLuid() };
+        let session_changed = Rc::new(Cell::new(false));
+        let flag = session_changed.clone();
+        let reader = Reader::new(
+            &crate::identity::shm_names(),
+            ConsumerKind::OpenXrD3d12,
+            (u64::from(luid.HighPart as u32) << 32) | u64::from(luid.LowPart),
+            Box::new(move || flag.set(true)) as Box<dyn FnMut()>,
+        )?;
+        Some(Self {
+            reader,
+            session_changed,
+            device: device.clone(),
+            queue: queue.clone(),
+            frames: Default::default(),
+        })
+    }
+
+    pub fn reader(&mut self) -> &mut Reader<Box<dyn FnMut()>> {
+        &mut self.reader
+    }
+
+    /// C++ `SHM::D3D12::Reader::Map`.
+    ///
+    /// # Panics
+    /// On HRESULT failure, or an `index` past the swapchain (C++ `.at()`).
+    pub fn map<'a>(&'a mut self, frame: &'a Frame) -> MappedFrame<'a> {
+        if self.session_changed.replace(false) {
+            self.drop_resources();
+        }
+        let com = &mut self.frames[usize::from(frame.index)];
+        if com.texture_handle != frame.texture {
+            com.texture_handle = frame.texture;
+            com.texture = None;
+        }
+        if com.fence_handle != frame.fence {
+            com.fence_handle = frame.fence;
+            com.fence = None;
+        }
+
+        let device = &self.device;
+        let (texture_handle, fence_handle) = (handle(com.texture_handle), handle(com.fence_handle));
+        let (texture, texture_size) = com.texture.get_or_insert_with(|| {
+            let mut texture: Option<ID3D12Resource> = None;
+            // SAFETY: the reader owns the handle until the next session change,
+            // which also clears this cache before it is used again; valid out-pointer.
+            unsafe { device.OpenSharedHandle(texture_handle, &mut texture) }
+                .expect("OpenSharedHandle(texture)");
+            let texture = texture.expect("OpenSharedHandle returned null");
+            // SAFETY: plain COM call on a live resource.
+            let desc = unsafe { texture.GetDesc() };
+            let size = PixelSize {
+                width: desc.Width as u32,
+                height: desc.Height,
+            };
+            (texture, size)
+        });
+        let fence = com.fence.get_or_insert_with(|| {
+            let mut fence: Option<ID3D12Fence> = None;
+            // SAFETY: as for the texture handle; valid out-pointer.
+            unsafe { device.OpenSharedHandle(fence_handle, &mut fence) }
+                .expect("OpenSharedHandle(fence)");
+            fence.expect("OpenSharedHandle returned null")
+        });
+
+        MappedFrame {
+            config: &frame.config,
+            texture,
+            texture_size: *texture_size,
+            fence,
+            fence_in: frame.fence_in as u64,
+        }
+    }
+
+    /// C++ `DropResources`.
+    fn drop_resources(&mut self) {
+        wait_for_queue(&self.device, &self.queue);
+        self.frames = Default::default();
+    }
+}
+
+impl Drop for ShmClient {
+    fn drop(&mut self) {
+        self.drop_resources();
+    }
+}
+
+fn handle(raw: u64) -> HANDLE {
+    HANDLE(raw as usize as *mut _)
+}

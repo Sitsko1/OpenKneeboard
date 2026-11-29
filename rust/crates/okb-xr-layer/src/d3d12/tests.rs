@@ -2,8 +2,9 @@
 #![allow(unsafe_code)]
 
 use std::mem::{ManuallyDrop, offset_of};
+use std::time::{Duration, Instant};
 
-use okb_shm::wire::{Origin, PixelPoint, PixelRect, PixelSize};
+use okb_shm::wire::{Config, Origin, PixelPoint, PixelRect, PixelSize};
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
 use windows::Win32::Graphics::Direct3D12::*;
@@ -14,6 +15,9 @@ use windows::Win32::Graphics::Dxgi::{
 
 use super::sprite_batch::{BatchData, SpriteBatch};
 use super::upload::UploadRing;
+use super::{MappedFrame, Renderer, ShmClient, SwapchainImage, SwapchainResources};
+use crate::compose::LayerSprite;
+use crate::d3d11::tests::{frame as shared_frame, shared, warp as warp11};
 
 /// Four bytes per texel, in the texture's (BGRA) memory order.
 type Texel = [u8; 4];
@@ -301,8 +305,12 @@ fn target(device: &ID3D12Device) -> Target {
     }
 }
 
-/// Records a copy of `target` into a new `READBACK` buffer, which `rec` keeps.
-fn copy_to_readback(device: &ID3D12Device, rec: &mut Recording, target: &Target) -> ID3D12Resource {
+/// Records a copy of an 8×8 `target` texture into a new `READBACK` buffer, which `rec` keeps.
+fn copy_to_readback(
+    device: &ID3D12Device,
+    rec: &mut Recording,
+    target: &ID3D12Resource,
+) -> ID3D12Resource {
     let readback = buffer(
         device,
         D3D12_HEAP_TYPE_READBACK,
@@ -310,14 +318,14 @@ fn copy_to_readback(device: &ID3D12Device, rec: &mut Recording, target: &Target)
     );
     transition(
         &rec.list,
-        &target.texture,
+        target,
         D3D12_RESOURCE_STATE_RENDER_TARGET,
         D3D12_RESOURCE_STATE_COPY_SOURCE,
     );
     copy(
         &rec.list,
         footprint(&readback, TARGET.width),
-        subresource(&target.texture),
+        subresource(target),
     );
     rec.keep.push(readback.clone());
     readback
@@ -377,7 +385,7 @@ fn render(texels: &[Texel; 16], sprites: &[(PixelRect, PixelRect, [f32; 4])]) ->
     }
     batch.end(&mut ring);
 
-    let readback = copy_to_readback(&device, &mut rec, &dest);
+    let readback = copy_to_readback(&device, &mut rec, &dest.texture);
     submit(&queue, &rec);
     ring.commit(&queue);
     wait_idle(&device, &queue);
@@ -479,7 +487,7 @@ fn upload_ring_survives_more_frames_than_slots() {
                 [tint(frame); 4],
             );
             batch.end(&mut ring);
-            let readback = copy_to_readback(&device, &mut rec, &dest);
+            let readback = copy_to_readback(&device, &mut rec, &dest.texture);
             submit(&queue, &rec);
             ring.commit(&queue);
             (rec, dest, readback)
@@ -494,4 +502,255 @@ fn upload_ring_survives_more_frames_than_slots() {
             assert_near(texel, [expected; 4], (frame, i));
         }
     }
+}
+
+fn fence(device: &ID3D12Device) -> ID3D12Fence {
+    // SAFETY: plain COM call on a live device.
+    unsafe { device.CreateFence(0, D3D12_FENCE_FLAG_NONE) }.expect("fence")
+}
+
+/// Blocks until `fence` reaches `value`.
+fn wait_for(fence: &ID3D12Fence, value: u64) {
+    // SAFETY: a null event makes `SetEventOnCompletion` block until the value is reached.
+    unsafe { fence.SetEventOnCompletion(value, HANDLE::default()) }.expect("SetEventOnCompletion");
+}
+
+fn completed(fence: &ID3D12Fence) -> u64 {
+    // SAFETY: plain COM call on a live fence.
+    unsafe { fence.GetCompletedValue() }
+}
+
+#[test]
+fn map_opens_d3d11_shared_texture_and_fence() {
+    let (device11, _ctx) = warp11();
+    let feeder = shared(&device11);
+    let (device, queue) = warp12();
+    let mut client = ShmClient::new(&device, &queue).expect("SHM reader");
+    let mut raw = shared_frame(&feeder);
+    raw.fence_in = 5;
+    let mapped = client.map(&raw);
+    assert_eq!(mapped.texture_size, SOURCE_SIZE);
+    assert_eq!(mapped.fence_in, 5);
+}
+
+#[test]
+fn map_reuses_resources_until_handle_changes() {
+    let (device11, _ctx) = warp11();
+    let (a, b) = (shared(&device11), shared(&device11));
+    let (device, queue) = warp12();
+    let mut client = ShmClient::new(&device, &queue).expect("SHM reader");
+    let first = client.map(&shared_frame(&a)).texture.clone();
+    assert_eq!(client.map(&shared_frame(&a)).texture, &first);
+    let mut other = shared_frame(&b);
+    other.fence = shared_frame(&a).fence;
+    assert_ne!(client.map(&other).texture, &first);
+}
+
+#[test]
+fn session_change_waits_for_queue_then_drops_cache() {
+    let (device11, _ctx) = warp11();
+    let feeder = shared(&device11);
+    let (device, queue) = warp12();
+    let mut client = ShmClient::new(&device, &queue).expect("SHM reader");
+    let raw = shared_frame(&feeder);
+    let (texture, fence_in) = {
+        let mapped = client.map(&raw);
+        (mapped.texture.clone(), mapped.fence.clone())
+    };
+
+    client.session_changed.set(true);
+    // GPU work that only finishes once `gate` is signaled from another thread.
+    let (gate, probe) = (fence(&device), fence(&device));
+    // SAFETY: live queue and fences.
+    unsafe {
+        queue.Wait(&gate, 1).expect("Wait");
+        queue.Signal(&probe, 1).expect("Signal");
+    }
+    std::thread::scope(|s| {
+        let gate = &gate;
+        s.spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            // SAFETY: plain COM call on a live fence.
+            unsafe { gate.Signal(1) }.expect("Signal(gate)");
+        });
+        let mapped = client.map(&raw);
+        assert_ne!(mapped.texture, &texture);
+        assert_ne!(mapped.fence, &fence_in);
+        assert_eq!(
+            completed(&probe),
+            1,
+            "map returned before the queue drained"
+        );
+    });
+}
+
+/// A feeder texture (the 4×4 `texels`) and fence, as the SHM client would map them.
+struct Feeder {
+    _setup: Recording,
+    texture: ID3D12Resource,
+    fence: ID3D12Fence,
+    config: Config,
+}
+
+fn feeder(device: &ID3D12Device, queue: &ID3D12CommandQueue, texels: &[Texel; 16]) -> Feeder {
+    let mut setup = recording(device);
+    let texture = source(device, &mut setup, texels);
+    submit(queue, &setup);
+    Feeder {
+        _setup: setup,
+        texture,
+        fence: fence(device),
+        config: Config {
+            tint: [1.0; 4],
+            ..Config::default()
+        },
+    }
+}
+
+impl Feeder {
+    fn mapped(&self, fence_in: u64) -> MappedFrame<'_> {
+        MappedFrame {
+            config: &self.config,
+            texture: &self.texture,
+            texture_size: SOURCE_SIZE,
+            fence: &self.fence,
+            fence_in,
+        }
+    }
+}
+
+/// A one-image 8×8 swapchain in `RENDER_TARGET` state.
+struct Swapchain {
+    resources: SwapchainResources,
+    texture: ID3D12Resource,
+}
+
+fn swapchain(device: &ID3D12Device) -> Swapchain {
+    let texture = texture(
+        device,
+        TARGET.width,
+        D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,
+        D3D12_RESOURCE_STATE_RENDER_TARGET,
+    );
+    // SAFETY: valid descriptor on a live device.
+    let rtv_heap: ID3D12DescriptorHeap = unsafe {
+        device.CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
+            Type: D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
+            NumDescriptors: 1,
+            ..Default::default()
+        })
+    }
+    .expect("RTV heap");
+    // SAFETY: plain COM call on a live heap.
+    let rtv = unsafe { rtv_heap.GetCPUDescriptorHandleForHeapStart() };
+    let image = SwapchainImage::new(device, &texture, rtv, DXGI_FORMAT_B8G8R8A8_UNORM);
+    Swapchain {
+        resources: SwapchainResources {
+            size: TARGET,
+            rtv_heap,
+            images: vec![image],
+        },
+        texture,
+    }
+}
+
+const GRADIENT: [Texel; 16] = {
+    let mut texels = [[0; 4]; 16];
+    let mut i = 0;
+    while i < 16 {
+        texels[i] = [i as u8 * 16, 255 - i as u8 * 8, 7 * i as u8, 255];
+        i += 1;
+    }
+    texels
+};
+
+const SPRITE: LayerSprite = LayerSprite {
+    source_rect: PixelRect {
+        offset: PixelPoint { x: 0, y: 0 },
+        size: SOURCE_SIZE,
+        origin: Origin::TOP_LEFT,
+    },
+    dest_rect: PixelRect {
+        offset: PixelPoint { x: 2, y: 2 },
+        size: SOURCE_SIZE,
+        origin: Origin::TOP_LEFT,
+    },
+    opacity: 1.0,
+};
+
+#[test]
+fn render_waits_on_gpu_for_feeder_fence() {
+    let (device, queue) = warp12();
+    let feeder = feeder(&device, &queue, &GRADIENT);
+    let mut sc = swapchain(&device);
+    let mut renderer = Renderer::new(&device, &queue, DXGI_FORMAT_B8G8R8A8_UNORM);
+
+    let start = Instant::now();
+    renderer.render_layers(&mut sc.resources, 0, &feeder.mapped(1), &[SPRITE]);
+    let elapsed = start.elapsed();
+    let early = completed(&sc.resources.images[0].fence);
+    // Unblock the queue before asserting, so a failure can't hang the drops.
+    // SAFETY: plain COM call on a live fence.
+    unsafe { feeder.fence.Signal(1) }.expect("Signal(feeder)");
+    assert!(elapsed < Duration::from_secs(1), "CPU wait: {elapsed:?}");
+    assert_eq!(early, 0, "rendered before the feeder fence was signaled");
+
+    wait_for(&sc.resources.images[0].fence, 1);
+    let mut rec = recording(&device);
+    let readback = copy_to_readback(&device, &mut rec, &sc.texture);
+    submit(&queue, &rec);
+    wait_idle(&device, &queue);
+    let out = read(&readback);
+    for y in 0..8 {
+        for x in 0..8 {
+            let expected = if (2..6).contains(&x) && (2..6).contains(&y) {
+                GRADIENT[(y - 2) * 4 + (x - 2)]
+            } else {
+                [0; 4]
+            };
+            assert_eq!(out[y * 8 + x], expected, "at ({x}, {y})");
+        }
+    }
+}
+
+#[test]
+fn image_fence_advances_per_render() {
+    let (device, queue) = warp12();
+    let feeder = feeder(&device, &queue, &GRADIENT);
+    let mut sc = swapchain(&device);
+    let mut renderer = Renderer::new(&device, &queue, DXGI_FORMAT_B8G8R8A8_UNORM);
+
+    renderer.render_layers(&mut sc.resources, 0, &feeder.mapped(0), &[SPRITE]);
+    assert_eq!(sc.resources.images[0].fence_value, 1);
+    // The caller (xrWaitSwapchainImage) waits before reusing an image.
+    wait_for(&sc.resources.images[0].fence, 1);
+    renderer.render_layers(&mut sc.resources, 0, &feeder.mapped(0), &[SPRITE]);
+    assert_eq!(sc.resources.images[0].fence_value, 2);
+    wait_for(&sc.resources.images[0].fence, 2);
+}
+
+#[test]
+fn renderer_drop_idles_queue() {
+    let (device, queue) = warp12();
+    let feeder = feeder(&device, &queue, &GRADIENT);
+    let mut sc = swapchain(&device);
+    let mut renderer = Renderer::new(&device, &queue, DXGI_FORMAT_B8G8R8A8_UNORM);
+    renderer.render_layers(&mut sc.resources, 0, &feeder.mapped(1), &[SPRITE]);
+
+    std::thread::scope(|s| {
+        let fence = &feeder.fence;
+        s.spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            // SAFETY: plain COM call on a live fence.
+            unsafe { fence.Signal(1) }.expect("Signal(feeder)");
+        });
+        drop(renderer);
+        assert_eq!(
+            completed(&sc.resources.images[0].fence),
+            1,
+            "dropped with frames in flight"
+        );
+    });
+    // SAFETY: plain COM call on a live device.
+    unsafe { device.GetDeviceRemovedReason() }.expect("device removed");
 }
