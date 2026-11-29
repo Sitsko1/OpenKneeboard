@@ -309,9 +309,24 @@ std::vector<RecordedFrame> ExpectParity(const HarnessScript& script) {
 
 }// namespace
 
-TEST(RustLayerParity, SingleLayer) {
-  SKIP_IF_UNSUPPORTED();
-  HarnessScript script;
+namespace OpenKneeboard::Tests {
+// Names the parameter in the CTest names, which use the printed value.
+void PrintTo(HarnessGraphicsApi api, std::ostream* os) {
+  *os << (api == HarnessGraphicsApi::D3D11 ? "D3D11" : "D3D12");
+}
+}// namespace OpenKneeboard::Tests
+
+class RustLayerParity : public ::testing::TestWithParam<HarnessGraphicsApi> {
+};
+
+INSTANTIATE_TEST_SUITE_P(
+  Apis,
+  RustLayerParity,
+  ::testing::Values(HarnessGraphicsApi::D3D11, HarnessGraphicsApi::D3D12));
+
+TEST_P(RustLayerParity, SingleLayer) {
+  REQUIRE_HARNESS(GetParam());
+  HarnessScript script {.mGraphicsApi = GetParam()};
   const HarnessStep step {
     .mConfig = MakeConfig(script),
     .mLayers = {MakeLayer(1, {{0, 0}, {512, 768}})},
@@ -323,9 +338,9 @@ TEST(RustLayerParity, SingleLayer) {
   EXPECT_EQ(cpp[1].mQuads.size(), 1);
 }
 
-TEST(RustLayerParity, MultiLayer) {
-  SKIP_IF_UNSUPPORTED();
-  HarnessScript script;
+TEST_P(RustLayerParity, MultiLayer) {
+  REQUIRE_HARNESS(GetParam());
+  HarnessScript script {.mGraphicsApi = GetParam()};
   auto config = MakeConfig(script);
   config.mVR.mEnableGazeInputFocus = false;
   script.mSteps.push_back({
@@ -344,9 +359,9 @@ TEST(RustLayerParity, MultiLayer) {
   EXPECT_EQ(cpp[0].mActiveInGameViewID, ActiveInGameViewSentinel(0));
 }
 
-TEST(RustLayerParity, MoreLayersThanRuntimeAllows) {
-  SKIP_IF_UNSUPPORTED();
-  HarnessScript script {.mMaxLayerCount = 4};
+TEST_P(RustLayerParity, MoreLayersThanRuntimeAllows) {
+  REQUIRE_HARNESS(GetParam());
+  HarnessScript script {.mMaxLayerCount = 4, .mGraphicsApi = GetParam()};
   script.mSteps.push_back({
     .mConfig = MakeConfig(script),
     .mLayers =
@@ -363,9 +378,9 @@ TEST(RustLayerParity, MoreLayersThanRuntimeAllows) {
   EXPECT_EQ(cpp[0].mQuads.size(), 2);
 }
 
-TEST(RustLayerParity, GlobalInputLayerNotLast) {
-  SKIP_IF_UNSUPPORTED();
-  HarnessScript script;
+TEST_P(RustLayerParity, GlobalInputLayerNotLast) {
+  REQUIRE_HARNESS(GetParam());
+  HarnessScript script {.mGraphicsApi = GetParam()};
   auto config = MakeConfig(script);
   config.mGlobalInputLayerID = 1;
   script.mSteps.push_back({
@@ -381,9 +396,9 @@ TEST(RustLayerParity, GlobalInputLayerNotLast) {
   ExpectParity(script);
 }
 
-TEST(RustLayerParity, NonVrLayerFirst) {
-  SKIP_IF_UNSUPPORTED();
-  HarnessScript script;
+TEST_P(RustLayerParity, NonVrLayerFirst) {
+  REQUIRE_HARNESS(GetParam());
+  HarnessScript script {.mGraphicsApi = GetParam()};
   auto nonVr = MakeLayer(1, {{0, 0}, {200, 100}});
   nonVr.mVREnabled = false;
   script.mSteps.push_back({
@@ -397,9 +412,9 @@ TEST(RustLayerParity, NonVrLayerFirst) {
   EXPECT_EQ(cpp[0].mQuads[0].mImageRect.extent.width, 200);
 }
 
-TEST(RustLayerParity, GazeZoomAndOpacity) {
-  SKIP_IF_UNSUPPORTED();
-  HarnessScript script;
+TEST_P(RustLayerParity, GazeZoomAndOpacity) {
+  REQUIRE_HARNESS(GetParam());
+  HarnessScript script {.mGraphicsApi = GetParam()};
   const auto config = MakeConfig(script);// gaze input focus on by default
   const std::vector layers {
     AheadLayer(1, -1.5f, {{0, 0}, {300, 400}}),
@@ -415,9 +430,9 @@ TEST(RustLayerParity, GazeZoomAndOpacity) {
   EXPECT_EQ(cpp[1].mActiveInGameViewID, 0);
 }
 
-TEST(RustLayerParity, RecenterMidScript) {
-  SKIP_IF_UNSUPPORTED();
-  HarnessScript script;
+TEST_P(RustLayerParity, RecenterMidScript) {
+  REQUIRE_HARNESS(GetParam());
+  HarnessScript script {.mGraphicsApi = GetParam()};
   auto config = MakeConfig(script);
   const std::vector layers {MakeLayer(1, {{0, 0}, {512, 512}})};
   script.mSteps.push_back(
@@ -435,9 +450,9 @@ TEST(RustLayerParity, RecenterMidScript) {
     cpp[1].mQuads[0].mPose.position.x, cpp[2].mQuads[0].mPose.position.x);
 }
 
-TEST(RustLayerParity, NoFeederPassThrough) {
-  SKIP_IF_UNSUPPORTED();
-  HarnessScript script;
+TEST_P(RustLayerParity, NoFeederPassThrough) {
+  REQUIRE_HARNESS(GetParam());
+  HarnessScript script {.mGraphicsApi = GetParam()};
   const HarnessStep attached {
     .mConfig = MakeConfig(script),
     .mLayers = {MakeLayer(1, {{0, 0}, {512, 512}})},
@@ -452,9 +467,9 @@ TEST(RustLayerParity, NoFeederPassThrough) {
   EXPECT_EQ(cpp[2].mQuads.size(), 1);
 }
 
-TEST(RustLayerParity, ZeroGameLayersPassThrough) {
-  SKIP_IF_UNSUPPORTED();
-  HarnessScript script;
+TEST_P(RustLayerParity, ZeroGameLayersPassThrough) {
+  REQUIRE_HARNESS(GetParam());
+  HarnessScript script {.mGraphicsApi = GetParam()};
   script.mSteps.push_back({
     .mConfig = MakeConfig(script),
     .mLayers = {MakeLayer(1, {{0, 0}, {512, 512}})},
@@ -466,9 +481,9 @@ TEST(RustLayerParity, ZeroGameLayersPassThrough) {
   EXPECT_EQ(cpp[0].mLayerCount, 0);
 }
 
-TEST(RustLayerParity, AtlasResize) {
-  SKIP_IF_UNSUPPORTED();
-  HarnessScript script;
+TEST_P(RustLayerParity, AtlasResize) {
+  REQUIRE_HARNESS(GetParam());
+  HarnessScript script {.mGraphicsApi = GetParam()};
   auto config = MakeConfig(script);
   std::vector layers {MakeLayer(1, {{0, 0}, {300, 300}})};
   script.mSteps.push_back({.mConfig = config, .mLayers = layers});
@@ -494,11 +509,12 @@ TEST(RustLayerParity, AtlasResize) {
   EXPECT_EQ(cpp[4].mQuads[0].mSwapchainOrdinal, 2);
 }
 
-TEST(RustLayerParity, VarjoUpscaling) {
-  SKIP_IF_UNSUPPORTED();
+TEST_P(RustLayerParity, VarjoUpscaling) {
+  REQUIRE_HARNESS(GetParam());
   HarnessScript script {
     .mRuntimeName = "Varjo OpenXR",
     .mSourceTextureSize = {3000, 1500},
+    .mGraphicsApi = GetParam(),
   };
   script.mSteps.push_back({
     .mConfig = MakeConfig(script),
@@ -510,10 +526,11 @@ TEST(RustLayerParity, VarjoUpscaling) {
   EXPECT_EQ(cpp[0].mQuads[0].mImageRect.extent.width, 2048);
 }
 
-TEST(RustLayerParity, FormatFallback) {
-  SKIP_IF_UNSUPPORTED();
+TEST_P(RustLayerParity, FormatFallback) {
+  REQUIRE_HARNESS(GetParam());
   HarnessScript script {
     .mSwapchainFormats = {DXGI_FORMAT_R8G8B8A8_UNORM_SRGB},
+    .mGraphicsApi = GetParam(),
   };
   script.mSteps.push_back({
     .mConfig = MakeConfig(script),
@@ -524,9 +541,9 @@ TEST(RustLayerParity, FormatFallback) {
   EXPECT_EQ(cpp[0].mSwapchainFormat, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB);
 }
 
-TEST(RustLayerParity, SameDisplayTimeUsesCachedPose) {
-  SKIP_IF_UNSUPPORTED();
-  HarnessScript script;
+TEST_P(RustLayerParity, SameDisplayTimeUsesCachedPose) {
+  REQUIRE_HARNESS(GetParam());
+  HarnessScript script {.mGraphicsApi = GetParam()};
   const auto config = MakeConfig(script);
   const std::vector layers {AheadLayer(1, 0, {{0, 0}, {500, 250}})};
   script.mSteps = {
