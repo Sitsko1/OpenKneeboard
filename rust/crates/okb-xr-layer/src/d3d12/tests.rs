@@ -472,27 +472,41 @@ fn upload_ring_survives_more_frames_than_slots() {
     let mut ring = UploadRing::new(&device);
     let mut batch = SpriteBatch::new(&device, DXGI_FORMAT_B8G8R8A8_UNORM);
     let tint = |frame: usize| (frame + 1) as f32 / 8.0;
+    // Hold the queue until `gate` is signaled, so every frame is queued before
+    // the GPU runs any of them; only `commit`'s slot wait stops the CPU from
+    // overwriting a slot the GPU hasn't read yet.
+    let gate = fence(&device);
+    // SAFETY: live queue and fence.
+    unsafe { queue.Wait(&gate, 1) }.expect("Wait(gate)");
     // Each frame keeps its target and recording alive until the GPU is idle.
-    let frames: Vec<_> = (0..UploadRing::SLOTS + 2)
-        .map(|frame| {
-            let mut rec = recording(&device);
-            let dest = target(&device);
-            batch.begin(&rec.list, dest.rtv, TARGET);
-            batch.clear([0.0; 4]);
-            batch.draw(
-                &src,
-                SOURCE_SIZE,
-                &rect(0, 0, 4, 4),
-                &rect(0, 0, 8, 8),
-                [tint(frame); 4],
-            );
-            batch.end(&mut ring);
-            let readback = copy_to_readback(&device, &mut rec, &dest.texture);
-            submit(&queue, &rec);
-            ring.commit(&queue);
-            (rec, dest, readback)
-        })
-        .collect();
+    let frames: Vec<_> = std::thread::scope(|s| {
+        let gate = &gate;
+        s.spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            // SAFETY: plain COM call on a live fence.
+            unsafe { gate.Signal(1) }.expect("Signal(gate)");
+        });
+        (0..UploadRing::SLOTS + 2)
+            .map(|frame| {
+                let mut rec = recording(&device);
+                let dest = target(&device);
+                batch.begin(&rec.list, dest.rtv, TARGET);
+                batch.clear([0.0; 4]);
+                batch.draw(
+                    &src,
+                    SOURCE_SIZE,
+                    &rect(0, 0, 4, 4),
+                    &rect(0, 0, 8, 8),
+                    [tint(frame); 4],
+                );
+                batch.end(&mut ring);
+                let readback = copy_to_readback(&device, &mut rec, &dest.texture);
+                submit(&queue, &rec);
+                ring.commit(&queue);
+                (rec, dest, readback)
+            })
+            .collect()
+    });
     wait_idle(&device, &queue);
 
     for (frame, (_, _, readback)) in frames.iter().enumerate() {
@@ -647,8 +661,8 @@ fn swapchain(device: &ID3D12Device) -> Swapchain {
     Swapchain {
         resources: SwapchainResources {
             size: TARGET,
-            rtv_heap,
             images: vec![image],
+            rtv_heap,
         },
         texture,
     }
@@ -749,6 +763,38 @@ fn renderer_drop_idles_queue() {
             completed(&sc.resources.images[0].fence),
             1,
             "dropped with frames in flight"
+        );
+    });
+    // SAFETY: plain COM call on a live device.
+    unsafe { device.GetDeviceRemovedReason() }.expect("device removed");
+}
+
+#[test]
+fn image_drop_waits_for_gpu() {
+    let (device, queue) = warp12();
+    let feeder = feeder(&device, &queue, &GRADIENT);
+    // `_texture` keeps the swapchain texture alive after the images go.
+    let Swapchain {
+        mut resources,
+        texture: _texture,
+    } = swapchain(&device);
+    let mut renderer = Renderer::new(&device, &queue, DXGI_FORMAT_B8G8R8A8_UNORM);
+    renderer.render_layers(&mut resources, 0, &feeder.mapped(1), &[SPRITE]);
+    let image_fence = resources.images[0].fence.clone();
+
+    std::thread::scope(|s| {
+        let fence = &feeder.fence;
+        s.spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            // SAFETY: plain COM call on a live fence.
+            unsafe { fence.Signal(1) }.expect("Signal(feeder)");
+        });
+        // An atlas resize: the swapchain images go while the renderer lives on.
+        drop(resources);
+        assert_eq!(
+            completed(&image_fence),
+            1,
+            "dropped images with frames in flight"
         );
     });
     // SAFETY: plain COM call on a live device.

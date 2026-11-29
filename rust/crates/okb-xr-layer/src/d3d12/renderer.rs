@@ -90,8 +90,9 @@ impl Drop for SwapchainImage {
 /// C++ `SwapchainResources`.
 pub struct SwapchainResources {
     pub size: PixelSize,
-    pub rtv_heap: ID3D12DescriptorHeap,
+    // `images` drops before `rtv_heap`, as C++ destroys the buffers before the heap.
     pub images: Vec<SwapchainImage>,
+    pub rtv_heap: ID3D12DescriptorHeap,
 }
 
 pub struct Renderer {

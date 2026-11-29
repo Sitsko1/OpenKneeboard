@@ -69,14 +69,16 @@ impl SessionKneeboard {
     }
 }
 
-// SAFETY: `ShmClient` (`Rc`, boxed callback) and the COM interfaces are not
-// `Send`. Every variant owns its whole `Rc` graph and its COM interfaces: every `Rc` clone and the
-// boxed callback live inside it, so moving the whole value to another thread
-// cannot leave a clone behind on the old one. Access is serialized: either
-// under the `STATE` lock, or by taking the value out of `STATE` so only one
-// thread holds it. That matters because the OpenXR spec only requires external
-// synchronization, so `xrDestroySession` may arrive on a thread other than the
-// frame thread. (The take-out/put-back limit is noted in `xr_end_frame`.)
+// SAFETY: `ShmClient` (`Rc`, boxed callback), the COM interfaces, and the D3D12
+// `UploadRing`'s mapped `*mut u8` are not `Send`. Every variant owns its whole `Rc` graph
+// and its COM interfaces: every `Rc` clone and the boxed callback live inside it, so
+// moving the whole value to another thread cannot leave a clone behind on the old one.
+// The mapped upload-heap pointer and the owned event `HANDLE`s are process-wide, so
+// they stay valid on any thread. Access is serialized: either under the `STATE` lock,
+// or by taking the value out of `STATE` so only one thread holds it. That matters
+// because the OpenXR spec only requires external synchronization, so
+// `xrDestroySession` may arrive on a thread other than the frame thread. (The
+// take-out/put-back limit is noted in `xr_end_frame`.)
 #[allow(unsafe_code)]
 unsafe impl Send for SessionKneeboard {}
 

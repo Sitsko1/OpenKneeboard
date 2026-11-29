@@ -146,8 +146,8 @@ impl Graphics for D3d12Graphics {
             .collect();
         self.resources = Some(SwapchainResources {
             size,
-            rtv_heap: heap,
             images,
+            rtv_heap: heap,
         });
         Some(swapchain)
     }
