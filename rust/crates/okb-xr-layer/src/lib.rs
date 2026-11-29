@@ -17,6 +17,7 @@ macro_rules! void_fn {
 
 pub mod compose;
 pub mod d3d11;
+pub mod d3d12;
 mod graphics;
 pub mod identity;
 mod kneeboard;

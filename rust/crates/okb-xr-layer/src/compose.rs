@@ -2,7 +2,7 @@
 //! `OpenXRKneeboard::xrEndFrame` and `GetSpriteAtlas`.
 #![forbid(unsafe_code)]
 
-use okb_shm::wire::{Config, LayerConfig, PixelRect, PixelSize, Upscaling};
+use okb_shm::wire::{Config, LayerConfig, Origin, PixelRect, PixelSize, Upscaling};
 use okb_vr::{MAX_VIEW_RENDER_SIZE, Pose, SpriteAtlas, Vec2, VrLayer, scaled_to_fit};
 
 /// C++ `SHM::LayerSprite`.
@@ -101,6 +101,29 @@ pub fn is_upscaling_enabled(config: &Config, runtime_name: &str) -> bool {
         // C++ `std::unreachable()`; unknown values come from a peer process.
         other => unreachable!("invalid upscaling value {}", other.0),
     }
+}
+
+/// C++ `Rect<uint32_t>::Bottom()`; wraps for bottom-left origins, as unsigned C++ does.
+pub(crate) fn bottom(r: &PixelRect) -> u32 {
+    if r.origin == Origin::TOP_LEFT {
+        r.offset.y.wrapping_add(r.size.height)
+    } else {
+        r.offset.y.wrapping_sub(r.size.height)
+    }
+}
+
+/// C++ `Rect<uint32_t>::Bottom<float>()`.
+pub(crate) fn bottom_f(r: &PixelRect) -> f32 {
+    if r.origin == Origin::TOP_LEFT {
+        r.offset.y as f32 + r.size.height as f32
+    } else {
+        r.offset.y as f32 - r.size.height as f32
+    }
+}
+
+/// C++ `Rect<uint32_t>::Right()`.
+pub(crate) fn right(r: &PixelRect) -> u32 {
+    r.offset.x.wrapping_add(r.size.width)
 }
 
 #[cfg(test)]

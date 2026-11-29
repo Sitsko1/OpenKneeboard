@@ -3,7 +3,7 @@
 #![allow(unsafe_code)]
 
 use okb_shm::MAX_VIEW_COUNT;
-use okb_shm::wire::{Origin, PixelRect, PixelSize};
+use okb_shm::wire::{PixelRect, PixelSize};
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Direct3D::D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
 use windows::Win32::Graphics::Direct3D11::*;
@@ -11,6 +11,8 @@ use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_FORMAT_R32G32_FLOAT, DXGI_FORMAT_R32G32B32A32_FLOAT,
 };
 use windows::core::{Interface, s};
+
+use crate::compose::{bottom, bottom_f, right};
 
 pub(super) const VS_DXBC: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sprite_vs.dxbc"));
 const PS_DXBC: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sprite_ps.dxbc"));
@@ -35,29 +37,6 @@ struct Vertex {
 
 /// A rectangle is two triangles of three vertices.
 const MAX_VERTICES: usize = 6 * MAX_VIEW_COUNT;
-
-/// C++ `Rect<uint32_t>::Bottom()`; wraps for bottom-left origins, as unsigned C++ does.
-fn bottom(r: &PixelRect) -> u32 {
-    if r.origin == Origin::TOP_LEFT {
-        r.offset.y.wrapping_add(r.size.height)
-    } else {
-        r.offset.y.wrapping_sub(r.size.height)
-    }
-}
-
-/// C++ `Rect<uint32_t>::Bottom<float>()`.
-fn bottom_f(r: &PixelRect) -> f32 {
-    if r.origin == Origin::TOP_LEFT {
-        r.offset.y as f32 + r.size.height as f32
-    } else {
-        r.offset.y as f32 - r.size.height as f32
-    }
-}
-
-/// C++ `Rect<uint32_t>::Right()`.
-fn right(r: &PixelRect) -> u32 {
-    r.offset.x.wrapping_add(r.size.width)
-}
 
 pub(super) struct SpriteBatch {
     ctx: ID3D11DeviceContext,
