@@ -17,9 +17,11 @@ macro_rules! void_fn {
 
 pub mod compose;
 pub mod d3d11;
+mod graphics;
 pub mod identity;
 mod kneeboard;
 mod next;
+mod swapchain;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
@@ -52,10 +54,20 @@ const _: () = assert!(LAYER_DESCRIPTION.len() <= xr::MAX_API_LAYER_DESCRIPTION_S
 /// `xrEndFrame` takes the kneeboard out, runs it unlocked, and puts it back;
 /// `xrCreateSession` builds it unlocked; the destroy hooks take it out and
 /// drop it unlocked.
-pub(crate) struct SessionKneeboard(pub(crate) kneeboard::Kneeboard);
+pub(crate) enum SessionKneeboard {
+    D3d11(kneeboard::Kneeboard<d3d11::D3d11Graphics>),
+}
 
-// SAFETY: `ShmClient` (`Rc`, boxed callback) and the D3D11 interfaces are not
-// `Send`. The kneeboard owns its whole `Rc` graph: every `Rc` clone and the
+impl SessionKneeboard {
+    fn end_frame(&mut self, session: xr::Session, info: *const xr::FrameEndInfo) -> xr::Result {
+        match self {
+            Self::D3d11(kneeboard) => kneeboard.end_frame(session, info),
+        }
+    }
+}
+
+// SAFETY: `ShmClient` (`Rc`, boxed callback) and the COM interfaces are not
+// `Send`. Every variant owns its whole `Rc` graph and its COM interfaces: every `Rc` clone and the
 // boxed callback live inside it, so moving the whole value to another thread
 // cannot leave a clone behind on the old one. Access is serialized: either
 // under the `STATE` lock, or by taking the value out of `STATE` so only one
@@ -190,14 +202,14 @@ pub(crate) unsafe extern "system" fn xr_create_session(
                         (*create_info).system_id,
                         *session,
                         &runtime_name,
-                        binding,
+                        || d3d11::D3d11Graphics::new(binding),
                     );
                     STATE
                         .lock()
                         .unwrap()
                         .as_mut()
                         .expect("no instance")
-                        .kneeboard = Some(SessionKneeboard(kneeboard));
+                        .kneeboard = Some(SessionKneeboard::D3d11(kneeboard));
                     return ret;
                 }
             }
@@ -256,7 +268,7 @@ pub(crate) unsafe extern "system" fn xr_end_frame(
             // SAFETY: the caller's arguments, passed through.
             return unsafe { next.end_frame.expect("xrEndFrame")(session, frame_end_info) };
         };
-        let ret = kneeboard.0.end_frame(session, frame_end_info);
+        let ret = kneeboard.end_frame(session, frame_end_info);
         // ponytail: assumes no destroy/create re-enters during xrEndFrame (C++'s
         // single frame thread); a re-entrant destroy would be undone here.
         STATE
