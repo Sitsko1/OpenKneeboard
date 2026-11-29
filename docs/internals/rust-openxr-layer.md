@@ -46,3 +46,24 @@ One 64-bit D3D11 game:
 Result:
 
 - [ ] Every Rust-run observation matches the C++ run. Record any difference, with a screenshot, before ticking.
+
+## Results
+
+### 2026-11-28: Phase 1b, commit `b896c4c9` (RelWithDebInfo)
+
+Environment: Quest 3, Virtual Desktop 1.34.25 (VDXR active runtime), `hello_xr` from OpenXR-SDK-Source `release-1.1.65`, DCS World 2.9.32.30490. Layers were switched with `OpenKneeboard-OpenXR-Helper.exe enable-HKLM-64` / `enable-HKLM-64-rust` (the commands the VR settings toggle runs), and the loaded DLL was confirmed in each process's module list.
+
+| Check | C++ | Rust |
+|---|---|---|
+| Exactly one OpenKneeboard JSON enabled | Pass | Pass |
+| `hello_xr -g D3D11` renders, no error | Pass | Pass |
+| Kneeboard visible, same position and size | Pass | Pass (matches C++) |
+| Gaze zoom | Pass | Pass |
+| Recenter (`OpenKneeboard-RemoteControl-RECENTER_VR.exe`) moves only the kneeboard | Pass | Pass |
+| App closed mid-session: kneeboard disappears, hello_xr keeps running; returns on restart | Pass | Pass |
+| hello_xr exits cleanly; no crash dump or WER event | Pass | Pass |
+| DCS (64-bit D3D11): kneeboard visible and usable, 10+ minutes, no crash | Not run | Pass |
+
+Not run: the global-input-layer item (no second view was configured); `RustLayerParity` covers that layer order on WARP. Windows marked DCS as not responding twice in the first two minutes of loading; no stutter was seen in play.
+
+Result: every Rust observation matched the C++ run.
