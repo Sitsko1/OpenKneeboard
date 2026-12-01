@@ -15,6 +15,7 @@
 #include <gtest/gtest.h>
 
 #include <DirectXMath.h>
+#include <vulkan/vulkan.h>
 
 #include <algorithm>
 #include <cstdlib>
@@ -321,7 +322,17 @@ std::vector<RecordedFrame> ExpectParity(const HarnessScript& script) {
 namespace OpenKneeboard::Tests {
 // Names the parameter in the CTest names, which use the printed value.
 void PrintTo(HarnessGraphicsApi api, std::ostream* os) {
-  *os << (api == HarnessGraphicsApi::D3D11 ? "D3D11" : "D3D12");
+  switch (api) {
+    case HarnessGraphicsApi::D3D11:
+      *os << "D3D11";
+      return;
+    case HarnessGraphicsApi::D3D12:
+      *os << "D3D12";
+      return;
+    case HarnessGraphicsApi::Vulkan:
+      *os << "Vulkan";
+      return;
+  }
 }
 }// namespace OpenKneeboard::Tests
 
@@ -331,7 +342,10 @@ class RustLayerParity : public ::testing::TestWithParam<HarnessGraphicsApi> {
 INSTANTIATE_TEST_SUITE_P(
   Apis,
   RustLayerParity,
-  ::testing::Values(HarnessGraphicsApi::D3D11, HarnessGraphicsApi::D3D12));
+  ::testing::Values(
+    HarnessGraphicsApi::D3D11,
+    HarnessGraphicsApi::D3D12,
+    HarnessGraphicsApi::Vulkan));
 
 TEST_P(RustLayerParity, SingleLayer) {
   REQUIRE_HARNESS(GetParam());
@@ -547,7 +561,12 @@ TEST_P(RustLayerParity, FormatFallback) {
   });
   const auto cpp = ExpectParity(script);
   ASSERT_EQ(cpp.size(), 1);
-  EXPECT_EQ(cpp[0].mSwapchainFormat, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB);
+  // The C++ Vulkan path never negotiates the format: it always asks for BGRA.
+  EXPECT_EQ(
+    cpp[0].mSwapchainFormat,
+    GetParam() == HarnessGraphicsApi::Vulkan
+      ? int64_t {VK_FORMAT_B8G8R8A8_SRGB}
+      : int64_t {DXGI_FORMAT_R8G8B8A8_UNORM_SRGB});
 }
 
 TEST_P(RustLayerParity, SameDisplayTimeUsesCachedPose) {
