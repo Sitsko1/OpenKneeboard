@@ -28,3 +28,7 @@ windows = { version = "0.62", features = [
     "Win32_System_Threading",
 ] }
 
+
+[dev-dependencies]
+# Tests load `vulkan-1.dll` at runtime; the layer never does.
+windows-sys = { version = "0.61", features = ["Win32_System_LibraryLoader"] }

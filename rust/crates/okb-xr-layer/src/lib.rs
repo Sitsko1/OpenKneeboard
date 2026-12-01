@@ -22,6 +22,7 @@ mod graphics;
 pub mod identity;
 mod kneeboard;
 mod next;
+mod sprite_batch_layout;
 mod swapchain;
 #[cfg(test)]
 mod test_support;

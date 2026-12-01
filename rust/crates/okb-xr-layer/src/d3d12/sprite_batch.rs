@@ -16,35 +16,12 @@ use windows::core::{PCSTR, s};
 
 use super::upload::UploadRing;
 use crate::compose::{bottom, bottom_f, right};
+use crate::sprite_batch_layout::{BatchData, MAX_SPRITES_PER_BATCH, Vertex};
 
 const VS_DXIL: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sprite_batch_vs.dxil"));
 const PS_DXIL: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sprite_batch_ps.dxil"));
 
-const MAX_SPRITES_PER_BATCH: usize = 16;
 const MAX_INFLIGHT_FRAMES: usize = 2;
-
-/// C++ `Shaders::SpriteBatch::UniformBuffer` (HLSL `BatchData`).
-#[repr(C)]
-pub(super) struct BatchData {
-    pub(super) source_clamp: [[f32; 4]; MAX_SPRITES_PER_BATCH],
-    pub(super) source_dimensions: [[f32; 2]; MAX_SPRITES_PER_BATCH],
-    pub(super) target_dimensions: [f32; 2],
-}
-const _: () = assert!(offset_of!(BatchData, source_clamp) == 0);
-const _: () = assert!(offset_of!(BatchData, source_dimensions) == 256);
-const _: () = assert!(offset_of!(BatchData, target_dimensions) == 384);
-const _: () = assert!(size_of::<BatchData>() == 392);
-
-/// C++ `Shaders::SpriteBatch::Vertex`; `position` is `[x, y, 0, 1]`.
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct Vertex {
-    position: [f32; 4],
-    color: [f32; 4],
-    tex_coord: [f32; 2],
-    texture_index: u32,
-}
-const _: () = assert!(size_of::<Vertex>() == 44);
 
 /// The bytes of a value or slice.
 ///
@@ -384,11 +361,7 @@ impl SpriteBatch {
             frame.sprites.len()
         );
 
-        let mut data = BatchData {
-            source_clamp: [[0.0; 4]; MAX_SPRITES_PER_BATCH],
-            source_dimensions: [[0.0; 2]; MAX_SPRITES_PER_BATCH],
-            target_dimensions: [frame.size.width as f32, frame.size.height as f32],
-        };
+        let mut data = BatchData::new([frame.size.width as f32, frame.size.height as f32]);
         let mut vertices = Vec::with_capacity(frame.sprites.len() * 6);
         let heap_offset = (self.draw_count % MAX_INFLIGHT_FRAMES) * MAX_SPRITES_PER_BATCH;
         self.draw_count += 1;
