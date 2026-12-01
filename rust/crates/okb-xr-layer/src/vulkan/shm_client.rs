@@ -54,14 +54,27 @@ pub struct ShmClient {
 }
 
 /// C++ `GetGPULuid`.
-fn gpu_luid(instance: &ash::Instance, physical_device: vk::PhysicalDevice) -> u64 {
+///
+/// Loads `vkGetPhysicalDeviceProperties2KHR` through `get_instance_proc_addr`:
+/// the layer's instance hook always enables its extension, while the core
+/// 1.1 name may be missing on an `apiVersion` 1.0 instance.
+fn gpu_luid(
+    get_instance_proc_addr: vk::PFN_vkGetInstanceProcAddr,
+    instance: &ash::Instance,
+    physical_device: vk::PhysicalDevice,
+) -> u64 {
+    // SAFETY: `get_instance_proc_addr` is the game's loader entry point, valid
+    // for `instance`.
+    let entry = unsafe {
+        ash::Entry::from_static_fn(ash::StaticFn {
+            get_instance_proc_addr,
+        })
+    };
+    let properties2 = ash::khr::get_physical_device_properties2::Instance::new(&entry, instance);
     let mut id = vk::PhysicalDeviceIDProperties::default();
     let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut id);
-    // ponytail: C++ calls `vkGetPhysicalDeviceProperties2KHR`; `ash::Instance` carries no
-    // `vkGetInstanceProcAddr` to load it, so this is the core 1.1 entry point (same driver
-    // function). Take an `ash::Entry` here if a 1.0 instance ever needs the KHR name.
     // SAFETY: plain query on a live instance; `properties` chains a live local.
-    unsafe { instance.get_physical_device_properties2(physical_device, &mut properties) };
+    unsafe { properties2.get_physical_device_properties2(physical_device, &mut properties) };
     if id.device_luid_valid == vk::FALSE {
         return u64::MAX;
     }
@@ -72,6 +85,7 @@ impl ShmClient {
     /// `None` where the SHM reader can't be opened. `device` must have the
     /// extensions and features that `xrCreateVulkanDeviceKHR` adds.
     pub fn new(
+        get_instance_proc_addr: vk::PFN_vkGetInstanceProcAddr,
         instance: &ash::Instance,
         device: &ash::Device,
         physical_device: vk::PhysicalDevice,
@@ -84,7 +98,7 @@ impl ShmClient {
         let reader = Reader::new(
             &crate::identity::shm_names(),
             ConsumerKind::OpenXrVulkan2,
-            gpu_luid(instance, physical_device),
+            gpu_luid(get_instance_proc_addr, instance, physical_device),
             Box::new(move || flag.set(true)) as Box<dyn FnMut()>,
         )?;
         Some(Self {

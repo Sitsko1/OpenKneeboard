@@ -52,6 +52,7 @@ enum Owned {
 
 /// An instance and device with the layer's merged extension lists.
 pub(crate) struct TestDevice {
+    pub(crate) get_instance_proc_addr: vk::PFN_vkGetInstanceProcAddr,
     pub(crate) instance: ash::Instance,
     pub(crate) physical_device: vk::PhysicalDevice,
     pub(crate) device: ash::Device,
@@ -95,12 +96,15 @@ pub(crate) fn test_device() -> Option<TestDevice> {
     };
     // SAFETY: `vkGetInstanceProcAddr` has this signature; the loader is kept
     // loaded for the process.
+    let get_instance_proc_addr = unsafe {
+        std::mem::transmute::<unsafe extern "system" fn() -> isize, vk::PFN_vkGetInstanceProcAddr>(
+            gipa,
+        )
+    };
+    // SAFETY: as above.
     let entry = unsafe {
         ash::Entry::from_static_fn(ash::StaticFn {
-            get_instance_proc_addr: std::mem::transmute::<
-                unsafe extern "system" fn() -> isize,
-                vk::PFN_vkGetInstanceProcAddr,
-            >(gipa),
+            get_instance_proc_addr,
         })
     };
 
@@ -184,6 +188,7 @@ pub(crate) fn test_device() -> Option<TestDevice> {
             )
             .expect("vkCreateCommandPool");
         Some(TestDevice {
+            get_instance_proc_addr,
             instance,
             physical_device,
             device,
@@ -813,6 +818,7 @@ fn shm_frame(feeder: &Shared) -> okb_shm::Frame {
 
 fn shm_client(dev: &TestDevice) -> ShmClient {
     ShmClient::new(
+        dev.get_instance_proc_addr,
         &dev.instance,
         &dev.device,
         dev.physical_device,

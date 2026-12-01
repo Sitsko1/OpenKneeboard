@@ -225,10 +225,13 @@ impl Renderer {
 }
 
 impl Drop for Renderer {
+    /// The caller must have waited for in-flight submits first (C++
+    /// `~OpenXRVulkanKneeboard` waits on the image fences; Task 4 owns that).
     fn drop(&mut self) {
         // SAFETY: the pool came from `device` without an allocator (as
-        // created), and frees its command buffers; C++ destroys it before the
-        // sprite batch, as this does before the fields drop.
+        // created), and frees its command buffers, which the caller has
+        // waited on; C++ destroys it before the sprite batch, as this does
+        // before the fields drop.
         unsafe { self.device.destroy_command_pool(self.command_pool, None) };
     }
 }
