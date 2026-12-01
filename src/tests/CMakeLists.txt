@@ -86,6 +86,7 @@ target_link_libraries(
   System::D3d11
   System::D3d12
   System::Dxgi
+  ThirdParty::VulkanHeaders
 )
 # DISCOVERY_MODE PRE_TEST: discovery runs at ctest time, so a build never
 # fails because the freshly linked test binary can't start.

@@ -20,8 +20,13 @@
 #include <d3d12.h>
 #include <dxgi1_4.h>
 
+// Loaded from vulkan-1.dll at runtime, as the layers do: no import library.
+#define VK_NO_PROTOTYPES
+#include <vulkan/vulkan.h>
+
 #define XR_USE_GRAPHICS_API_D3D11
 #define XR_USE_GRAPHICS_API_D3D12
+#define XR_USE_GRAPHICS_API_VULKAN
 #include <openxr/openxr_platform.h>
 
 #include <algorithm>
@@ -32,6 +37,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
@@ -284,6 +290,439 @@ bool Probe12Result() {
   return sResult;
 }
 
+///// Vulkan /////
+
+void CheckVK(VkResult result, std::string_view what) {
+  Check(
+    result == VK_SUCCESS,
+    std::format("{} returned {}", what, static_cast<int>(result)));
+}
+
+// The game's instance gets the KHR extensions from the layer, so the harness
+// uses their names and an apiVersion 1.0 instance, as an older engine would.
+constexpr VkApplicationInfo VulkanAppInfo {
+  .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
+  .pApplicationName = "OKBLayerHarness",
+  .apiVersion = VK_API_VERSION_1_0,
+};
+
+#define OKB_VK_GLOBAL_FNS(X) \
+  X(vkCreateInstance) \
+  X(vkEnumerateInstanceExtensionProperties)
+// Device functions too: the loader's trampolines dispatch them.
+#define OKB_VK_INSTANCE_FNS(X) \
+  X(vkDestroyInstance) \
+  X(vkEnumeratePhysicalDevices) \
+  X(vkGetPhysicalDeviceProperties2KHR) \
+  X(vkGetPhysicalDeviceQueueFamilyProperties) \
+  X(vkGetPhysicalDeviceMemoryProperties) \
+  X(vkGetPhysicalDeviceImageFormatProperties2KHR) \
+  X(vkGetPhysicalDeviceExternalSemaphorePropertiesKHR) \
+  X(vkEnumerateDeviceExtensionProperties) \
+  X(vkDestroyDevice) \
+  X(vkGetDeviceQueue) \
+  X(vkDeviceWaitIdle) \
+  X(vkQueueWaitIdle) \
+  X(vkQueueSubmit) \
+  X(vkCreateImage) \
+  X(vkDestroyImage) \
+  X(vkGetImageMemoryRequirements) \
+  X(vkBindImageMemory) \
+  X(vkCreateBuffer) \
+  X(vkDestroyBuffer) \
+  X(vkGetBufferMemoryRequirements) \
+  X(vkBindBufferMemory) \
+  X(vkAllocateMemory) \
+  X(vkFreeMemory) \
+  X(vkMapMemory) \
+  X(vkUnmapMemory) \
+  X(vkCreateCommandPool) \
+  X(vkDestroyCommandPool) \
+  X(vkAllocateCommandBuffers) \
+  X(vkBeginCommandBuffer) \
+  X(vkEndCommandBuffer) \
+  X(vkCmdPipelineBarrier) \
+  X(vkCmdCopyImageToBuffer)
+
+struct VulkanFns {
+  PFN_vkGetInstanceProcAddr vkGetInstanceProcAddr {};
+#define X(fn) PFN_##fn fn {};
+  OKB_VK_GLOBAL_FNS(X)
+  OKB_VK_INSTANCE_FNS(X)
+#undef X
+};
+
+// VK_NULL_HANDLE loads the global functions. False if any is missing.
+bool LoadVulkanFns(VulkanFns& fns, VkInstance instance) {
+  // ponytail: never freed; the layers keep vulkan-1.dll loaded too.
+  static const auto sGipa = []() -> PFN_vkGetInstanceProcAddr {
+    const auto lib = LoadLibraryW(L"vulkan-1.dll");
+    return lib ? reinterpret_cast<PFN_vkGetInstanceProcAddr>(
+                   GetProcAddress(lib, "vkGetInstanceProcAddr"))
+               : nullptr;
+  }();
+  fns.vkGetInstanceProcAddr = sGipa;
+  if (!sGipa) {
+    return false;
+  }
+  bool ok = true;
+#define X(fn) \
+  fns.fn = reinterpret_cast<PFN_##fn>(sGipa(instance, #fn)); \
+  ok = ok && fns.fn;
+  if (instance == VK_NULL_HANDLE) {
+    OKB_VK_GLOBAL_FNS(X)
+  } else {
+    OKB_VK_INSTANCE_FNS(X)
+  }
+#undef X
+  return ok;
+}
+
+bool HasExtensions(
+  const std::vector<VkExtensionProperties>& available,
+  const std::vector<std::string>& required) {
+  return std::ranges::all_of(required, [&](const auto& name) {
+    return std::ranges::any_of(
+      available, [&](const auto& it) { return name == it.extensionName; });
+  });
+}
+
+VkPhysicalDevice FindPhysicalDevice(
+  const VulkanFns& fns,
+  VkInstance instance,
+  uint64_t luid) {
+  uint32_t count {};
+  fns.vkEnumeratePhysicalDevices(instance, &count, nullptr);
+  std::vector<VkPhysicalDevice> devices(count);
+  fns.vkEnumeratePhysicalDevices(instance, &count, devices.data());
+  for (const auto device: devices) {
+    VkPhysicalDeviceIDPropertiesKHR id {
+      .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES_KHR};
+    VkPhysicalDeviceProperties2KHR properties {
+      .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2_KHR,
+      .pNext = &id,
+    };
+    fns.vkGetPhysicalDeviceProperties2KHR(device, &properties);
+    if (id.deviceLUIDValid && memcmp(id.deviceLUID, &luid, VK_LUID_SIZE) == 0) {
+      return device;
+    }
+  }
+  return VK_NULL_HANDLE;
+}
+
+std::optional<uint32_t> GraphicsQueueFamily(
+  const VulkanFns& fns,
+  VkPhysicalDevice device) {
+  uint32_t count {};
+  fns.vkGetPhysicalDeviceQueueFamilyProperties(device, &count, nullptr);
+  std::vector<VkQueueFamilyProperties> families(count);
+  fns.vkGetPhysicalDeviceQueueFamilyProperties(
+    device, &count, families.data());
+  for (uint32_t i = 0; i < count; ++i) {
+    if (families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) {
+      return i;
+    }
+  }
+  return std::nullopt;
+}
+
+// ponytail: asks the driver whether the imports work rather than doing them;
+// the Vulkan cases fail, not skip, if an import the driver promised fails.
+bool ProbeVulkan(uint64_t luid) {
+  VulkanFns fns;
+  if (!LoadVulkanFns(fns, VK_NULL_HANDLE)) {
+    return false;
+  }
+  uint32_t count {};
+  fns.vkEnumerateInstanceExtensionProperties(nullptr, &count, nullptr);
+  std::vector<VkExtensionProperties> extensions(count);
+  fns.vkEnumerateInstanceExtensionProperties(
+    nullptr, &count, extensions.data());
+  const auto& instanceExtensions = HarnessVulkanRequiredInstanceExtensions();
+  if (!HasExtensions(extensions, instanceExtensions)) {
+    return false;
+  }
+  std::vector<const char*> names;
+  for (const auto& name: instanceExtensions) {
+    names.push_back(name.c_str());
+  }
+  const VkInstanceCreateInfo instanceInfo {
+    .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
+    .pApplicationInfo = &VulkanAppInfo,
+    .enabledExtensionCount = static_cast<uint32_t>(names.size()),
+    .ppEnabledExtensionNames = names.data(),
+  };
+  VkInstance instance {};
+  if (fns.vkCreateInstance(&instanceInfo, nullptr, &instance) != VK_SUCCESS) {
+    return false;
+  }
+  const scope_exit destroyInstance {[&] {
+    if (fns.vkDestroyInstance) {
+      fns.vkDestroyInstance(instance, nullptr);
+    }
+  }};
+  if (!LoadVulkanFns(fns, instance)) {
+    return false;
+  }
+  const auto device = FindPhysicalDevice(fns, instance, luid);
+  if (!(device && GraphicsQueueFamily(fns, device))) {
+    return false;
+  }
+  fns.vkEnumerateDeviceExtensionProperties(device, nullptr, &count, nullptr);
+  extensions.resize(count);
+  fns.vkEnumerateDeviceExtensionProperties(
+    device, nullptr, &count, extensions.data());
+  if (!HasExtensions(extensions, HarnessVulkanRequiredDeviceExtensions())) {
+    return false;
+  }
+
+  const VkPhysicalDeviceExternalImageFormatInfoKHR externalImage {
+    .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_IMAGE_FORMAT_INFO_KHR,
+    .handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D11_TEXTURE_BIT_KHR,
+  };
+  const VkPhysicalDeviceImageFormatInfo2KHR imageInfo {
+    .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_FORMAT_INFO_2_KHR,
+    .pNext = &externalImage,
+    .format = VK_FORMAT_B8G8R8A8_UNORM,
+    .type = VK_IMAGE_TYPE_2D,
+    .tiling = VK_IMAGE_TILING_OPTIMAL,
+    .usage = VK_IMAGE_USAGE_SAMPLED_BIT,
+  };
+  VkExternalImageFormatPropertiesKHR externalImageProperties {
+    .sType = VK_STRUCTURE_TYPE_EXTERNAL_IMAGE_FORMAT_PROPERTIES_KHR};
+  VkImageFormatProperties2KHR imageProperties {
+    .sType = VK_STRUCTURE_TYPE_IMAGE_FORMAT_PROPERTIES_2_KHR,
+    .pNext = &externalImageProperties,
+  };
+  if (
+    fns.vkGetPhysicalDeviceImageFormatProperties2KHR(
+      device, &imageInfo, &imageProperties)
+      != VK_SUCCESS
+    || !(externalImageProperties.externalMemoryProperties.externalMemoryFeatures
+         & VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT_KHR)) {
+    return false;
+  }
+
+  // D3D11 fences are timeline semaphores.
+  const VkSemaphoreTypeCreateInfoKHR timeline {
+    .sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO_KHR,
+    .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE_KHR,
+  };
+  const VkPhysicalDeviceExternalSemaphoreInfoKHR semaphoreInfo {
+    .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_SEMAPHORE_INFO_KHR,
+    .pNext = &timeline,
+    .handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_D3D11_FENCE_BIT,
+  };
+  VkExternalSemaphorePropertiesKHR semaphoreProperties {
+    .sType = VK_STRUCTURE_TYPE_EXTERNAL_SEMAPHORE_PROPERTIES_KHR};
+  fns.vkGetPhysicalDeviceExternalSemaphorePropertiesKHR(
+    device, &semaphoreInfo, &semaphoreProperties);
+  return semaphoreProperties.externalSemaphoreFeatures
+    & VK_EXTERNAL_SEMAPHORE_FEATURE_IMPORTABLE_BIT_KHR;
+}
+
+bool ProbeVulkanResult() {
+  static const bool sResult = ProbeResult() && [] {
+    const auto device = CreateDevice(ProbeResult()->first);
+    return device && ProbeVulkan(device->mLuid);
+  }();
+  return sResult;
+}
+
+// The game's Vulkan objects, plus what the fake runtime creates with them.
+struct VulkanSession {
+  VulkanFns mFns;
+  VkInstance mInstance {};
+  VkPhysicalDevice mPhysicalDevice {};
+  uint32_t mQueueFamily {};
+  VkDevice mDevice {};
+  VkQueue mQueue {};
+  VkPhysicalDeviceMemoryProperties mMemory {};
+  VkCommandPool mPool {};
+  VkCommandBuffer mCommandBuffer {};
+  // The fake runtime's swapchain images and readback buffers.
+  std::vector<VkImage> mImages;
+  std::vector<VkBuffer> mBuffers;
+  std::vector<VkDeviceMemory> mAllocations;
+  HarnessVulkanExtensions mExtensions;
+
+  VulkanSession() = default;
+  VulkanSession(const VulkanSession&) = delete;
+  VulkanSession& operator=(const VulkanSession&) = delete;
+
+  ~VulkanSession() {
+    if (mDevice) {
+      mFns.vkDeviceWaitIdle(mDevice);
+      for (const auto it: mBuffers) {
+        mFns.vkDestroyBuffer(mDevice, it, nullptr);
+      }
+      for (const auto it: mImages) {
+        mFns.vkDestroyImage(mDevice, it, nullptr);
+      }
+      for (const auto it: mAllocations) {
+        mFns.vkFreeMemory(mDevice, it, nullptr);
+      }
+      if (mPool) {
+        mFns.vkDestroyCommandPool(mDevice, mPool, nullptr);
+      }
+      mFns.vkDestroyDevice(mDevice, nullptr);
+    }
+    if (mInstance) {
+      mFns.vkDestroyInstance(mInstance, nullptr);
+    }
+  }
+};
+
+// VK_NULL_HANDLE if no memory type matches; owned by the session.
+VkDeviceMemory AllocateVk(
+  VulkanSession& vk,
+  const VkMemoryRequirements& requirements,
+  VkMemoryPropertyFlags flags) {
+  for (uint32_t i = 0; i < vk.mMemory.memoryTypeCount; ++i) {
+    if (
+      !(requirements.memoryTypeBits & (1u << i))
+      || (vk.mMemory.memoryTypes[i].propertyFlags & flags) != flags) {
+      continue;
+    }
+    const VkMemoryAllocateInfo info {
+      .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+      .allocationSize = requirements.size,
+      .memoryTypeIndex = i,
+    };
+    VkDeviceMemory memory {};
+    if (
+      vk.mFns.vkAllocateMemory(vk.mDevice, &info, nullptr, &memory)
+      != VK_SUCCESS) {
+      return VK_NULL_HANDLE;
+    }
+    vk.mAllocations.push_back(memory);
+    return memory;
+  }
+  return VK_NULL_HANDLE;
+}
+
+// Records into the session's command buffer, submits, and waits for the queue.
+template <class F>
+bool SubmitVk(VulkanSession& vk, F&& record) {
+  const auto& f = vk.mFns;
+  const VkCommandBufferBeginInfo begin {
+    .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+    .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
+  };
+  if (f.vkBeginCommandBuffer(vk.mCommandBuffer, &begin) != VK_SUCCESS) {
+    return false;
+  }
+  record(vk.mCommandBuffer);
+  const VkSubmitInfo submit {
+    .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+    .commandBufferCount = 1,
+    .pCommandBuffers = &vk.mCommandBuffer,
+  };
+  return f.vkEndCommandBuffer(vk.mCommandBuffer) == VK_SUCCESS
+    && f.vkQueueSubmit(vk.mQueue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS
+    && f.vkQueueWaitIdle(vk.mQueue) == VK_SUCCESS;
+}
+
+VkImageMemoryBarrier ImageBarrier(
+  VkImage image,
+  VkImageLayout from,
+  VkImageLayout to,
+  VkAccessFlags srcAccess,
+  VkAccessFlags dstAccess) {
+  return {
+    .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+    .srcAccessMask = srcAccess,
+    .dstAccessMask = dstAccess,
+    .oldLayout = from,
+    .newLayout = to,
+    .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+    .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+    .image = image,
+    .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1},
+  };
+}
+
+// The game's side of XR_KHR_vulkan_enable2: creates the instance and the
+// device through the layer, on the feeder's adapter.
+void CreateVulkanThroughLayer(
+  VulkanSession& vk,
+  uint64_t luid,
+  PFN_xrCreateVulkanInstanceKHR createInstance,
+  PFN_xrCreateVulkanDeviceKHR createDevice,
+  XrInstance xrInstance,
+  XrSystemId systemId,
+  const auto& checkLayerCall) {
+  const VkInstanceCreateInfo instanceInfo {
+    .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
+    .pApplicationInfo = &VulkanAppInfo,
+  };
+  const XrVulkanInstanceCreateInfoKHR xrInstanceInfo {
+    .type = XR_TYPE_VULKAN_INSTANCE_CREATE_INFO_KHR,
+    .systemId = systemId,
+    .pfnGetInstanceProcAddr = vk.mFns.vkGetInstanceProcAddr,
+    .vulkanCreateInfo = &instanceInfo,
+  };
+  VkResult result {};
+  checkLayerCall(
+    createInstance(xrInstance, &xrInstanceInfo, &vk.mInstance, &result),
+    "xrCreateVulkanInstanceKHR");
+  CheckVK(result, "xrCreateVulkanInstanceKHR's vkCreateInstance");
+  Check(
+    LoadVulkanFns(vk.mFns, vk.mInstance), "loading Vulkan instance functions");
+
+  vk.mPhysicalDevice = FindPhysicalDevice(vk.mFns, vk.mInstance, luid);
+  Check(
+    vk.mPhysicalDevice != VK_NULL_HANDLE,
+    "no Vulkan device on the feeder's adapter");
+  const auto family = GraphicsQueueFamily(vk.mFns, vk.mPhysicalDevice);
+  Check(family.has_value(), "no Vulkan graphics queue family");
+  vk.mQueueFamily = *family;
+  const float priority = 1;
+  const VkDeviceQueueCreateInfo queueInfo {
+    .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
+    .queueFamilyIndex = vk.mQueueFamily,
+    .queueCount = 1,
+    .pQueuePriorities = &priority,
+  };
+  const VkDeviceCreateInfo deviceInfo {
+    .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
+    .queueCreateInfoCount = 1,
+    .pQueueCreateInfos = &queueInfo,
+  };
+  const XrVulkanDeviceCreateInfoKHR xrDeviceInfo {
+    .type = XR_TYPE_VULKAN_DEVICE_CREATE_INFO_KHR,
+    .systemId = systemId,
+    .pfnGetInstanceProcAddr = vk.mFns.vkGetInstanceProcAddr,
+    .vulkanPhysicalDevice = vk.mPhysicalDevice,
+    .vulkanCreateInfo = &deviceInfo,
+  };
+  checkLayerCall(
+    createDevice(xrInstance, &xrDeviceInfo, &vk.mDevice, &result),
+    "xrCreateVulkanDeviceKHR");
+  CheckVK(result, "xrCreateVulkanDeviceKHR's vkCreateDevice");
+
+  const auto& f = vk.mFns;
+  f.vkGetDeviceQueue(vk.mDevice, vk.mQueueFamily, 0, &vk.mQueue);
+  f.vkGetPhysicalDeviceMemoryProperties(vk.mPhysicalDevice, &vk.mMemory);
+  const VkCommandPoolCreateInfo poolInfo {
+    .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
+    .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
+    .queueFamilyIndex = vk.mQueueFamily,
+  };
+  CheckVK(
+    f.vkCreateCommandPool(vk.mDevice, &poolInfo, nullptr, &vk.mPool),
+    "vkCreateCommandPool");
+  const VkCommandBufferAllocateInfo bufferInfo {
+    .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+    .commandPool = vk.mPool,
+    .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
+    .commandBufferCount = 1,
+  };
+  CheckVK(
+    f.vkAllocateCommandBuffers(vk.mDevice, &bufferInfo, &vk.mCommandBuffer),
+    "vkAllocateCommandBuffers");
+}
+
 // texel (x, y) = premultiplied (x % 251, y % 241, (x + y) % 239, 255), as BGRA
 std::vector<uint8_t> MakePattern(const PixelSize& size) {
   std::vector<uint8_t> ret(size.mWidth * size.mHeight * 4);
@@ -331,6 +770,10 @@ struct FakeSwapchain {
   std::vector<winrt::com_ptr<ID3D12Resource>> mImages12;
   winrt::com_ptr<ID3D12Resource> mReadback;
   D3D12_PLACED_SUBRESOURCE_FOOTPRINT mFootprint {};
+  // Vulkan session; owned by the VulkanSession
+  std::vector<VkImage> mImagesVk;
+  VkBuffer mReadbackVk {};
+  VkDeviceMemory mReadbackMemoryVk {};
   uint32_t mNextImage {};
   uint32_t mAcquired {};
 };
@@ -339,6 +782,7 @@ struct State {
   const HarnessScript& mScript;
   const Device& mDevice;
   Device12* mDevice12 {};// D3D12 session only
+  VulkanSession* mVulkan {};// Vulkan session only
   const HarnessStep* mStep {};
   const XrFrameEndInfo* mGameEndInfo {};
   std::vector<const XrCompositionLayerBaseHeader*> mGameLayers;
@@ -413,6 +857,14 @@ xrCreateSession(XrInstance, const XrSessionCreateInfo*, XrSession* session) {
 
 XRAPI_ATTR XrResult XRAPI_CALL xrDestroySession(XrSession) {
   gState->mSessionDestroyed = true;
+  if (const auto vk = gState->mVulkan) {
+    const auto result = vk->mFns.vkDeviceWaitIdle(vk->mDevice);
+    return result == VK_SUCCESS ? XR_SUCCESS
+                                : Fail(std::format(
+                                    "xrDestroySession: vkDeviceWaitIdle "
+                                    "returned {}",
+                                    static_cast<int>(result)));
+  }
   const auto d3d12 = gState->mDevice12;
   if (d3d12 && !WaitForQueue(*d3d12)) {
     return Fail("xrDestroySession: waiting for the D3D12 queue");
@@ -564,6 +1016,99 @@ XrResult CreateImages12(const XrSwapchainCreateInfo& info, FakeSwapchain& sc) {
   return XR_SUCCESS;
 }
 
+XrResult CreateImagesVk(const XrSwapchainCreateInfo& info, FakeSwapchain& sc) {
+  auto& vk = *gState->mVulkan;
+  const auto& f = vk.mFns;
+  const VkImageCreateInfo imageInfo {
+    .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+    // As real runtimes for XR_SWAPCHAIN_USAGE_MUTABLE_FORMAT_BIT: the layer
+    // renders through UNORM views.
+    .flags = VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT,
+    .imageType = VK_IMAGE_TYPE_2D,
+    .format = static_cast<VkFormat>(info.format),
+    .extent = {info.width, info.height, 1},
+    .mipLevels = 1,
+    .arrayLayers = 1,
+    .samples = VK_SAMPLE_COUNT_1_BIT,
+    .tiling = VK_IMAGE_TILING_OPTIMAL,
+    .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
+      | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+    .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+    .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+  };
+  for (uint32_t i = 0; i < SwapchainImageCount; ++i) {
+    VkImage image {};
+    if (
+      f.vkCreateImage(vk.mDevice, &imageInfo, nullptr, &image)
+      != VK_SUCCESS) {
+      return Fail("vkCreateImage(swapchain)");
+    }
+    vk.mImages.push_back(image);
+    sc.mImagesVk.push_back(image);
+    VkMemoryRequirements requirements {};
+    f.vkGetImageMemoryRequirements(vk.mDevice, image, &requirements);
+    const auto memory =
+      AllocateVk(vk, requirements, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (
+      !memory
+      || f.vkBindImageMemory(vk.mDevice, image, memory, 0) != VK_SUCCESS) {
+      return Fail("allocating swapchain image memory");
+    }
+  }
+
+  const VkBufferCreateInfo bufferInfo {
+    .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+    .size = VkDeviceSize {info.width} * info.height * 4,
+    .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+    .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+  };
+  if (
+    f.vkCreateBuffer(vk.mDevice, &bufferInfo, nullptr, &sc.mReadbackVk)
+    != VK_SUCCESS) {
+    return Fail("vkCreateBuffer(readback)");
+  }
+  vk.mBuffers.push_back(sc.mReadbackVk);
+  VkMemoryRequirements requirements {};
+  f.vkGetBufferMemoryRequirements(vk.mDevice, sc.mReadbackVk, &requirements);
+  sc.mReadbackMemoryVk = AllocateVk(
+    vk,
+    requirements,
+    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+  if (
+    !sc.mReadbackMemoryVk
+    || f.vkBindBufferMemory(
+         vk.mDevice, sc.mReadbackVk, sc.mReadbackMemoryVk, 0)
+      != VK_SUCCESS) {
+    return Fail("allocating readback memory");
+  }
+
+  // Acquired Vulkan color images are in COLOR_ATTACHMENT_OPTIMAL, per the spec.
+  const bool transitioned = SubmitVk(vk, [&](VkCommandBuffer cb) {
+    std::vector<VkImageMemoryBarrier> barriers;
+    for (const auto image: sc.mImagesVk) {
+      barriers.push_back(ImageBarrier(
+        image,
+        VK_IMAGE_LAYOUT_UNDEFINED,
+        VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        0,
+        VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT));
+    }
+    f.vkCmdPipelineBarrier(
+      cb,
+      VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+      VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+      0,
+      0,
+      nullptr,
+      0,
+      nullptr,
+      static_cast<uint32_t>(barriers.size()),
+      barriers.data());
+  });
+  return transitioned ? XR_SUCCESS
+                      : Fail("moving swapchain images to COLOR_ATTACHMENT");
+}
+
 XRAPI_ATTR XrResult XRAPI_CALL xrCreateSwapchain(
   XrSession,
   const XrSwapchainCreateInfo* info,
@@ -574,8 +1119,9 @@ XRAPI_ATTR XrResult XRAPI_CALL xrCreateSwapchain(
     .mWidth = info->width,
     .mHeight = info->height,
   };
-  const auto created =
-    gState->mDevice12 ? CreateImages12(*info, sc) : CreateImages11(*info, sc);
+  const auto created = gState->mVulkan ? CreateImagesVk(*info, sc)
+    : gState->mDevice12                ? CreateImages12(*info, sc)
+                                       : CreateImages11(*info, sc);
   if (XR_FAILED(created)) {
     return created;
   }
@@ -623,7 +1169,10 @@ XRAPI_ATTR XrResult XRAPI_CALL xrEnumerateSwapchainImages(
     return XR_ERROR_SIZE_INSUFFICIENT;
   }
   for (uint32_t i = 0; i < SwapchainImageCount; ++i) {
-    if (gState->mDevice12) {
+    if (gState->mVulkan) {
+      reinterpret_cast<XrSwapchainImageVulkanKHR*>(images)[i].image =
+        sc->mImagesVk[i];
+    } else if (gState->mDevice12) {
       reinterpret_cast<XrSwapchainImageD3D12KHR*>(images)[i].texture =
         sc->mImages12[i].get();
     } else {
@@ -749,6 +1298,87 @@ XrResult ReadBack12(const FakeSwapchain& sc) {
   return XR_SUCCESS;
 }
 
+XrResult ReadBackVk(const FakeSwapchain& sc) {
+  auto& vk = *gState->mVulkan;
+  const auto& f = vk.mFns;
+  // The layer's work is on the same queue.
+  if (f.vkQueueWaitIdle(vk.mQueue) != VK_SUCCESS) {
+    return Fail("waiting for the Vulkan queue before the readback");
+  }
+  const auto image = sc.mImagesVk[sc.mAcquired];
+  const bool copied = SubmitVk(vk, [&](VkCommandBuffer cb) {
+    const auto toCopy = ImageBarrier(
+      image,
+      VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+      VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+      VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+      VK_ACCESS_TRANSFER_READ_BIT);
+    f.vkCmdPipelineBarrier(
+      cb,
+      VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+      VK_PIPELINE_STAGE_TRANSFER_BIT,
+      0,
+      0,
+      nullptr,
+      0,
+      nullptr,
+      1,
+      &toCopy);
+    // Tightly packed: bufferRowLength 0.
+    const VkBufferImageCopy region {
+      .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+      .imageExtent = {sc.mWidth, sc.mHeight, 1},
+    };
+    f.vkCmdCopyImageToBuffer(
+      cb,
+      image,
+      VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+      sc.mReadbackVk,
+      1,
+      &region);
+    const auto toColorAttachment = ImageBarrier(
+      image,
+      VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+      VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+      0,
+      VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+    const VkBufferMemoryBarrier toHost {
+      .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER,
+      .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
+      .dstAccessMask = VK_ACCESS_HOST_READ_BIT,
+      .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+      .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+      .buffer = sc.mReadbackVk,
+      .size = VK_WHOLE_SIZE,
+    };
+    f.vkCmdPipelineBarrier(
+      cb,
+      VK_PIPELINE_STAGE_TRANSFER_BIT,
+      VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
+        | VK_PIPELINE_STAGE_HOST_BIT,
+      0,
+      0,
+      nullptr,
+      1,
+      &toHost,
+      1,
+      &toColorAttachment);
+  });
+  if (!copied) {
+    return Fail("the Vulkan readback");
+  }
+  void* data {};
+  if (
+    f.vkMapMemory(
+      vk.mDevice, sc.mReadbackMemoryVk, 0, VK_WHOLE_SIZE, 0, &data)
+    != VK_SUCCESS) {
+    return Fail("vkMapMemory(readback)");
+  }
+  RecordReleased(sc, data, sc.mWidth * 4);
+  f.vkUnmapMemory(vk.mDevice, sc.mReadbackMemoryVk);
+  return XR_SUCCESS;
+}
+
 XRAPI_ATTR XrResult XRAPI_CALL xrReleaseSwapchainImage(
   XrSwapchain swapchain,
   const XrSwapchainImageReleaseInfo*) {
@@ -756,7 +1386,59 @@ XRAPI_ATTR XrResult XRAPI_CALL xrReleaseSwapchainImage(
   if (!sc) {
     return Fail("xrReleaseSwapchainImage: unknown swapchain");
   }
-  return gState->mDevice12 ? ReadBack12(*sc) : ReadBack11(*sc);
+  return gState->mVulkan ? ReadBackVk(*sc)
+    : gState->mDevice12  ? ReadBack12(*sc)
+                         : ReadBack11(*sc);
+}
+
+// XR_KHR_vulkan_enable2, as a runtime: the layer's create info goes to Vulkan
+// unchanged, so its extension merge is what Vulkan sees.
+XRAPI_ATTR XrResult XRAPI_CALL xrCreateVulkanInstanceKHR(
+  XrInstance,
+  const XrVulkanInstanceCreateInfoKHR* info,
+  VkInstance* instance,
+  VkResult* result) {
+  const auto vk = gState->mVulkan;
+  if (!vk) {
+    return Fail("xrCreateVulkanInstanceKHR in a non-Vulkan run");
+  }
+  const auto& createInfo = *info->vulkanCreateInfo;
+  vk->mExtensions.mInstance.assign(
+    createInfo.ppEnabledExtensionNames,
+    createInfo.ppEnabledExtensionNames + createInfo.enabledExtensionCount);
+  const auto create = reinterpret_cast<PFN_vkCreateInstance>(
+    info->pfnGetInstanceProcAddr(VK_NULL_HANDLE, "vkCreateInstance"));
+  if (!create) {
+    return Fail("xrCreateVulkanInstanceKHR: no vkCreateInstance");
+  }
+  *result = create(&createInfo, info->vulkanAllocator, instance);
+  return XR_SUCCESS;
+}
+
+XRAPI_ATTR XrResult XRAPI_CALL xrCreateVulkanDeviceKHR(
+  XrInstance,
+  const XrVulkanDeviceCreateInfoKHR* info,
+  VkDevice* device,
+  VkResult* result) {
+  const auto vk = gState->mVulkan;
+  if (!vk) {
+    return Fail("xrCreateVulkanDeviceKHR in a non-Vulkan run");
+  }
+  if (info->vulkanPhysicalDevice != vk->mPhysicalDevice) {
+    return Fail("xrCreateVulkanDeviceKHR: not the feeder's adapter");
+  }
+  const auto& createInfo = *info->vulkanCreateInfo;
+  vk->mExtensions.mDevice.assign(
+    createInfo.ppEnabledExtensionNames,
+    createInfo.ppEnabledExtensionNames + createInfo.enabledExtensionCount);
+  const auto create = reinterpret_cast<PFN_vkCreateDevice>(
+    info->pfnGetInstanceProcAddr(vk->mInstance, "vkCreateDevice"));
+  if (!create) {
+    return Fail("xrCreateVulkanDeviceKHR: no vkCreateDevice");
+  }
+  *result = create(
+    info->vulkanPhysicalDevice, &createInfo, info->vulkanAllocator, device);
+  return XR_SUCCESS;
 }
 
 const char* SpaceName(const XrSpace space) {
@@ -826,9 +1508,10 @@ XRAPI_ATTR XrResult XRAPI_CALL xrGetInstanceProcAddr(
     *function = reinterpret_cast<PFN_xrVoidFunction>(&Fake::fn); \
     return XR_SUCCESS; \
   }
-  // Every function in OPENKNEEBOARD_NEXT_OPENXR_FUNCS, except the
-  // XR_KHR_vulkan_enable2 ones.
+  // Every function in OPENKNEEBOARD_NEXT_OPENXR_FUNCS.
   FAKE_FN(xrGetInstanceProcAddr)
+  FAKE_FN(xrCreateVulkanInstanceKHR)
+  FAKE_FN(xrCreateVulkanDeviceKHR)
   FAKE_FN(xrCreateSession)
   FAKE_FN(xrDestroySession)
   FAKE_FN(xrDestroyInstance)
@@ -872,15 +1555,68 @@ T GetLayerFn(
 }// namespace
 
 bool HarnessSupported(HarnessGraphicsApi api) {
-  return api == HarnessGraphicsApi::D3D11 ? ProbeResult().has_value()
-                                          : Probe12Result();
+  switch (api) {
+    case HarnessGraphicsApi::D3D11:
+      return ProbeResult().has_value();
+    case HarnessGraphicsApi::D3D12:
+      return Probe12Result();
+    case HarnessGraphicsApi::Vulkan:
+      return ProbeVulkanResult();
+  }
+  return false;
 }
 
 std::string HarnessSkipMessage(HarnessGraphicsApi api) {
-  return api == HarnessGraphicsApi::D3D11
-    ? "no D3D11 adapter supports shared NT-handle textures and fences"
-    : "no D3D11 adapter supports shared NT-handle textures and fences that a "
-      "D3D12 device on the same adapter can open";
+  switch (api) {
+    case HarnessGraphicsApi::D3D11:
+      return "no D3D11 adapter supports shared NT-handle textures and fences";
+    case HarnessGraphicsApi::D3D12:
+      return "no D3D11 adapter supports shared NT-handle textures and fences "
+             "that a D3D12 device on the same adapter can open";
+    case HarnessGraphicsApi::Vulkan:
+      return "no D3D11 adapter supports shared NT-handle textures and fences "
+             "that a Vulkan device on the same adapter can import with the "
+             "extensions the layers require";
+  }
+  return {};
+}
+
+const std::vector<std::string>& HarnessVulkanRequiredInstanceExtensions() {
+  static const std::vector<std::string> sNames {
+    // SpriteBatch
+    VK_KHR_DEVICE_GROUP_CREATION_EXTENSION_NAME,
+    VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME,
+    // SHM::Vulkan::Reader
+    VK_KHR_EXTERNAL_MEMORY_CAPABILITIES_EXTENSION_NAME,
+    VK_KHR_EXTERNAL_SEMAPHORE_CAPABILITIES_EXTENSION_NAME,
+  };
+  return sNames;
+}
+
+const std::vector<std::string>& HarnessVulkanRequiredDeviceExtensions() {
+  static const std::vector<std::string> sNames {
+    // SpriteBatch
+    VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME,
+    VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME,
+    VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME,
+    VK_KHR_DEPTH_STENCIL_RESOLVE_EXTENSION_NAME,
+    VK_KHR_DEVICE_GROUP_EXTENSION_NAME,
+    VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME,
+    VK_KHR_MAINTENANCE2_EXTENSION_NAME,
+    VK_KHR_MAINTENANCE3_EXTENSION_NAME,
+    VK_KHR_MULTIVIEW_EXTENSION_NAME,
+    VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME,
+    // SHM::Vulkan::Reader
+    VK_KHR_BIND_MEMORY_2_EXTENSION_NAME,
+    VK_KHR_DEDICATED_ALLOCATION_EXTENSION_NAME,
+    VK_KHR_EXTERNAL_MEMORY_EXTENSION_NAME,
+    VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME,
+    VK_KHR_EXTERNAL_SEMAPHORE_EXTENSION_NAME,
+    VK_KHR_EXTERNAL_SEMAPHORE_WIN32_EXTENSION_NAME,
+    VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME,
+    VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME,
+  };
+  return sNames;
 }
 
 std::string HarnessAdapterDescription() {
@@ -890,7 +1626,8 @@ std::string HarnessAdapterDescription() {
 std::vector<RecordedFrame> RunHarness(
   const std::filesystem::path& layerDll,
   const HarnessScript& script,
-  std::vector<SwapchainEvent>* swapchainEvents) {
+  std::vector<SwapchainEvent>* swapchainEvents,
+  HarnessVulkanExtensions* vulkanExtensions) {
   Check(
     HarnessSupported(script.mGraphicsApi),
     HarnessSkipMessage(script.mGraphicsApi));
@@ -910,10 +1647,30 @@ std::vector<RecordedFrame> RunHarness(
   if (script.mGraphicsApi == HarnessGraphicsApi::D3D12) {
     device12 = CreateSession12(device->mLuid);
   }
+  // Destroyed after the layer is torn down and the DLL freed.
+  std::optional<VulkanSession> vulkan;
+  if (script.mGraphicsApi == HarnessGraphicsApi::Vulkan) {
+    // The layer's Vulkan state lives until its DLL unloads (FreeLibrary at the
+    // end of each run does unload the C++ layer). If it is still loaded, a
+    // second xrCreateVulkanInstanceKHR would terminate the process: fail.
+    // ponytail: keyed by path; a copy of the same DLL elsewhere would slip by.
+    static std::set<std::filesystem::path> sVulkanLayers;
+    Check(
+      sVulkanLayers.insert(layerDll).second
+        || !GetModuleHandleW(layerDll.c_str()),
+      "this layer DLL ran a Vulkan session in this process and is still "
+      "loaded, so a second xrCreateVulkanInstanceKHR would terminate the "
+      "process; run each Vulkan case in its own process");
+    vulkan.emplace();
+    Check(
+      LoadVulkanFns(vulkan->mFns, VK_NULL_HANDLE),
+      "loading Vulkan global functions");
+  }
   State state {
     .mScript = script,
     .mDevice = *device,
     .mDevice12 = device12 ? &*device12 : nullptr,
+    .mVulkan = vulkan ? &*vulkan : nullptr,
   };
   gState = &state;
   const std::unique_ptr<State*, void (*)(State**)> resetState {
@@ -962,6 +1719,11 @@ std::vector<RecordedFrame> RunHarness(
   strncpy_s(
     instanceInfo.applicationInfo.applicationName, "OKBLayerHarness", _TRUNCATE);
   instanceInfo.applicationInfo.apiVersion = XR_CURRENT_API_VERSION;
+  const char* const vulkanXrExtensions[] {XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME};
+  if (vulkan) {
+    instanceInfo.enabledExtensionCount = 1;
+    instanceInfo.enabledExtensionNames = vulkanXrExtensions;
+  }
   // Rethrows a fake-runtime error once the layer call has returned.
   const auto checkLayerCall = [&state](XrResult result, std::string_view what) {
     if (!state.mError.empty()) {
@@ -988,6 +1750,21 @@ std::vector<RecordedFrame> RunHarness(
   const auto layerDestroySession =
     GetLayerFn<PFN_xrDestroySession>(gipa, instance, "xrDestroySession");
 
+  // As a game: create the Vulkan instance and device through the layer before
+  // xrCreateSession.
+  if (vulkan) {
+    CreateVulkanThroughLayer(
+      *vulkan,
+      device->mLuid,
+      GetLayerFn<PFN_xrCreateVulkanInstanceKHR>(
+        gipa, instance, "xrCreateVulkanInstanceKHR"),
+      GetLayerFn<PFN_xrCreateVulkanDeviceKHR>(
+        gipa, instance, "xrCreateVulkanDeviceKHR"),
+      instance,
+      SystemId,
+      checkLayerCall);
+  }
+
   const XrGraphicsBindingD3D11KHR binding11 {
     .type = XR_TYPE_GRAPHICS_BINDING_D3D11_KHR,
     .device = device->mDevice.get(),
@@ -997,9 +1774,19 @@ std::vector<RecordedFrame> RunHarness(
     .device = device12 ? device12->mDevice.get() : nullptr,
     .queue = device12 ? device12->mQueue.get() : nullptr,
   };
+  const XrGraphicsBindingVulkan2KHR bindingVk {
+    .type = XR_TYPE_GRAPHICS_BINDING_VULKAN2_KHR,
+    .instance = vulkan ? vulkan->mInstance : VK_NULL_HANDLE,
+    .physicalDevice = vulkan ? vulkan->mPhysicalDevice : VK_NULL_HANDLE,
+    .device = vulkan ? vulkan->mDevice : VK_NULL_HANDLE,
+    .queueFamilyIndex = vulkan ? vulkan->mQueueFamily : 0,
+    .queueIndex = 0,
+  };
   XrSessionCreateInfo sessionInfo {
     .type = XR_TYPE_SESSION_CREATE_INFO,
-    .next = device12 ? static_cast<const void*>(&binding12) : &binding11,
+    .next = vulkan     ? static_cast<const void*>(&bindingVk)
+      : device12 ? static_cast<const void*>(&binding12)
+                 : &binding11,
     .systemId = SystemId,
   };
   XrSession session {};
@@ -1068,6 +1855,9 @@ std::vector<RecordedFrame> RunHarness(
   checkLayerCall(layerDestroyInstance(instance), "xrDestroyInstance");
   if (swapchainEvents) {
     *swapchainEvents = std::move(state.mSwapchainEvents);
+  }
+  if (vulkanExtensions && vulkan) {
+    *vulkanExtensions = std::move(vulkan->mExtensions);
   }
   return std::move(state.mFrames);
 }

@@ -21,6 +21,7 @@
 #include <numbers>
 #include <set>
 #include <string_view>
+#include <utility>
 
 using namespace OpenKneeboard;
 using namespace OpenKneeboard::Tests;
@@ -42,10 +43,18 @@ SHM::Config MakeConfig(const HarnessScript& script) {
 }
 
 // CI sets OKB_REQUIRE_D3D11_HARNESS=1 and OKB_REQUIRE_D3D12_HARNESS=1 so the
-// parity gate cannot silently turn into skips.
+// parity gate cannot silently turn into skips. CI has no Vulkan GPU: set
+// OKB_REQUIRE_VULKAN_HARNESS=1 locally.
 const char* RequireVariable(HarnessGraphicsApi api) {
-  return api == HarnessGraphicsApi::D3D11 ? "OKB_REQUIRE_D3D11_HARNESS"
-                                          : "OKB_REQUIRE_D3D12_HARNESS";
+  switch (api) {
+    case HarnessGraphicsApi::D3D11:
+      return "OKB_REQUIRE_D3D11_HARNESS";
+    case HarnessGraphicsApi::D3D12:
+      return "OKB_REQUIRE_D3D12_HARNESS";
+    case HarnessGraphicsApi::Vulkan:
+      return "OKB_REQUIRE_VULKAN_HARNESS";
+  }
+  std::unreachable();
 }
 
 bool HarnessRequired(HarnessGraphicsApi api) {
@@ -592,4 +601,51 @@ TEST(CppLayerD3D12, PixelsMatchD3D11ForOneToOneCopy) {
   EXPECT_EQ(d3d11[0].mSwapchainFormat, d3d12[0].mSwapchainFormat);
   ExpectPixelsNear(
     d3d11[0].mSwapchainPixels, d3d12[0].mSwapchainPixels, "D3D11", "D3D12");
+}
+
+///// C++ layer, Vulkan session /////
+// Each case drives the layer's Vulkan hooks at most once: they terminate the
+// process on a second xrCreateVulkanInstanceKHR, and ctest runs every case in
+// its own process.
+
+TEST(CppLayerVulkan, SingleLayerAppendsOneQuad) {
+  REQUIRE_HARNESS(HarnessGraphicsApi::Vulkan);
+  ExpectSingleLayerAppendsOneQuad(HarnessGraphicsApi::Vulkan);
+}
+
+TEST(CppLayerVulkan, NoFeederPassesThrough) {
+  REQUIRE_HARNESS(HarnessGraphicsApi::Vulkan);
+  ExpectNoFeederPassesThrough(HarnessGraphicsApi::Vulkan);
+}
+
+TEST(CppLayerVulkan, LayerAddsRequiredExtensions) {
+  REQUIRE_HARNESS(HarnessGraphicsApi::Vulkan);
+  HarnessVulkanExtensions extensions;
+  RunHarness(
+    CppLayer,
+    SingleLayerScript(HarnessGraphicsApi::Vulkan),
+    nullptr,
+    &extensions);
+  const auto expectAll = [](const auto& required, const auto& received) {
+    for (const auto& name: required) {
+      EXPECT_NE(std::ranges::find(received, name), received.end()) << name;
+    }
+  };
+  expectAll(HarnessVulkanRequiredInstanceExtensions(), extensions.mInstance);
+  expectAll(HarnessVulkanRequiredDeviceExtensions(), extensions.mDevice);
+}
+
+// The SingleLayer script copies 1:1, so this proves the Vulkan readback. The
+// formats differ in kind (DXGI vs VkFormat) but are both BGRA sRGB.
+TEST(CppLayerVulkan, PixelsMatchD3D11ForOneToOneCopy) {
+  REQUIRE_HARNESS(HarnessGraphicsApi::Vulkan);
+  const auto d3d11 =
+    RunHarness(CppLayer, SingleLayerScript(HarnessGraphicsApi::D3D11));
+  const auto vulkan =
+    RunHarness(CppLayer, SingleLayerScript(HarnessGraphicsApi::Vulkan));
+  ASSERT_EQ(d3d11.size(), 1);
+  ASSERT_EQ(vulkan.size(), 1);
+  EXPECT_EQ(d3d11[0].mSwapchainWidth, vulkan[0].mSwapchainWidth);
+  ExpectPixelsNear(
+    d3d11[0].mSwapchainPixels, vulkan[0].mSwapchainPixels, "D3D11", "Vulkan");
 }
