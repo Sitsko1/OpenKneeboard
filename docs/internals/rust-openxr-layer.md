@@ -3,13 +3,15 @@ title: Rust OpenXR layer
 parent: Internals
 ---
 
-# Rust OpenXR layer (Phase 1c)
+# Rust OpenXR layer (Phase 1d)
 
 OpenKneeboard ships two OpenXR API layers: the C++ layer (the default) and a Rust port. They are behavior-identical by design; see [the parity contract](rust-port-parity-contract.md). Only one is registered and enabled per bitness at a time.
 
 ## Scope
 
-The Rust layer supports **D3D11 and D3D12**. Vulkan sessions pass through with no kneeboard until Phase 1d, so use the C++ layer for Vulkan games.
+The Rust layer supports **D3D11, D3D12 and Vulkan** (`XR_KHR_vulkan_enable2` only). A Vulkan game must use `XR_KHR_vulkan_enable2` and create its Vulkan instance and device through `xrCreateVulkanInstanceKHR` and `xrCreateVulkanDeviceKHR`; otherwise it gets no kneeboard (with either layer).
+
+> **Warning:** a Vulkan game that creates a second OpenXR Vulkan instance (or device) while the layer is loaded terminates, with **both** the C++ and the Rust layer. This is a kept C++ quirk, to be fixed in Phase 2.
 
 ## Selecting the Rust layer
 
@@ -49,11 +51,22 @@ One 64-bit D3D12 game (for example MSFS 2020 or 2024 in DX12 mode):
 
 - [ ] The game launches in VR, the kneeboard is visible and usable (page turns, gaze zoom), and the game does not crash during 10 minutes of play.
 
+`hello_xr -g Vulkan2` on VDXR (the `hello_xr` in `%LOCALAPPDATA%\okb-hwtest` has no Vulkan support; rebuild it with the Vulkan SDK headers): repeat every `hello_xr` item above. With more than one kneeboard layer, every layer is clamped to the first layer's source rectangle on Vulkan; this is a kept C++ quirk, not a Rust bug.
+
+One 64-bit Vulkan OpenXR game (for example X-Plane 12):
+
+- [ ] The game launches in VR, the kneeboard is visible and usable (page turns, gaze zoom), and the game does not crash during 10 minutes of play, with each layer.
+- [ ] Entering and leaving VR several times in one game process terminates the game with **both** layers (the second-instance quirk above). Record it; do not treat it as a failure.
+
+For the comparison, capture `OutputDebugString` for both layers (the C++ layer needs `HKCU\SOFTWARE\Fred Emmott\OpenKneeboard\AlwaysWriteToDebugStream = 1`, DWORD, in Release builds) and compare `xrEndFrame` failures per session.
+
 Result:
 
 - [ ] Every Rust-run observation matches the C++ run. Record any difference, with a screenshot, before ticking.
 
 ## Results
+
+Phase 1d (Vulkan): the hardware run is pending.
 
 ### 2026-11-29 to 2026-11-30: Phase 1c, commits `82eeec30` and `7ae2a1d5` (RelWithDebInfo)
 
