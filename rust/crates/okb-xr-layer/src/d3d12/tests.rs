@@ -598,6 +598,47 @@ fn session_change_waits_for_queue_then_drops_cache() {
     });
 }
 
+/// C++ runs `OnSessionChanged` (and so `DropResources`) inside `MaybeGet`,
+/// before the swapchain image is acquired; `drop_if_session_changed` is that
+/// eager drop, so it must wait for the queue and clear the cache itself.
+#[test]
+fn drop_if_session_changed_waits_for_queue_and_clears_cache() {
+    let (device11, _ctx) = warp11();
+    let feeder = shared(&device11);
+    let (device, queue) = warp12();
+    let mut client = ShmClient::new(&device, &queue).expect("SHM reader");
+    let raw = shared_frame(&feeder);
+    let texture = client.map(&raw).texture.clone();
+
+    // No session change: nothing is dropped.
+    client.drop_if_session_changed();
+    assert_eq!(client.map(&raw).texture, &texture);
+
+    client.session_changed.set(true);
+    let (gate, probe) = (fence(&device), fence(&device));
+    // SAFETY: live queue and fences.
+    unsafe {
+        queue.Wait(&gate, 1).expect("Wait");
+        queue.Signal(&probe, 1).expect("Signal");
+    }
+    std::thread::scope(|s| {
+        let gate = &gate;
+        s.spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            // SAFETY: plain COM call on a live fence.
+            unsafe { gate.Signal(1) }.expect("Signal(gate)");
+        });
+        client.drop_if_session_changed();
+        assert_eq!(
+            completed(&probe),
+            1,
+            "drop_if_session_changed returned before the queue drained"
+        );
+    });
+    assert!(!client.session_changed.get());
+    assert_ne!(client.map(&raw).texture, &texture);
+}
+
 /// A feeder texture (the 4×4 `texels`) and fence, as the SHM client would map them.
 struct Feeder {
     _setup: Recording,

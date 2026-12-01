@@ -78,14 +78,21 @@ impl ShmClient {
         &mut self.reader
     }
 
+    /// C++ `OnSessionChanged` (`mFrames = {}`) if the reader saw a new SHM
+    /// session. Call it right after `maybe_get`, as C++ runs it inside `MaybeGet`.
+    pub fn drop_if_session_changed(&mut self) {
+        if self.session_changed.replace(false) {
+            self.frames = Default::default();
+        }
+    }
+
     /// C++ `SHM::D3D11::Reader::Map`.
     ///
     /// # Panics
     /// On HRESULT failure, or an `index` past the swapchain (C++ `.at()`).
     pub fn map<'a>(&'a mut self, frame: &'a Frame) -> MappedFrame<'a> {
-        if self.session_changed.replace(false) {
-            self.frames = Default::default();
-        }
+        // A no-op when the caller already called it after `maybe_get`.
+        self.drop_if_session_changed();
         let com = &mut self.frames[usize::from(frame.index)];
         if com.texture_handle != frame.texture {
             com.texture_handle = frame.texture;

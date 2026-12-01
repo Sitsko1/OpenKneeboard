@@ -201,7 +201,11 @@ impl<G: Graphics> Kneeboard<G> {
         if !reader.has_feeder() {
             return forward();
         }
-        let frame = match reader.maybe_get() {
+        let read = reader.maybe_get();
+        // C++ runs `OnSessionChanged` inside `MaybeGet`, whatever it returns, and
+        // so before the swapchain image is acquired.
+        self.graphics.on_shm_read();
+        let frame = match read {
             Ok(frame) => frame,
             Err(ReadError::Frame(_)) => return forward(),
             // C++ throws from `MaybeGet`, inside a `noexcept` hook.

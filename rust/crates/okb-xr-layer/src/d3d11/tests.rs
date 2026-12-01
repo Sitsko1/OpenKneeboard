@@ -343,6 +343,20 @@ fn session_change_drops_cached_resources() {
 }
 
 #[test]
+fn drop_if_session_changed_clears_cache() {
+    let (device, _ctx) = warp();
+    let mut client = ShmClient::new(&device).expect("SHM reader");
+    let a = shared(&device);
+    let first = client.map(&frame(&a)).srv.clone();
+    client.drop_if_session_changed();
+    assert_eq!(client.map(&frame(&a)).srv, &first);
+    client.session_changed.set(true);
+    client.drop_if_session_changed();
+    assert!(!client.session_changed.get());
+    assert_ne!(client.map(&frame(&a)).srv, &first);
+}
+
+#[test]
 fn context_state_is_restored() {
     let (device, ctx) = warp();
     let mut vs = None;

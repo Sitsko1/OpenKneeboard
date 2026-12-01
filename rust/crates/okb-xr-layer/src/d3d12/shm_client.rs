@@ -93,9 +93,8 @@ impl ShmClient {
     /// # Panics
     /// On HRESULT failure, or an `index` past the swapchain (C++ `.at()`).
     pub fn map<'a>(&'a mut self, frame: &'a Frame) -> MappedFrame<'a> {
-        if self.session_changed.replace(false) {
-            self.drop_resources();
-        }
+        // A no-op when the caller already called it after `maybe_get`.
+        self.drop_if_session_changed();
         let com = &mut self.frames[usize::from(frame.index)];
         if com.texture_handle != frame.texture {
             com.texture_handle = frame.texture;
@@ -137,6 +136,16 @@ impl ShmClient {
             texture_size: *texture_size,
             fence,
             fence_in: frame.fence_in as u64,
+        }
+    }
+
+    /// C++ `OnSessionChanged`: `DropResources` if the reader saw a new SHM
+    /// session. Call it right after `maybe_get`, as C++ runs it inside
+    /// `MaybeGet`: it waits for the game's queue to idle, which must happen
+    /// before a runtime swapchain image is acquired, not while one is held.
+    pub fn drop_if_session_changed(&mut self) {
+        if self.session_changed.replace(false) {
+            self.drop_resources();
         }
     }
 

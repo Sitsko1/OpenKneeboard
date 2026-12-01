@@ -62,6 +62,12 @@ impl Graphics for D3d12Graphics {
         self.shm.as_mut().map(ShmClient::reader)
     }
 
+    fn on_shm_read(&mut self) {
+        if let Some(shm) = self.shm.as_mut() {
+            shm.drop_if_session_changed();
+        }
+    }
+
     /// C++ `OpenXRD3D12Kneeboard::CreateSwapchain`; `None` is C++ `nullptr`.
     fn create_swapchain(
         &mut self,

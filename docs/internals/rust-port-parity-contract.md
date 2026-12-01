@@ -45,7 +45,6 @@ Parity is judged on two observable outputs. Internal structure, threading, and c
 - **Rust-internal error handling:** may replace C++ exceptions, *as long as the observable result is the same* (for example, a C++ path that throws and terminates must still terminate in Phase 1; changing that is Phase 2).
 - **Out-of-range layer count:** The Rust reader clamps a peer-written `mLayerCount` above `MaxViewCount` (16) to 16 when copying layers; the C++ reader reads out of bounds there. A valid writer never exceeds 16 (the C++ writer `fatal()`s first).
 - **Padding bytes:** Padding bytes have no defined value. The C++ writer copies a temporary whose trailing `Frame` padding is indeterminate (0xCC in Debug builds, stack contents in Release), so the differential harness masks the trailing padding of each `SharedData::Frame` slot along with `mSessionID`. The Rust writer always writes zeros there.
-- **Shared-resource release after a session change:** The SHM clients (D3D11 and D3D12) drop their cached shared resources lazily, on the next `map` after a session change, rather than inside `OnSessionChanged`. The previous feeder's texture and fence can therefore stay open until the next successful frame or session end. No quad or pixel differs.
 
 ## How parity is measured
 
