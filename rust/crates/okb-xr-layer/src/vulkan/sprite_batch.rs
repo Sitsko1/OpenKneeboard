@@ -24,7 +24,7 @@ const VERTICES_PER_SPRITE: usize = 8;
 const MAX_VERTICES_PER_BATCH: usize = VERTICES_PER_SPRITE * MAX_SPRITES_PER_BATCH;
 
 /// C++ `fatal()` on a failed `VkResult`.
-fn check<T>(result: ash::prelude::VkResult<T>, what: &str) -> T {
+pub(super) fn check<T>(result: ash::prelude::VkResult<T>, what: &str) -> T {
     result.unwrap_or_else(|e| panic!("{what} failed: {e}"))
 }
 
@@ -434,7 +434,7 @@ impl Drop for SpriteBatch {
 
 /// C++ `Vulkan::FindMemoryType`: the first type in `filter` whose flags
 /// contain all of `flags`.
-fn find_memory_type(
+pub(super) fn find_memory_type(
     properties: &vk::PhysicalDeviceMemoryProperties,
     filter: u32,
     flags: vk::MemoryPropertyFlags,

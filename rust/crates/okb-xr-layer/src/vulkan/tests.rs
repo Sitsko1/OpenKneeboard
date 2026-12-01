@@ -6,9 +6,18 @@
 use std::cell::RefCell;
 use std::ffi::{CString, c_char};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::time::{Duration, Instant};
 
 use ash::vk;
 use okb_shm::wire::{Origin, PixelPoint, PixelRect, PixelSize};
+use windows::Win32::Foundation::{HMODULE, LUID};
+use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
+use windows::Win32::Graphics::Direct3D11::{
+    D3D11_CREATE_DEVICE_FLAG, D3D11_SDK_VERSION, D3D11CreateDevice, ID3D11Device,
+    ID3D11DeviceContext, ID3D11DeviceContext4,
+};
+use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter, IDXGIFactory4};
+use windows::core::Interface;
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 
 use super::create_info::{
@@ -16,6 +25,9 @@ use super::create_info::{
     SPRITE_BATCH_INSTANCE_EXTENSIONS, merged_extensions,
 };
 use super::sprite_batch::SpriteBatch;
+use super::{MappedFrame, Renderer, ShmClient, SwapchainImage};
+use crate::compose::LayerSprite;
+use crate::d3d11::tests::{Shared, frame as shared_frame, shared};
 
 /// Four bytes per texel, in the image's (BGRA) memory order.
 type Texel = [u8; 4];
@@ -145,6 +157,8 @@ pub(crate) fn test_device() -> Option<TestDevice> {
         .runtime_descriptor_array(true);
     let mut dynamic_rendering =
         vk::PhysicalDeviceDynamicRenderingFeatures::default().dynamic_rendering(true);
+    let mut timeline =
+        vk::PhysicalDeviceTimelineSemaphoreFeatures::default().timeline_semaphore(true);
     let priorities = [1.0];
     let queues = [vk::DeviceQueueCreateInfo::default()
         .queue_family_index(queue_family_index)
@@ -154,7 +168,8 @@ pub(crate) fn test_device() -> Option<TestDevice> {
         .queue_create_infos(&queues)
         .enabled_extension_names(&device_names)
         .push_next(&mut descriptor_indexing)
-        .push_next(&mut dynamic_rendering);
+        .push_next(&mut dynamic_rendering)
+        .push_next(&mut timeline);
     // SAFETY: `info` and its chain point at live locals; the queue and pool
     // come from the device just created.
     unsafe {
@@ -721,4 +736,447 @@ fn shaders_are_spirv() {
         assert_eq!(spirv.len() % 4, 0);
         assert_eq!(&spirv[..4], &0x0723_0203u32.to_le_bytes());
     }
+}
+
+// --- SHM client and renderer ---
+
+/// A hardware D3D11 device on the Vulkan device's adapter, so its shared
+/// resources can be imported (a WARP feeder can't be).
+fn d3d11_on(dev: &TestDevice) -> (ID3D11Device, ID3D11DeviceContext) {
+    let mut id = vk::PhysicalDeviceIDProperties::default();
+    let mut props = vk::PhysicalDeviceProperties2::default().push_next(&mut id);
+    // SAFETY: plain query on a live instance; `props` chains a live local.
+    unsafe {
+        dev.instance
+            .get_physical_device_properties2(dev.physical_device, &mut props)
+    };
+    assert_ne!(id.device_luid_valid, 0, "no device LUID");
+    let luid = u64::from_le_bytes(id.device_luid);
+    let luid = LUID {
+        LowPart: luid as u32,
+        HighPart: (luid >> 32) as i32,
+    };
+    let (mut device, mut ctx) = (None, None);
+    // SAFETY: out-pointers are valid locals.
+    unsafe {
+        let factory: IDXGIFactory4 = CreateDXGIFactory1().expect("DXGI factory");
+        let adapter: IDXGIAdapter = factory.EnumAdapterByLuid(luid).expect("adapter");
+        D3D11CreateDevice(
+            &adapter,
+            D3D_DRIVER_TYPE_UNKNOWN,
+            HMODULE::default(),
+            D3D11_CREATE_DEVICE_FLAG(0),
+            None,
+            D3D11_SDK_VERSION,
+            Some(&mut device),
+            None,
+            Some(&mut ctx),
+        )
+    }
+    .expect("D3D11 device");
+    (device.unwrap(), ctx.unwrap())
+}
+
+/// Writes the feeder's 4×4 texture (BGRA, like `Texel`).
+fn fill(ctx: &ID3D11DeviceContext, feeder: &Shared, texels: &[Texel; 16]) {
+    // SAFETY: `texels` holds the whole 4×4 subresource at 16 bytes a row.
+    unsafe {
+        ctx.UpdateSubresource(
+            &feeder.texture_object,
+            0,
+            None,
+            texels.as_ptr().cast(),
+            16,
+            0,
+        );
+        ctx.Flush();
+    }
+}
+
+/// Signals the feeder fence from the D3D11 queue, as the feeder does.
+fn signal(ctx: &ID3D11DeviceContext, feeder: &Shared, value: u64) {
+    let ctx4: ID3D11DeviceContext4 = ctx.cast().expect("ID3D11DeviceContext4");
+    // SAFETY: live context and fence.
+    unsafe {
+        ctx4.Signal(&feeder.fence_object, value).expect("Signal");
+        ctx4.Flush();
+    }
+}
+
+/// A raw SHM frame for `feeder`, with the 4×4 texture size and a white tint.
+fn shm_frame(feeder: &Shared) -> okb_shm::Frame {
+    let mut frame = shared_frame(feeder);
+    frame.config.texture_size = SOURCE_SIZE;
+    frame.config.tint = [1.0; 4];
+    frame
+}
+
+fn shm_client(dev: &TestDevice) -> ShmClient {
+    ShmClient::new(
+        &dev.instance,
+        &dev.device,
+        dev.physical_device,
+        dev.queue,
+        dev.queue_family_index,
+        None,
+    )
+    .expect("SHM reader")
+}
+
+fn renderer(dev: &TestDevice) -> Renderer {
+    Renderer::new(
+        &dev.instance,
+        &dev.device,
+        dev.physical_device,
+        dev.queue,
+        dev.queue_family_index,
+        0,
+        None,
+    )
+}
+
+impl TestDevice {
+    /// Records `commands` into a fresh command buffer, submits it and waits for the queue.
+    fn run(&self, commands: impl FnOnce(vk::CommandBuffer)) {
+        let d = &self.device;
+        // SAFETY: a fresh primary command buffer from the device's pool,
+        // recorded, submitted and finished before it is freed.
+        unsafe {
+            let cb = d
+                .allocate_command_buffers(
+                    &vk::CommandBufferAllocateInfo::default()
+                        .command_pool(self.pool)
+                        .command_buffer_count(1),
+                )
+                .expect("vkAllocateCommandBuffers")[0];
+            d.begin_command_buffer(cb, &vk::CommandBufferBeginInfo::default())
+                .expect("vkBeginCommandBuffer");
+            commands(cb);
+            d.end_command_buffer(cb).expect("vkEndCommandBuffer");
+            let cbs = [cb];
+            d.queue_submit(
+                self.queue,
+                &[vk::SubmitInfo::default().command_buffers(&cbs)],
+                vk::Fence::null(),
+            )
+            .expect("vkQueueSubmit");
+            d.queue_wait_idle(self.queue).expect("vkQueueWaitIdle");
+            d.free_command_buffers(self.pool, &cbs);
+        }
+    }
+
+    /// An 8×8 swapchain-style image in `COLOR_ATTACHMENT_OPTIMAL`, pre-filled
+    /// with opaque white so tests prove the renderer clears.
+    fn swapchain_image(&self) -> vk::Image {
+        let image = self.image(
+            TARGET.width,
+            vk::ImageUsageFlags::COLOR_ATTACHMENT
+                | vk::ImageUsageFlags::TRANSFER_SRC
+                | vk::ImageUsageFlags::TRANSFER_DST,
+        );
+        self.run(|cb| {
+            self.barrier(
+                cb,
+                image,
+                vk::ImageLayout::UNDEFINED,
+                vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+            );
+            // SAFETY: recording command buffer; live image in the stated layout.
+            unsafe {
+                self.device.cmd_clear_color_image(
+                    cb,
+                    image,
+                    vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                    &vk::ClearColorValue { float32: [1.0; 4] },
+                    &[COLOR],
+                );
+            }
+            self.barrier(
+                cb,
+                image,
+                vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
+            );
+        });
+        image
+    }
+
+    /// The texels of an 8×8 image in `COLOR_ATTACHMENT_OPTIMAL`.
+    fn read(&self, image: vk::Image) -> Vec<Texel> {
+        let bytes = u64::from(TARGET.width * TARGET.height * 4);
+        let (readback, data) = self.host_buffer(bytes, vk::BufferUsageFlags::TRANSFER_DST);
+        self.run(|cb| {
+            self.barrier(
+                cb,
+                image,
+                vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
+                vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+            );
+            // SAFETY: recording command buffer; live image and buffer.
+            unsafe {
+                self.device.cmd_copy_image_to_buffer(
+                    cb,
+                    image,
+                    vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+                    readback,
+                    &[copy_region(TARGET.width)],
+                );
+            }
+            self.barrier(
+                cb,
+                image,
+                vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+                vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
+            );
+        });
+        // SAFETY: the queue is idle and the mapping holds `bytes` bytes.
+        unsafe {
+            std::slice::from_raw_parts(
+                data.cast::<Texel>(),
+                (TARGET.width * TARGET.height) as usize,
+            )
+            .to_vec()
+        }
+    }
+
+    /// Queue work that waits for `gate` (a timeline semaphore) to reach 1,
+    /// then signals `probe`; returns `(gate, probe)`.
+    fn gated_queue(&self) -> (vk::Semaphore, vk::Fence) {
+        let d = &self.device;
+        let mut timeline =
+            vk::SemaphoreTypeCreateInfo::default().semaphore_type(vk::SemaphoreType::TIMELINE);
+        // SAFETY: valid create infos on a live device; the submit's arrays
+        // are live locals.
+        unsafe {
+            let gate = d
+                .create_semaphore(
+                    &vk::SemaphoreCreateInfo::default().push_next(&mut timeline),
+                    None,
+                )
+                .expect("vkCreateSemaphore");
+            let probe = d
+                .create_fence(&vk::FenceCreateInfo::default(), None)
+                .expect("vkCreateFence");
+            let (waits, values, stages) = ([gate], [1u64], [vk::PipelineStageFlags::ALL_COMMANDS]);
+            let mut timeline_info =
+                vk::TimelineSemaphoreSubmitInfo::default().wait_semaphore_values(&values);
+            d.queue_submit(
+                self.queue,
+                &[vk::SubmitInfo::default()
+                    .wait_semaphores(&waits)
+                    .wait_dst_stage_mask(&stages)
+                    .push_next(&mut timeline_info)],
+                probe,
+            )
+            .expect("vkQueueSubmit");
+            (gate, probe)
+        }
+    }
+
+    fn signaled(&self, fence: vk::Fence) -> bool {
+        // SAFETY: plain query on a live fence.
+        unsafe { self.device.get_fence_status(fence) }.expect("vkGetFenceStatus")
+    }
+}
+
+#[test]
+fn map_imports_d3d11_texture_and_fence() {
+    let Some(dev) = test_device() else {
+        return;
+    };
+    let (d11, _ctx) = d3d11_on(&dev);
+    let feeder = shared(&d11);
+    let mut client = shm_client(&dev);
+    let mut raw = shm_frame(&feeder);
+    raw.fence_in = 5;
+    let mapped = client.map(&raw);
+    assert_ne!(mapped.image_view, vk::ImageView::null());
+    assert_ne!(mapped.semaphore, vk::Semaphore::null());
+    assert_eq!(mapped.size, SOURCE_SIZE);
+    assert_eq!(mapped.semaphore_in, 5);
+    assert_eq!(mapped.config.tint, [1.0; 4]);
+}
+
+/// Renders the full 4×4 source at (2, 2) into `image`, waits, and returns its texels.
+fn render_once(
+    dev: &TestDevice,
+    renderer: &mut Renderer,
+    images: &[SwapchainImage],
+    frame: &MappedFrame,
+) -> Vec<Texel> {
+    renderer.render_layers(&images[0], TARGET, frame, &[SPRITE]);
+    renderer.wait_for_all(images);
+    dev.read(images[0].image)
+}
+
+const SPRITE: LayerSprite = LayerSprite {
+    source_rect: PixelRect {
+        offset: PixelPoint { x: 0, y: 0 },
+        size: SOURCE_SIZE,
+        origin: Origin::TOP_LEFT,
+    },
+    dest_rect: PixelRect {
+        offset: PixelPoint { x: 2, y: 2 },
+        size: SOURCE_SIZE,
+        origin: Origin::TOP_LEFT,
+    },
+    opacity: 1.0,
+};
+
+#[test]
+fn map_reuses_resources_until_handle_changes() {
+    const RED: Texel = [0, 0, 255, 255];
+    const GREEN: Texel = [0, 255, 0, 255];
+    let Some(dev) = test_device() else {
+        return;
+    };
+    let (d11, ctx) = d3d11_on(&dev);
+    let (a, b) = (shared(&d11), shared(&d11));
+    fill(&ctx, &a, &[RED; 16]);
+    fill(&ctx, &b, &[GREEN; 16]);
+    let mut client = shm_client(&dev);
+    let mut renderer = renderer(&dev);
+    let images = renderer.images_for(&[dev.swapchain_image()]);
+
+    let raw_a = shm_frame(&a);
+    let (view, semaphore) = {
+        let mapped = client.map(&raw_a);
+        (mapped.image_view, mapped.semaphore)
+    };
+    // Quirk kept from C++: the size is cached with the image, so a new
+    // `texture_size` for the same handle is ignored.
+    let mut resized = shm_frame(&a);
+    resized.config.texture_size = TARGET;
+    let mapped = client.map(&resized);
+    assert_eq!(
+        (mapped.image_view, mapped.semaphore, mapped.size),
+        (view, semaphore, SOURCE_SIZE)
+    );
+    assert_eq!(
+        render_once(&dev, &mut renderer, &images, &mapped)[2 * 8 + 2],
+        RED
+    );
+
+    // A new texture handle with the same fence: a new image, the same semaphore.
+    let mut other = shm_frame(&b);
+    other.fence = raw_a.fence;
+    let mapped = client.map(&other);
+    assert_eq!(mapped.semaphore, semaphore);
+    assert_eq!(
+        render_once(&dev, &mut renderer, &images, &mapped)[2 * 8 + 2],
+        GREEN
+    );
+}
+
+/// C++ runs `OnSessionChanged` (and so `DropResources`) inside `MaybeGet`,
+/// before the swapchain image is acquired; `drop_if_session_changed` is that
+/// eager drop, so it must wait for the queue and clear the cache itself.
+#[test]
+fn drop_if_session_changed_waits_for_queue_and_clears_cache() {
+    let Some(dev) = test_device() else {
+        return;
+    };
+    let (d11, _ctx) = d3d11_on(&dev);
+    let feeder = shared(&d11);
+    let mut client = shm_client(&dev);
+    let raw = shm_frame(&feeder);
+    let view = client.map(&raw).image_view;
+
+    // No session change: nothing is dropped.
+    client.drop_if_session_changed();
+    assert_eq!(client.map(&raw).image_view, view);
+    assert!(client.is_cached(0));
+
+    client.session_changed.set(true);
+    let (gate, probe) = dev.gated_queue();
+    let timeline = ash::khr::timeline_semaphore::Device::new(&dev.instance, &dev.device);
+    std::thread::scope(|s| {
+        let timeline = &timeline;
+        s.spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            // SAFETY: a live timeline semaphore, signaled once to a higher value.
+            unsafe {
+                timeline
+                    .signal_semaphore(&vk::SemaphoreSignalInfo::default().semaphore(gate).value(1))
+            }
+            .expect("vkSignalSemaphore");
+        });
+        client.drop_if_session_changed();
+        assert!(
+            dev.signaled(probe),
+            "drop_if_session_changed returned before the queue drained"
+        );
+    });
+    assert!(!client.session_changed.get());
+    assert!(!client.is_cached(0), "the cache was not cleared");
+    // SAFETY: the queue is idle, so neither is in use.
+    unsafe {
+        dev.device.destroy_fence(probe, None);
+        dev.device.destroy_semaphore(gate, None);
+    }
+}
+
+#[test]
+fn render_waits_on_gpu_for_feeder_semaphore() {
+    let Some(dev) = test_device() else {
+        return;
+    };
+    let (d11, ctx) = d3d11_on(&dev);
+    let feeder = shared(&d11);
+    fill(&ctx, &feeder, &GRADIENT);
+    let mut client = shm_client(&dev);
+    let mut renderer = renderer(&dev);
+    let images = renderer.images_for(&[dev.swapchain_image()]);
+    let mut raw = shm_frame(&feeder);
+    raw.fence_in = 1;
+    let mapped = client.map(&raw);
+
+    let start = Instant::now();
+    renderer.render_layers(&images[0], TARGET, &mapped, &[SPRITE]);
+    let elapsed = start.elapsed();
+    std::thread::sleep(Duration::from_millis(100));
+    let early = dev.signaled(images[0].fence);
+    // Unblock the queue before asserting, so a failure can't hang the drops.
+    signal(&ctx, &feeder, 1);
+    assert!(elapsed < Duration::from_secs(1), "CPU wait: {elapsed:?}");
+    assert!(!early, "rendered before the feeder fence was signaled");
+
+    renderer.wait_for_all(&images);
+    let out = dev.read(images[0].image);
+    for y in 0..8 {
+        for x in 0..8 {
+            let expected = if (2..6).contains(&x) && (2..6).contains(&y) {
+                GRADIENT[(y - 2) * 4 + (x - 2)]
+            } else {
+                [0; 4]
+            };
+            assert_eq!(out[y * 8 + x], expected, "at ({x}, {y})");
+        }
+    }
+}
+
+/// Quirk kept from C++: command buffers grow with the swapchain and never shrink.
+#[test]
+fn command_buffers_grow_and_are_reused() {
+    let Some(dev) = test_device() else {
+        return;
+    };
+    let mut renderer = renderer(&dev);
+    let three: Vec<_> = (0..3).map(|_| dev.swapchain_image()).collect();
+    let first = renderer.images_for(&three);
+    let buffers: Vec<_> = first.iter().map(|i| i.command_buffer).collect();
+    assert_eq!(first.iter().map(|i| i.image).collect::<Vec<_>>(), three);
+    assert!(
+        first.iter().all(|i| dev.signaled(i.fence)),
+        "fences start signaled"
+    );
+    renderer.wait_for_all(&first);
+    drop(first);
+
+    let second = renderer.images_for(&three[..2]);
+    assert_eq!(
+        second.iter().map(|i| i.command_buffer).collect::<Vec<_>>(),
+        buffers[..2]
+    );
+    assert_eq!(renderer.command_buffer_count(), 3);
 }

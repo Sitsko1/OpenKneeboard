@@ -6,7 +6,9 @@ use okb_shm::wire::{Config, Origin, PixelPoint, PixelRect, PixelSize};
 use windows::Win32::Foundation::{CloseHandle, GENERIC_ALL, HANDLE, HMODULE};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_WARP;
 use windows::Win32::Graphics::Direct3D11::*;
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC};
+use windows::Win32::Graphics::Dxgi::Common::{
+    DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC,
+};
 use windows::Win32::Graphics::Dxgi::IDXGIResource1;
 use windows::core::{Interface, PCWSTR};
 
@@ -38,6 +40,7 @@ pub(crate) fn warp() -> (ID3D11Device, ID3D11DeviceContext) {
 
 fn texture(
     device: &ID3D11Device,
+    format: DXGI_FORMAT,
     size: u32,
     bind: D3D11_BIND_FLAG,
     misc: D3D11_RESOURCE_MISC_FLAG,
@@ -48,7 +51,7 @@ fn texture(
         Height: size,
         MipLevels: 1,
         ArraySize: 1,
-        Format: DXGI_FORMAT_R8G8B8A8_UNORM,
+        Format: format,
         SampleDesc: DXGI_SAMPLE_DESC {
             Count: 1,
             Quality: 0,
@@ -128,6 +131,7 @@ fn rect(x: u32, y: u32, width: u32, height: u32) -> PixelRect {
 fn target(device: &ID3D11Device) -> SwapchainImage {
     let texture = texture(
         device,
+        DXGI_FORMAT_R8G8B8A8_UNORM,
         8,
         D3D11_BIND_RENDER_TARGET,
         D3D11_RESOURCE_MISC_FLAG(0),
@@ -147,6 +151,7 @@ fn render(source: &[Rgba; 16], sprites: &[LayerSprite]) -> Vec<Rgba> {
     let (device, ctx) = warp();
     let src = texture(
         &device,
+        DXGI_FORMAT_R8G8B8A8_UNORM,
         4,
         D3D11_BIND_SHADER_RESOURCE,
         D3D11_RESOURCE_MISC_FLAG(0),
@@ -263,8 +268,8 @@ fn blend_is_premultiplied_over() {
 }
 
 pub(crate) struct Shared {
-    _texture: ID3D11Texture2D,
-    _fence: ID3D11Fence,
+    pub(crate) texture_object: ID3D11Texture2D,
+    pub(crate) fence_object: ID3D11Fence,
     texture: HANDLE,
     fence: HANDLE,
 }
@@ -281,8 +286,10 @@ impl Drop for Shared {
 
 /// A feeder-style texture and fence, shared through NT handles.
 pub(crate) fn shared(device: &ID3D11Device) -> Shared {
+    // The SHM texture format (C++ `SHARED_TEXTURE_PIXEL_FORMAT`).
     let tex = texture(
         device,
+        DXGI_FORMAT_B8G8R8A8_UNORM,
         4,
         D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET,
         D3D11_RESOURCE_MISC_SHARED_NTHANDLE | D3D11_RESOURCE_MISC_SHARED,
@@ -302,8 +309,8 @@ pub(crate) fn shared(device: &ID3D11Device) -> Shared {
         )
     };
     Shared {
-        _texture: tex,
-        _fence: fence,
+        texture_object: tex,
+        fence_object: fence,
         texture,
         fence: fence_handle,
     }
@@ -372,6 +379,7 @@ fn context_state_is_restored() {
         let _scope = state.scoped(&ctx1);
         let src = texture(
             &device,
+            DXGI_FORMAT_R8G8B8A8_UNORM,
             4,
             D3D11_BIND_SHADER_RESOURCE,
             D3D11_RESOURCE_MISC_FLAG(0),
