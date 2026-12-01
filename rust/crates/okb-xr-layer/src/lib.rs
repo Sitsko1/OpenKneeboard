@@ -33,12 +33,13 @@ mod vulkan;
 use std::ffi::{CStr, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 use ash::vk;
 use openxr_sys as xr;
 use windows_sys::Win32::System::Diagnostics::Debug::OutputDebugStringW;
+use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use xr::pfn;
 
 use identity::{LAYER_DESCRIPTION, LAYER_IMPL_VERSION, LAYER_NAME};
@@ -63,6 +64,8 @@ const _: () = assert!(LAYER_DESCRIPTION.len() <= xr::MAX_API_LAYER_DESCRIPTION_S
 pub(crate) enum SessionKneeboard {
     D3d11(kneeboard::Kneeboard<d3d11::D3d11Graphics>),
     D3d12(kneeboard::Kneeboard<d3d12::D3d12Graphics>),
+    /// Boxed: its `ash` dispatch tables make it far larger than the D3D variants.
+    Vulkan(Box<kneeboard::Kneeboard<vulkan::VulkanGraphics>>),
 }
 
 impl SessionKneeboard {
@@ -70,17 +73,21 @@ impl SessionKneeboard {
         match self {
             Self::D3d11(kneeboard) => kneeboard.end_frame(session, info),
             Self::D3d12(kneeboard) => kneeboard.end_frame(session, info),
+            Self::Vulkan(kneeboard) => kneeboard.end_frame(session, info),
         }
     }
 }
 
-// SAFETY: `ShmClient` (`Rc`, boxed callback), the COM interfaces, and the D3D12
-// `UploadRing`'s mapped `*mut u8` are not `Send`. Every variant owns its whole `Rc` graph
-// and its COM interfaces: every `Rc` clone and the boxed callback live inside it, so
-// moving the whole value to another thread cannot leave a clone behind on the old one.
-// The mapped upload-heap pointer and the owned event `HANDLE`s are process-wide, so
-// they stay valid on any thread. Access is serialized: either under the `STATE` lock,
-// or by taking the value out of `STATE` so only one thread holds it. That matters
+// SAFETY: `ShmClient` (`Rc`, boxed callback), the COM interfaces, the D3D12
+// `UploadRing`'s mapped `*mut u8`, and the Vulkan `SpriteBatch`'s mapped buffer pointers
+// are not `Send`. Every variant owns its whole `Rc` graph and its COM interfaces: every
+// `Rc` clone and the boxed callback live inside it, so moving the whole value to another
+// thread cannot leave a clone behind on the old one. The mapped upload-heap and Vulkan
+// buffer pointers, the owned event `HANDLE`s, the Vulkan handles and the game's
+// `VkAllocationCallbacks` copy are process-wide, so they stay valid on any thread
+// (Vulkan only requires external synchronization, which the access below gives).
+// Access is serialized: either under the `STATE` lock, or by taking the value out of
+// `STATE` so only one thread holds it. That matters
 // because the OpenXR spec only requires external synchronization, so
 // `xrDestroySession` may arrive on a thread other than the frame thread. (The
 // take-out/put-back limit is noted in `xr_end_frame`.)
@@ -279,7 +286,18 @@ pub(crate) unsafe extern "system" fn xr_create_session(
                 }
             }
 
-            log("Unsupported graphics API (this layer supports D3D11 and D3D12 only)");
+            let p = find(xr::StructureType::GRAPHICS_BINDING_VULKAN_KHR);
+            if !p.is_null() {
+                let binding = &*p.cast::<xr::GraphicsBindingVulkanKHR>();
+                if let Some(kneeboard) =
+                    vulkan_kneeboard(&next, instance, system_id, *session, &runtime_name, binding)
+                {
+                    set_kneeboard(SessionKneeboard::Vulkan(Box::new(kneeboard)));
+                }
+                return ret;
+            }
+
+            log("Unsupported graphics API");
             let mut p = create_info.cast::<xr::BaseInStructure>();
             while !p.is_null() {
                 log(&format!("xrCreateSession next chain: {:?}", (*p).ty));
@@ -288,6 +306,96 @@ pub(crate) unsafe extern "system" fn xr_create_session(
         }
         ret
     })
+}
+
+/// C++ `LibVulkan()`: `vulkan-1.dll`, loaded on first use and kept loaded;
+/// 0 if it is absent.
+#[allow(unsafe_code)]
+fn lib_vulkan() -> usize {
+    static MODULE: OnceLock<usize> = OnceLock::new();
+    *MODULE.get_or_init(|| {
+        let name: Vec<u16> = "vulkan-1.dll\0".encode_utf16().collect();
+        // SAFETY: a NUL-terminated wide string; the module is never freed.
+        unsafe { LoadLibraryW(name.as_ptr()) as usize }
+    })
+}
+
+/// The Vulkan part of C++ `xrCreateSession`: its checks, in order, then the
+/// kneeboard. `None` where C++ returns without one.
+#[allow(unsafe_code)]
+fn vulkan_kneeboard(
+    next: &Next,
+    instance: xr::Instance,
+    system_id: xr::SystemId,
+    session: xr::Session,
+    runtime_name: &str,
+    binding: &xr::GraphicsBindingVulkanKHR,
+) -> Option<kneeboard::Kneeboard<vulkan::VulkanGraphics>> {
+    let mut vulkan = VULKAN.lock().unwrap();
+    match vulkan.state {
+        VulkanXrState::NoVkEnable2 => {
+            log(
+                "Got an XR_TYPE_GRAPHICS_BINDING_VULKAN_KHR, but XR_KHR_vulkan_enable2 \
+                 instance/device creation functions were not used; unsupported",
+            );
+            return None;
+        }
+        VulkanXrState::VkEnable2Instance => {
+            log(
+                "XR_KHR_vulkan_enable2 was used for instance creation, but not device; unsupported",
+            );
+            return None;
+        }
+        VulkanXrState::VkEnable2InstanceAndDevice => {
+            log("GOOD: XR_KHR_vulkan_enable2 used for instance and device creation");
+        }
+    }
+    if vulkan.get_instance_proc_addr.is_none() {
+        log(
+            "Found Vulkan, don't have an explicit vkGetInstanceProcAddr; looking for system \
+             library.",
+        );
+        let module = lib_vulkan();
+        if module != 0 {
+            // SAFETY: a live module and a NUL-terminated name.
+            let f =
+                unsafe { GetProcAddress(module as _, c"vkGetInstanceProcAddr".as_ptr().cast()) };
+            // SAFETY: `vkGetInstanceProcAddr` has this signature; the module is
+            // kept loaded for the process.
+            vulkan.get_instance_proc_addr = f.map(|f| unsafe {
+                std::mem::transmute::<
+                    unsafe extern "system" fn() -> isize,
+                    vk::PFN_vkGetInstanceProcAddr,
+                >(f)
+            });
+        }
+        if vulkan.get_instance_proc_addr.is_some() {
+            log("Found usable system vkGetInstanceProcAddr");
+        } else {
+            log("Didn't find usable system vkGetInstanceProcAddr");
+            return None;
+        }
+    }
+    if binding.device.is_null() {
+        log("Found Vulkan, but did not find a device");
+        return None;
+    }
+    if vulkan.allocator.is_null() {
+        log("Launching Vulkan without a specified allocator");
+    }
+    let (get_instance_proc_addr, allocator) = (
+        vulkan.get_instance_proc_addr.expect("checked above"),
+        vulkan.allocator,
+    );
+    drop(vulkan);
+    Some(kneeboard::Kneeboard::new(
+        next,
+        instance,
+        system_id,
+        session,
+        runtime_name,
+        || vulkan::VulkanGraphics::new(binding, get_instance_proc_addr, allocator),
+    ))
 }
 
 fn set_kneeboard(kneeboard: SessionKneeboard) {

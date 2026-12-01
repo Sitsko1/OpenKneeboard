@@ -75,7 +75,13 @@ impl Graphics for D3d11Graphics {
     ) -> Option<xr::Swapchain> {
         log("OpenXRD3D11Kneeboard::CreateSwapchain");
         let (texture_format, rtv_format) = dxgi_formats(next, session);
-        let (swapchain, mut count) = create_xr_swapchain(next, session, size, texture_format)?;
+        let (swapchain, mut count) = create_xr_swapchain(
+            next,
+            session,
+            size,
+            i64::from(texture_format.0),
+            xr::SwapchainUsageFlags::COLOR_ATTACHMENT,
+        )?;
         let enumerate = next
             .enumerate_swapchain_images
             .expect("xrEnumerateSwapchainImages");

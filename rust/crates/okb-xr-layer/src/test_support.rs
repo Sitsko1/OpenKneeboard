@@ -39,6 +39,14 @@ pub(crate) struct Calls {
     pub(crate) vk_device_chain: Vec<vk::StructureType>,
     /// Makes the fake `xrCreateVulkanDeviceKHR` fail.
     pub(crate) vk_device_fail: bool,
+    /// The order of the swapchain calls the fake saw, interleaved with what
+    /// test `Graphics` implementations record through [`record`].
+    pub(crate) order: Vec<&'static str>,
+}
+
+/// Appends `what` to [`Calls::order`].
+pub(crate) fn record(what: &'static str) {
+    CALLS.with_borrow_mut(|c| c.order.push(what));
 }
 
 thread_local! {
@@ -187,6 +195,46 @@ unsafe extern "system" fn fake_destroy_space(_: xr::Space) -> xr::Result {
     xr::Result::SUCCESS
 }
 
+unsafe extern "system" fn fake_acquire_swapchain_image(
+    _: xr::Swapchain,
+    _: *const xr::SwapchainImageAcquireInfo,
+    index: *mut u32,
+) -> xr::Result {
+    record("xrAcquireSwapchainImage");
+    // SAFETY: the layer passes a valid out-pointer.
+    unsafe { *index = 0 };
+    xr::Result::SUCCESS
+}
+
+unsafe extern "system" fn fake_wait_swapchain_image(
+    _: xr::Swapchain,
+    _: *const xr::SwapchainImageWaitInfo,
+) -> xr::Result {
+    xr::Result::SUCCESS
+}
+
+unsafe extern "system" fn fake_release_swapchain_image(
+    _: xr::Swapchain,
+    _: *const xr::SwapchainImageReleaseInfo,
+) -> xr::Result {
+    xr::Result::SUCCESS
+}
+
+unsafe extern "system" fn fake_destroy_swapchain(_: xr::Swapchain) -> xr::Result {
+    record("xrDestroySwapchain");
+    xr::Result::SUCCESS
+}
+
+/// Leaves the location's flags clear, so the layer uses its default pose.
+unsafe extern "system" fn fake_locate_space(
+    _: xr::Space,
+    _: xr::Space,
+    _: xr::Time,
+    _: *mut xr::SpaceLocation,
+) -> xr::Result {
+    xr::Result::SUCCESS
+}
+
 unsafe extern "system" fn fake_get_instance_properties(
     _: xr::Instance,
     props: *mut xr::InstanceProperties,
@@ -219,6 +267,15 @@ pub(crate) unsafe extern "system" fn fake_get_instance_proc_addr(
             void_fn!(fake_create_reference_space, pfn::CreateReferenceSpace)
         }
         "xrDestroySpace" => void_fn!(fake_destroy_space, pfn::DestroySpace),
+        "xrAcquireSwapchainImage" => {
+            void_fn!(fake_acquire_swapchain_image, pfn::AcquireSwapchainImage)
+        }
+        "xrWaitSwapchainImage" => void_fn!(fake_wait_swapchain_image, pfn::WaitSwapchainImage),
+        "xrReleaseSwapchainImage" => {
+            void_fn!(fake_release_swapchain_image, pfn::ReleaseSwapchainImage)
+        }
+        "xrDestroySwapchain" => void_fn!(fake_destroy_swapchain, pfn::DestroySwapchain),
+        "xrLocateSpace" => void_fn!(fake_locate_space, pfn::LocateSpace),
         "xrCreateVulkanInstanceKHR" => {
             void_fn!(fake_create_vulkan_instance, pfn::CreateVulkanInstanceKHR)
         }

@@ -11,6 +11,8 @@ use crate::compose::LayerSprite;
 
 /// C++ `SwapchainBufferResources`; dropping it destroys the view and fence.
 pub struct SwapchainImage {
+    /// C++ `mImage`, which C++ never reads either.
+    #[cfg_attr(not(test), expect(dead_code, reason = "only tests read it"))]
     pub image: vk::Image,
     view: vk::ImageView,
     pub(super) fence: vk::Fence,

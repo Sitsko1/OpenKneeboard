@@ -394,9 +394,10 @@ impl<G: Graphics> Kneeboard<G> {
 }
 impl<G: Graphics> Drop for Kneeboard<G> {
     /// C++ `~OpenXRD3D11Kneeboard` releases the swapchain resources (derived
-    /// members) before `~OpenXRKneeboard` destroys the spaces and swapchain.
+    /// members; `~OpenXRVulkanKneeboard` waits on its fences) before
+    /// `~OpenXRKneeboard` destroys the spaces and swapchain.
     fn drop(&mut self) {
-        self.graphics.release_swapchain_resources();
+        self.graphics.release_on_drop();
         // SAFETY: our handles; results are ignored, as in C++.
         unsafe {
             if self.local_space != xr::Space::NULL {
@@ -409,5 +410,210 @@ impl<G: Graphics> Drop for Kneeboard<G> {
                 self.next.destroy_swapchain.expect("xrDestroySwapchain")(self.swapchain);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use okb_shm::wire::{CBool, Config, LayerConfig, PixelRect, VrLayer};
+    use okb_shm::{ConsumerKind, Names, Reader, Version, Writer};
+    use windows::Win32::System::Threading::CreateEventW;
+
+    use super::*;
+    use crate::compose::LayerSprite;
+    use crate::test_support::{CALLS, FAKE_INSTANCE, fake_get_instance_proc_addr, record, setup};
+
+    const LUID: u64 = 1;
+
+    /// Records the frame logic's calls into [`CALLS`]; owns a real SHM reader.
+    struct Recording {
+        reader: Reader<Box<dyn FnMut()>>,
+    }
+
+    impl Graphics for Recording {
+        fn shm_reader(&mut self) -> Option<&mut Reader<Box<dyn FnMut()>>> {
+            Some(&mut self.reader)
+        }
+        fn on_shm_read(&mut self) {
+            record("on_shm_read");
+        }
+        fn create_swapchain(
+            &mut self,
+            _: &Next,
+            _: xr::Session,
+            _: PixelSize,
+        ) -> Option<xr::Swapchain> {
+            record("create_swapchain");
+            Some(xr::Swapchain::from_raw(0x5c))
+        }
+        fn release_swapchain_resources(&mut self) {
+            record("release_swapchain_resources");
+        }
+        fn release_on_drop(&mut self) {
+            record("release_on_drop");
+        }
+        fn render_layers(&mut self, _: u32, _: PixelSize, _: &okb_shm::Frame, _: &[LayerSprite]) {
+            record("render_layers");
+        }
+    }
+
+    /// A feeder on test-only SHM names, in this process.
+    struct Feeder {
+        writer: Writer,
+        texture: u64,
+        fence: u64,
+    }
+
+    impl Feeder {
+        /// Publishes one VR layer of `side` x `side` pixels.
+        fn submit(&mut self, side: u32) {
+            let size = PixelSize {
+                width: side,
+                height: side,
+            };
+            let mut config = Config {
+                texture_size: size,
+                ..Config::default()
+            };
+            // Keeps the kneeboard off the real active-consumers SHM.
+            config.vr.enable_gaze_input_focus = CBool::FALSE;
+            let layer = LayerConfig {
+                layer_id: 1,
+                vr_enabled: true.into(),
+                vr: VrLayer {
+                    location_on_texture: PixelRect {
+                        size,
+                        ..PixelRect::default()
+                    },
+                    ..VrLayer::default()
+                },
+                ..LayerConfig::default()
+            };
+            let mut g = self.writer.lock();
+            let info = g.begin_frame();
+            g.submit_frame(info, &config, &[layer], self.texture, self.fence);
+        }
+    }
+
+    fn event() -> u64 {
+        // SAFETY: default security, auto-reset, unnamed. Leaked: the reader
+        // duplicates it from this process for the whole test.
+        unsafe { CreateEventW(None, false, false, None) }
+            .expect("CreateEventW")
+            .0 as usize as u64
+    }
+
+    fn kneeboard(test: &str) -> (Kneeboard<Recording>, Feeder) {
+        let names = Names::new(
+            &format!("okb-test.xr-layer.{test}.{}", std::process::id()),
+            Version {
+                major: 1,
+                minor: 0,
+                patch: 0,
+                build: 0,
+            },
+        );
+        let feeder = Feeder {
+            writer: Writer::new(&names, LUID).expect("SHM writer"),
+            texture: event(),
+            fence: event(),
+        };
+        let reader = Reader::new(
+            &names,
+            ConsumerKind::OpenXrVulkan2,
+            LUID,
+            Box::new(|| record("session_changed")) as Box<dyn FnMut()>,
+        )
+        .expect("SHM reader");
+        // SAFETY: the fake next layer's entry point, for its fake instance.
+        let next = unsafe {
+            Next::load(
+                xr::Instance::from_raw(FAKE_INSTANCE),
+                fake_get_instance_proc_addr,
+            )
+        };
+        let kneeboard = Kneeboard::new(
+            &next,
+            xr::Instance::from_raw(FAKE_INSTANCE),
+            xr::SystemId::from_raw(1),
+            xr::Session::from_raw(1),
+            "FakeRuntime",
+            || Recording { reader },
+        );
+        (kneeboard, feeder)
+    }
+
+    fn end_frame(kneeboard: &mut Kneeboard<Recording>) {
+        // The fake only forwards the pointer, never dereferences it.
+        let game_layer: *const xr::CompositionLayerBaseHeader = ptr::without_provenance(0x10);
+        let info = xr::FrameEndInfo {
+            ty: xr::StructureType::FRAME_END_INFO,
+            next: ptr::null(),
+            display_time: xr::Time::from_nanos(1),
+            environment_blend_mode: xr::EnvironmentBlendMode::OPAQUE,
+            layer_count: 1,
+            layers: &game_layer,
+        };
+        let ret = kneeboard.end_frame(xr::Session::from_raw(1), &info);
+        assert_eq!(ret, xr::Result::SUCCESS);
+    }
+
+    fn take_order() -> Vec<&'static str> {
+        CALLS.with_borrow_mut(|c| std::mem::take(&mut c.order))
+    }
+
+    /// The Phase 1c hardware lesson: the SHM session-change drop (a GPU wait)
+    /// must run before the runtime's swapchain image is acquired.
+    #[test]
+    fn on_shm_read_runs_before_swapchain_acquire() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("shm-read-order");
+        feeder.submit(64);
+        end_frame(&mut kneeboard);
+        assert_eq!(
+            take_order(),
+            [
+                "session_changed",
+                "on_shm_read",
+                "create_swapchain",
+                "xrAcquireSwapchainImage",
+                "render_layers",
+            ]
+        );
+    }
+
+    #[test]
+    fn atlas_resize_releases_before_create() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("atlas-resize");
+        feeder.submit(64);
+        end_frame(&mut kneeboard);
+        take_order();
+
+        feeder.submit(128);
+        end_frame(&mut kneeboard);
+        assert_eq!(
+            take_order(),
+            [
+                "on_shm_read",
+                "release_swapchain_resources",
+                "xrDestroySwapchain",
+                "create_swapchain",
+                "xrAcquireSwapchainImage",
+                "render_layers",
+            ]
+        );
+    }
+
+    #[test]
+    fn drop_releases_through_release_on_drop() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("drop-release");
+        feeder.submit(64);
+        end_frame(&mut kneeboard);
+        take_order();
+
+        drop(kneeboard);
+        assert_eq!(take_order(), ["release_on_drop", "xrDestroySwapchain"]);
     }
 }

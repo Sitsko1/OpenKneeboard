@@ -12,12 +12,15 @@ crate-type = ["cdylib", "rlib"]
 workspace = true
 
 [dependencies]
-# Types only: never link or load the Vulkan loader.
+# Types only: never link the Vulkan loader (`lib_vulkan` loads it at runtime, as C++ does).
 ash = { version = "0.38", default-features = false, features = ["debug", "std"] }
 okb-shm = { path = "../okb-shm" }
 okb-vr = { path = "../okb-vr" }
 openxr-sys = "0.11"
-windows-sys = { version = "0.61", features = ["Win32_System_Diagnostics_Debug"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_LibraryLoader",
+] }
 windows = { version = "0.62", features = [
     "Win32_Graphics_Direct3D",
     "Win32_Graphics_Direct3D11",
@@ -28,7 +31,3 @@ windows = { version = "0.62", features = [
     "Win32_System_Threading",
 ] }
 
-
-[dev-dependencies]
-# Tests load `vulkan-1.dll` at runtime; the layer never does.
-windows-sys = { version = "0.61", features = ["Win32_System_LibraryLoader"] }

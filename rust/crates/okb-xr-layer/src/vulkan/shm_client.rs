@@ -32,10 +32,6 @@ struct CachedResources {
 }
 
 pub struct ShmClient {
-    #[cfg_attr(
-        test,
-        expect(dead_code, reason = "Vulkan sessions (a later task) read it")
-    )]
     reader: Reader<Box<dyn FnMut()>>,
     /// Set by the reader's session callback; [`ShmClient::drop_if_session_changed`]
     /// then drops the cache (C++ `OnSessionChanged`: `DropResources()`).
@@ -122,10 +118,6 @@ impl ShmClient {
         })
     }
 
-    #[cfg_attr(
-        test,
-        expect(dead_code, reason = "Vulkan sessions (a later task) read it")
-    )]
     pub fn reader(&mut self) -> &mut Reader<Box<dyn FnMut()>> {
         &mut self.reader
     }

@@ -143,13 +143,19 @@ fn end_frame_with_layers(session: xr::Session, layers: &[*const xr::CompositionL
     );
 }
 
-#[test]
-fn vulkan_session_passes_through() {
-    let _g = setup();
-    let _chain = create_instance().2;
+fn null_vulkan_binding() -> xr::GraphicsBindingVulkanKHR {
     // SAFETY: all-zero is a valid (null handles) Vulkan binding.
     let mut binding: xr::GraphicsBindingVulkanKHR = unsafe { std::mem::zeroed() };
     binding.ty = xr::StructureType::GRAPHICS_BINDING_VULKAN_KHR;
+    binding
+}
+
+#[test]
+fn vulkan_session_without_enable2_passes_through() {
+    let _g = setup();
+    let _chain = create_instance().2;
+    assert_eq!(vulkan_state(), VulkanXrState::NoVkEnable2);
+    let binding = null_vulkan_binding();
     let (ret, session) = create_session(ptr::from_ref(&binding).cast());
     assert_eq!(ret, xr::Result::SUCCESS);
     assert!(!has_kneeboard());
@@ -273,6 +279,12 @@ unsafe extern "system" fn fake_vk_get_instance_proc_addr(
 
 const FAKE_ALLOCATOR: *const c_void = ptr::without_provenance(0x20);
 
+thread_local! {
+    /// The `pfnGetInstanceProcAddr` the hook helpers below pass.
+    static HOOK_GIPA: std::cell::Cell<xr::platform::VkGetInstanceProcAddr> =
+        std::cell::Cell::new(fake_vk_get_instance_proc_addr);
+}
+
 fn vulkan_state() -> VulkanXrState {
     VULKAN.lock().unwrap().state
 }
@@ -286,7 +298,7 @@ fn create_vulkan_instance_with(extensions: &[&CStr], allocator: *const c_void) -
         next: ptr::null(),
         system_id: xr::SystemId::from_raw(1),
         create_flags: xr::VulkanInstanceCreateFlagsKHR::EMPTY,
-        pfn_get_instance_proc_addr: Some(fake_vk_get_instance_proc_addr),
+        pfn_get_instance_proc_addr: Some(HOOK_GIPA.get()),
         vulkan_create_info: ptr::from_ref(&vk_info).cast(),
         vulkan_allocator: allocator,
     };
@@ -312,7 +324,7 @@ fn create_vulkan_device_with(extensions: &[&CStr], p_next: *const c_void) -> xr:
         next: ptr::null(),
         system_id: xr::SystemId::from_raw(1),
         create_flags: xr::VulkanDeviceCreateFlagsKHR::EMPTY,
-        pfn_get_instance_proc_addr: Some(fake_vk_get_instance_proc_addr),
+        pfn_get_instance_proc_addr: Some(HOOK_GIPA.get()),
         vulkan_physical_device: ptr::null(),
         vulkan_create_info: ptr::from_ref(&vk_info).cast(),
         vulkan_allocator: FAKE_ALLOCATOR,
@@ -327,6 +339,66 @@ fn create_vulkan_device_with(extensions: &[&CStr], p_next: *const c_void) -> xr:
             &mut vk_result,
         )
     }
+}
+
+#[test]
+fn null_vulkan_device_passes_through() {
+    let _g = setup();
+    let _chain = create_instance_with(&[c"XR_KHR_vulkan_enable2"]).2;
+    assert_eq!(
+        create_vulkan_instance_with(&[], ptr::null()),
+        xr::Result::SUCCESS
+    );
+    assert_eq!(
+        create_vulkan_device_with(&[], ptr::null()),
+        xr::Result::SUCCESS
+    );
+    assert_eq!(vulkan_state(), VulkanXrState::VkEnable2InstanceAndDevice);
+    let binding = null_vulkan_binding();
+    let (ret, session) = create_session(ptr::from_ref(&binding).cast());
+    assert_eq!(ret, xr::Result::SUCCESS);
+    assert!(!has_kneeboard());
+    end_frame_with_layers(session, &[ptr::null(); 2]);
+}
+
+#[test]
+fn vulkan_session_creates_kneeboard() {
+    use ash::vk::Handle;
+    let _g = setup();
+    let Some(dev) = crate::vulkan::tests::test_device() else {
+        return;
+    };
+    let _chain = create_instance_with(&[c"XR_KHR_vulkan_enable2"]).2;
+    // SAFETY: both are `vkGetInstanceProcAddr`'s signature.
+    HOOK_GIPA.set(unsafe {
+        std::mem::transmute::<ash::vk::PFN_vkGetInstanceProcAddr, xr::platform::VkGetInstanceProcAddr>(
+            dev.get_instance_proc_addr,
+        )
+    });
+    assert_eq!(
+        create_vulkan_instance_with(&[], ptr::null()),
+        xr::Result::SUCCESS
+    );
+    assert_eq!(
+        create_vulkan_device_with(&[], ptr::null()),
+        xr::Result::SUCCESS
+    );
+    // The device helper records `FAKE_ALLOCATOR`; the real device has none.
+    VULKAN.lock().unwrap().allocator = ptr::null();
+    let binding = xr::GraphicsBindingVulkanKHR {
+        ty: xr::StructureType::GRAPHICS_BINDING_VULKAN_KHR,
+        next: ptr::null(),
+        instance: dev.instance.handle().as_raw() as usize as _,
+        physical_device: dev.physical_device.as_raw() as usize as _,
+        device: dev.device.handle().as_raw() as usize as _,
+        queue_family_index: dev.queue_family_index,
+        queue_index: 0,
+    };
+    let (ret, _session) = create_session(ptr::from_ref(&binding).cast());
+    assert_eq!(ret, xr::Result::SUCCESS);
+    assert!(has_kneeboard());
+    // The kneeboard uses the device: it goes first.
+    drop(take_kneeboard());
 }
 
 fn strings(v: &[std::ffi::CString]) -> Vec<&str> {
