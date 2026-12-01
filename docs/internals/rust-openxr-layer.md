@@ -55,7 +55,37 @@ Result:
 
 ## Results
 
-The Phase 1c (D3D12) hardware run is pending; the owner runs it.
+### 2026-11-29 to 2026-11-30: Phase 1c, commits `82eeec30` and `7ae2a1d5` (RelWithDebInfo)
+
+Environment: as for Phase 1b, plus MSFS 2020 1.39.12 (Microsoft Store) with `PreferD3D12 1`. Layers were switched and the loaded DLLs confirmed as for Phase 1b. For MSFS, `OutputDebugString` was captured for both layers; the C++ layer needs `HKCU\SOFTWARE\Fred Emmott\OpenKneeboard\AlwaysWriteToDebugStream = 1` in Release builds.
+
+`hello_xr -g D3D12` (commit `82eeec30`):
+
+| Check | C++ | Rust |
+|---|---|---|
+| Exactly one OpenKneeboard JSON enabled | Pass | Pass |
+| `hello_xr -g D3D12` renders, no error | Pass | Pass |
+| Kneeboard visible, same position and size | Pass | Pass (matches C++) |
+| Gaze zoom | Pass | Pass |
+| Recenter moves only the kneeboard | Pass | Pass |
+| App closed mid-session: kneeboard disappears, hello_xr keeps running; returns on restart | Pass | Pass |
+| hello_xr exits cleanly; no crash dump or WER event | Pass | Pass |
+
+`hello_xr`'s own D3D12 renderer grows its private memory by about 29 MB/s on this machine with no API layer loaded; neither layer adds to that rate.
+
+MSFS 2020, D3D12, entering and leaving VR repeatedly (each VR entry is a new OpenXR session):
+
+| Build | Sessions | `xrEndFrame` failures | Freezes or crashes | Swapchain creation |
+|---|---|---|---|---|
+| C++ layer | 12 logged, plus one unlogged 10-minute flight | 0 | 0 | about 3 ms |
+| Rust, `82eeec30` (5 of these sessions with temporary diagnostic logging) | 10 | 3 (`ERROR_HANDLE_INVALID`, within about 12 s of session start) | 2 (a VD `xrEndFrame` hang about 7.5 minutes in; a freeze about 47 s in, then MSFS exited) | 100-155 ms, inside VD's `xrEnumerateSwapchainImages` |
+| Rust, `7ae2a1d5` | 6 | 0 | 0 | about 4.5 ms |
+
+The failures came from the Rust SHM clients dropping their cached shared resources (on D3D12, waiting for the game's queue to idle) on the first `map` after a session change, while a runtime swapchain image was acquired but not released. C++ does this inside `MaybeGet`, before acquiring the image. `7ae2a1d5` moves the drop to right after `maybe_get` (`Graphics::on_shm_read`). The harness cannot show this, because the fake runtime does not wait on the game's queue when handing out swapchain images.
+
+Not run: a single continuous 10-minute MSFS flight on `7ae2a1d5` (the six sessions above add up to several minutes of VR); the global-input-layer item, as for Phase 1b.
+
+Result: on `7ae2a1d5`, every Rust observation matched the C++ run.
 
 ### 2026-11-28: Phase 1b, commit `b896c4c9` (RelWithDebInfo)
 
