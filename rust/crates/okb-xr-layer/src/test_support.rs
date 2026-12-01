@@ -3,13 +3,15 @@
 #![allow(unsafe_code)]
 
 use std::cell::RefCell;
-use std::ffi::{CStr, c_char};
+use std::ffi::{CStr, CString, c_char};
+use std::sync::atomic::Ordering;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use ash::vk;
 use openxr_sys as xr;
 use xr::pfn;
 
-use crate::STATE;
+use crate::{HAVE_VULKAN_ENABLE2, STATE, VULKAN, VulkanGlobals};
 
 pub(crate) const FAKE_INSTANCE: u64 = 0x1234;
 pub(crate) const FAKE_RUNTIME_NAME: &str = "FakeRuntime";
@@ -29,6 +31,14 @@ pub(crate) struct Calls {
         *const *const xr::CompositionLayerBaseHeader,
         u32,
     )>,
+    /// Extension names the next `xrCreateVulkanInstanceKHR` received.
+    pub(crate) vk_instance_extensions: Vec<CString>,
+    /// Extension names the next `xrCreateVulkanDeviceKHR` received.
+    pub(crate) vk_device_extensions: Vec<CString>,
+    /// The sTypes of the `VkDeviceCreateInfo::pNext` chain it received.
+    pub(crate) vk_device_chain: Vec<vk::StructureType>,
+    /// Makes the fake `xrCreateVulkanDeviceKHR` fail.
+    pub(crate) vk_device_fail: bool,
 }
 
 thread_local! {
@@ -42,17 +52,76 @@ static TEST_LOCK: Mutex<()> = Mutex::new(());
 pub(crate) fn setup() -> MutexGuard<'static, ()> {
     let guard = TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     *STATE.lock().unwrap() = None;
+    // Tests only: the layer itself never resets this (C++ quirk).
+    *VULKAN.lock().unwrap_or_else(PoisonError::into_inner) = VulkanGlobals::new();
+    HAVE_VULKAN_ENABLE2.store(false, Ordering::Relaxed);
     CALLS.with_borrow_mut(|c| *c = Calls::default());
     guard
 }
 
-pub(crate) unsafe extern "system" fn fake_vulkan_device(
+/// Copies a Vulkan create info's extension names.
+///
+/// # Safety
+/// `count` valid NUL-terminated names at `names`.
+unsafe fn vk_names(count: u32, names: *const *const c_char) -> Vec<CString> {
+    (0..count as usize)
+        // SAFETY: the caller guarantees `count` valid names.
+        .map(|i| unsafe { CStr::from_ptr(*names.add(i)) }.to_owned())
+        .collect()
+}
+
+unsafe extern "system" fn fake_create_vulkan_instance(
     _: xr::Instance,
-    _: *const xr::VulkanDeviceCreateInfoKHR,
+    info: *const xr::VulkanInstanceCreateInfoKHR,
+    _: *mut xr::platform::VkInstance,
+    _: *mut xr::platform::VkResult,
+) -> xr::Result {
+    // SAFETY: the layer passes a valid create info wrapping a valid
+    // `VkInstanceCreateInfo`.
+    let names = unsafe {
+        let vk_info = &*(*info).vulkan_create_info.cast::<vk::InstanceCreateInfo>();
+        vk_names(
+            vk_info.enabled_extension_count,
+            vk_info.pp_enabled_extension_names,
+        )
+    };
+    CALLS.with_borrow_mut(|c| c.vk_instance_extensions = names);
+    xr::Result::SUCCESS
+}
+
+unsafe extern "system" fn fake_create_vulkan_device(
+    _: xr::Instance,
+    info: *const xr::VulkanDeviceCreateInfoKHR,
     _: *mut xr::platform::VkDevice,
     _: *mut xr::platform::VkResult,
 ) -> xr::Result {
-    xr::Result::SUCCESS
+    // SAFETY: the layer passes a valid create info wrapping a valid
+    // `VkDeviceCreateInfo` whose `pNext` chain is made of valid structs.
+    let (names, chain) = unsafe {
+        let vk_info = &*(*info).vulkan_create_info.cast::<vk::DeviceCreateInfo>();
+        let mut chain = Vec::new();
+        let mut p = vk_info.p_next.cast::<vk::BaseInStructure>();
+        while !p.is_null() {
+            chain.push((*p).s_type);
+            p = (*p).p_next;
+        }
+        (
+            vk_names(
+                vk_info.enabled_extension_count,
+                vk_info.pp_enabled_extension_names,
+            ),
+            chain,
+        )
+    };
+    CALLS.with_borrow_mut(|c| {
+        c.vk_device_extensions = names;
+        c.vk_device_chain = chain;
+        if c.vk_device_fail {
+            xr::Result::ERROR_RUNTIME_FAILURE
+        } else {
+            xr::Result::SUCCESS
+        }
+    })
 }
 
 unsafe extern "system" fn fake_create_session(
@@ -150,7 +219,12 @@ pub(crate) unsafe extern "system" fn fake_get_instance_proc_addr(
             void_fn!(fake_create_reference_space, pfn::CreateReferenceSpace)
         }
         "xrDestroySpace" => void_fn!(fake_destroy_space, pfn::DestroySpace),
-        "xrCreateVulkanDeviceKHR" => void_fn!(fake_vulkan_device, pfn::CreateVulkanDeviceKHR),
+        "xrCreateVulkanInstanceKHR" => {
+            void_fn!(fake_create_vulkan_instance, pfn::CreateVulkanInstanceKHR)
+        }
+        "xrCreateVulkanDeviceKHR" => {
+            void_fn!(fake_create_vulkan_device, pfn::CreateVulkanDeviceKHR)
+        }
         _ => None,
     };
     // SAFETY: callers pass a valid out-pointer.
@@ -195,12 +269,22 @@ pub(crate) fn next_info_chain() -> Box<[xr::ApiLayerNextInfo; 2]> {
 
 /// Runs the layer's `xrCreateApiLayerInstance` against the fake next.
 pub(crate) fn create_instance() -> (xr::Result, xr::Instance, Box<[xr::ApiLayerNextInfo; 2]>) {
+    create_instance_with(&[])
+}
+
+/// [`create_instance`] with the application enabling `extensions`.
+pub(crate) fn create_instance_with(
+    extensions: &[&CStr],
+) -> (xr::Result, xr::Instance, Box<[xr::ApiLayerNextInfo; 2]>) {
+    let names: Vec<*const c_char> = extensions.iter().map(|e| e.as_ptr()).collect();
     let mut chain = next_info_chain();
     // SAFETY: all-zero is a valid `InstanceCreateInfo`/`ApiLayerCreateInfo`
     // (null pointers, zero counts, empty strings).
     let (mut info, mut layer_info): (xr::InstanceCreateInfo, xr::ApiLayerCreateInfo) =
         unsafe { (std::mem::zeroed(), std::mem::zeroed()) };
     info.ty = xr::StructureType::INSTANCE_CREATE_INFO;
+    info.enabled_extension_count = names.len() as u32;
+    info.enabled_extension_names = names.as_ptr();
     layer_info.struct_type = xr::LoaderInterfaceStructs::from_raw(4);
     layer_info.next_info = &mut chain[0];
     let mut instance = xr::Instance::NULL;

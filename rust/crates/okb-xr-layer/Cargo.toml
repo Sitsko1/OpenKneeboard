@@ -12,6 +12,8 @@ crate-type = ["cdylib", "rlib"]
 workspace = true
 
 [dependencies]
+# Types only: never link or load the Vulkan loader.
+ash = { version = "0.38", default-features = false, features = ["debug", "std"] }
 okb-shm = { path = "../okb-shm" }
 okb-vr = { path = "../okb-vr" }
 openxr-sys = "0.11"
