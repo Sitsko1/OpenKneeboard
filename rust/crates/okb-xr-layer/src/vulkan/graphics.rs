@@ -201,12 +201,13 @@ impl Graphics for VulkanGraphics {
         frame: &okb_shm::Frame,
         sprites: &[LayerSprite],
     ) {
-        let shm = self.shm.as_mut().expect("no SHM client");
-        let mapped = shm.map(frame);
+        // C++ checks the swapchain before mapping the SHM frame.
         let (_, images, size) = self
             .swapchain
             .as_ref()
             .expect("Asked to render to wrong swapchain");
+        let shm = self.shm.as_mut().expect("no SHM client");
+        let mapped = shm.map(frame);
         self.renderer
             .render_layers(&images[image_index as usize], *size, &mapped, sprites);
     }

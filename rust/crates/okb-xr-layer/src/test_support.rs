@@ -37,6 +37,8 @@ pub(crate) struct Calls {
     pub(crate) vk_device_extensions: Vec<CString>,
     /// The sTypes of the `VkDeviceCreateInfo::pNext` chain it received.
     pub(crate) vk_device_chain: Vec<vk::StructureType>,
+    /// Makes the fake `xrCreateVulkanInstanceKHR` fail.
+    pub(crate) vk_instance_fail: bool,
     /// Makes the fake `xrCreateVulkanDeviceKHR` fail.
     pub(crate) vk_device_fail: bool,
     /// The order of the swapchain calls the fake saw, interleaved with what
@@ -93,8 +95,14 @@ unsafe extern "system" fn fake_create_vulkan_instance(
             vk_info.pp_enabled_extension_names,
         )
     };
-    CALLS.with_borrow_mut(|c| c.vk_instance_extensions = names);
-    xr::Result::SUCCESS
+    CALLS.with_borrow_mut(|c| {
+        c.vk_instance_extensions = names;
+        if c.vk_instance_fail {
+            xr::Result::ERROR_RUNTIME_FAILURE
+        } else {
+            xr::Result::SUCCESS
+        }
+    })
 }
 
 unsafe extern "system" fn fake_create_vulkan_device(

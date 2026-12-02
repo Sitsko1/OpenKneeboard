@@ -174,8 +174,9 @@ impl Renderer {
         let (d, cb) = (&self.device, image.command_buffer);
         let begin = vk::CommandBufferBeginInfo::default()
             .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
-        // SAFETY: a command buffer from this device's resettable pool; the
-        // image's fence has signaled, so the GPU has finished with it.
+        // SAFETY: a command buffer from this device's resettable pool. Quirk
+        // kept from C++: nothing waits on the image's fence first; this relies
+        // on the runtime handing the image back only after its previous use.
         check(
             unsafe { d.begin_command_buffer(cb, &begin) },
             "vkBeginCommandBuffer",
