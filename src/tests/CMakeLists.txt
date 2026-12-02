@@ -59,6 +59,7 @@ target_link_libraries(
   ThirdParty::CppWinRT
   ThirdParty::JSON
   System::D3d11
+  System::D3d12
   System::Dxgi
 )
 # DISCOVERY_MODE PRE_TEST: discovery runs at ctest time, so a build never

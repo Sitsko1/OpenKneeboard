@@ -2,6 +2,7 @@
 # okb_xr_layer) for the product, and okb-ffi (staticlib, okb_ffi) for the C++ tests.
 include(FetchContent)
 scoped_include(system.cmake) # FXC_EXE
+scoped_include(dxc.cmake) # DIRECTX_DXC_TOOL
 
 FetchContent_Declare(
   Corrosion
@@ -45,6 +46,7 @@ corrosion_set_env_vars(
   "OKB_VERSION_PATCH=${CMAKE_PROJECT_VERSION_PATCH}"
   "OKB_VERSION_BUILD=${VERSION_BUILD}"
   "OKB_FXC=${FXC_EXE}"
+  "OKB_DXC=${DIRECTX_DXC_TOOL}"
 )
 
 # The Rust standard library and crates statically linked into the layer DLLs.

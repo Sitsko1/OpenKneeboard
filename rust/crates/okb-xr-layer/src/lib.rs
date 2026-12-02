@@ -17,9 +17,12 @@ macro_rules! void_fn {
 
 pub mod compose;
 pub mod d3d11;
+pub mod d3d12;
+mod graphics;
 pub mod identity;
 mod kneeboard;
 mod next;
+mod swapchain;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
@@ -52,16 +55,30 @@ const _: () = assert!(LAYER_DESCRIPTION.len() <= xr::MAX_API_LAYER_DESCRIPTION_S
 /// `xrEndFrame` takes the kneeboard out, runs it unlocked, and puts it back;
 /// `xrCreateSession` builds it unlocked; the destroy hooks take it out and
 /// drop it unlocked.
-pub(crate) struct SessionKneeboard(pub(crate) kneeboard::Kneeboard);
+pub(crate) enum SessionKneeboard {
+    D3d11(kneeboard::Kneeboard<d3d11::D3d11Graphics>),
+    D3d12(kneeboard::Kneeboard<d3d12::D3d12Graphics>),
+}
 
-// SAFETY: `ShmClient` (`Rc`, boxed callback) and the D3D11 interfaces are not
-// `Send`. The kneeboard owns its whole `Rc` graph: every `Rc` clone and the
-// boxed callback live inside it, so moving the whole value to another thread
-// cannot leave a clone behind on the old one. Access is serialized: either
-// under the `STATE` lock, or by taking the value out of `STATE` so only one
-// thread holds it. That matters because the OpenXR spec only requires external
-// synchronization, so `xrDestroySession` may arrive on a thread other than the
-// frame thread. (The take-out/put-back limit is noted in `xr_end_frame`.)
+impl SessionKneeboard {
+    fn end_frame(&mut self, session: xr::Session, info: *const xr::FrameEndInfo) -> xr::Result {
+        match self {
+            Self::D3d11(kneeboard) => kneeboard.end_frame(session, info),
+            Self::D3d12(kneeboard) => kneeboard.end_frame(session, info),
+        }
+    }
+}
+
+// SAFETY: `ShmClient` (`Rc`, boxed callback), the COM interfaces, and the D3D12
+// `UploadRing`'s mapped `*mut u8` are not `Send`. Every variant owns its whole `Rc` graph
+// and its COM interfaces: every `Rc` clone and the boxed callback live inside it, so
+// moving the whole value to another thread cannot leave a clone behind on the old one.
+// The mapped upload-heap pointer and the owned event `HANDLE`s are process-wide, so
+// they stay valid on any thread. Access is serialized: either under the `STATE` lock,
+// or by taking the value out of `STATE` so only one thread holds it. That matters
+// because the OpenXR spec only requires external synchronization, so
+// `xrDestroySession` may arrive on a thread other than the frame thread. (The
+// take-out/put-back limit is noted in `xr_end_frame`.)
 #[allow(unsafe_code)]
 unsafe impl Send for SessionKneeboard {}
 
@@ -177,32 +194,48 @@ pub(crate) unsafe extern "system" fn xr_create_session(
         // chain is made of valid `XrBaseInStructure`-prefixed structs, and the
         // session the next layer just created.
         unsafe {
-            let mut p = (*create_info).next.cast::<xr::BaseInStructure>();
-            while !p.is_null() && (*p).ty != xr::StructureType::GRAPHICS_BINDING_D3D11_KHR {
-                p = (*p).next;
-            }
+            let find = |ty| {
+                let mut p = (*create_info).next.cast::<xr::BaseInStructure>();
+                while !p.is_null() && (*p).ty != ty {
+                    p = (*p).next;
+                }
+                p
+            };
+            let system_id = (*create_info).system_id;
+            let p = find(xr::StructureType::GRAPHICS_BINDING_D3D11_KHR);
             if !p.is_null() {
                 let binding = &*p.cast::<xr::GraphicsBindingD3D11KHR>();
                 if !binding.device.is_null() {
                     let kneeboard = kneeboard::Kneeboard::new(
                         &next,
                         instance,
-                        (*create_info).system_id,
+                        system_id,
                         *session,
                         &runtime_name,
-                        binding,
+                        || d3d11::D3d11Graphics::new(binding),
                     );
-                    STATE
-                        .lock()
-                        .unwrap()
-                        .as_mut()
-                        .expect("no instance")
-                        .kneeboard = Some(SessionKneeboard(kneeboard));
+                    set_kneeboard(SessionKneeboard::D3d11(kneeboard));
+                    return ret;
+                }
+            }
+            let p = find(xr::StructureType::GRAPHICS_BINDING_D3D12_KHR);
+            if !p.is_null() {
+                let binding = &*p.cast::<xr::GraphicsBindingD3D12KHR>();
+                if !binding.device.is_null() {
+                    let kneeboard = kneeboard::Kneeboard::new(
+                        &next,
+                        instance,
+                        system_id,
+                        *session,
+                        &runtime_name,
+                        || d3d12::D3d12Graphics::new(binding),
+                    );
+                    set_kneeboard(SessionKneeboard::D3d12(kneeboard));
                     return ret;
                 }
             }
 
-            log("Unsupported graphics API (this layer supports D3D11 only)");
+            log("Unsupported graphics API (this layer supports D3D11 and D3D12 only)");
             let mut p = create_info.cast::<xr::BaseInStructure>();
             while !p.is_null() {
                 log(&format!("xrCreateSession next chain: {:?}", (*p).ty));
@@ -211,6 +244,15 @@ pub(crate) unsafe extern "system" fn xr_create_session(
         }
         ret
     })
+}
+
+fn set_kneeboard(kneeboard: SessionKneeboard) {
+    STATE
+        .lock()
+        .unwrap()
+        .as_mut()
+        .expect("no instance")
+        .kneeboard = Some(kneeboard);
 }
 
 /// Takes the kneeboard out of [`STATE`]; dropping it (which calls the next
@@ -256,7 +298,7 @@ pub(crate) unsafe extern "system" fn xr_end_frame(
             // SAFETY: the caller's arguments, passed through.
             return unsafe { next.end_frame.expect("xrEndFrame")(session, frame_end_info) };
         };
-        let ret = kneeboard.0.end_frame(session, frame_end_info);
+        let ret = kneeboard.end_frame(session, frame_end_info);
         // ponytail: assumes no destroy/create re-enters during xrEndFrame (C++'s
         // single frame thread); a re-entrant destroy would be undone here.
         STATE

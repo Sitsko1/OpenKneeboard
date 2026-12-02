@@ -6,9 +6,9 @@
 // OpenKneeboard repository.
 #pragma once
 
-// Loads an OpenXR API layer DLL against a fake OpenXR runtime and an
-// in-process D3D11 SHM feeder, and records what the layer submits to the
-// runtime on every xrEndFrame.
+// Loads an OpenXR API layer DLL against a fake OpenXR runtime (a D3D11 or
+// D3D12 session) and an in-process D3D11 SHM feeder, and records what the layer
+// submits to the runtime on every xrEndFrame.
 
 #include <OpenKneeboard/Pixels.hpp>
 #include <OpenKneeboard/SHM.hpp>
@@ -24,6 +24,9 @@
 #include <dxgiformat.h>
 
 namespace OpenKneeboard::Tests {
+
+// The graphics API of the fake runtime's session; the feeder is always D3D11.
+enum class HarnessGraphicsApi { D3D11, D3D12 };
 
 struct HarnessStep {
   SHM::Config mConfig;
@@ -44,6 +47,7 @@ struct HarnessScript {
     DXGI_FORMAT_R8G8B8A8_UNORM_SRGB};
   PixelSize mSourceTextureSize {1024, 1024};
   std::vector<HarnessStep> mSteps;
+  HarnessGraphicsApi mGraphicsApi {HarnessGraphicsApi::D3D11};
 };
 
 struct RecordedQuad {
@@ -87,12 +91,12 @@ constexpr uint64_t ActiveInGameViewSentinel(size_t stepIndex) {
   return 0x5E00'0000 + stepIndex;
 }
 
-// False if no D3D11 adapter (hardware, then WARP) can create and reopen a
-// shared NT-handle BGRA8 texture and a shared fence; callers skip with
-// HarnessSkipMessage.
-bool HarnessSupported();
-inline constexpr char HarnessSkipMessage[] =
-  "no D3D11 adapter supports shared NT-handle textures and fences";
+// D3D11: false if no D3D11 adapter (hardware, then WARP) can create and reopen
+// a shared NT-handle BGRA8 texture and a shared fence.
+// D3D12: also false if a D3D12 device on that adapter cannot open them.
+// Callers skip with HarnessSkipMessage(api).
+bool HarnessSupported(HarnessGraphicsApi = HarnessGraphicsApi::D3D11);
+std::string HarnessSkipMessage(HarnessGraphicsApi);
 // e.g. "WARP: Microsoft Basic Render Driver"; empty if unsupported.
 std::string HarnessAdapterDescription();
 

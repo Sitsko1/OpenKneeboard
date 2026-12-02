@@ -3,13 +3,13 @@ title: Rust OpenXR layer
 parent: Internals
 ---
 
-# Rust OpenXR layer (Phase 1b)
+# Rust OpenXR layer (Phase 1c)
 
 OpenKneeboard ships two OpenXR API layers: the C++ layer (the default) and a Rust port. They are behavior-identical by design; see [the parity contract](rust-port-parity-contract.md). Only one is registered and enabled per bitness at a time.
 
 ## Scope
 
-The Rust layer supports **D3D11 only** until Phases 1c (D3D12) and 1d (Vulkan). D3D12 and Vulkan sessions pass through with no kneeboard, so use the C++ layer for those games.
+The Rust layer supports **D3D11 and D3D12**. Vulkan sessions pass through with no kneeboard until Phase 1d, so use the C++ layer for Vulkan games.
 
 ## Selecting the Rust layer
 
@@ -43,6 +43,65 @@ One 64-bit D3D11 game:
 
 - [ ] The game launches in VR, the kneeboard is visible and usable (page turns, gaze zoom), and the game does not crash during 10 minutes of play.
 
+`hello_xr -g D3D12` on VDXR: repeat every `hello_xr` item above.
+
+One 64-bit D3D12 game (for example MSFS 2020 or 2024 in DX12 mode):
+
+- [ ] The game launches in VR, the kneeboard is visible and usable (page turns, gaze zoom), and the game does not crash during 10 minutes of play.
+
 Result:
 
 - [ ] Every Rust-run observation matches the C++ run. Record any difference, with a screenshot, before ticking.
+
+## Results
+
+### 2026-11-29 to 2026-11-30: Phase 1c, commits `82eeec30` and `7ae2a1d5` (RelWithDebInfo)
+
+Environment: as for Phase 1b, plus MSFS 2020 1.39.12 (Microsoft Store) with `PreferD3D12 1`. Layers were switched and the loaded DLLs confirmed as for Phase 1b. For MSFS, `OutputDebugString` was captured for both layers; the C++ layer needs `HKCU\SOFTWARE\Fred Emmott\OpenKneeboard\AlwaysWriteToDebugStream = 1` in Release builds.
+
+`hello_xr -g D3D12` (commit `82eeec30`):
+
+| Check | C++ | Rust |
+|---|---|---|
+| Exactly one OpenKneeboard JSON enabled | Pass | Pass |
+| `hello_xr -g D3D12` renders, no error | Pass | Pass |
+| Kneeboard visible, same position and size | Pass | Pass (matches C++) |
+| Gaze zoom | Pass | Pass |
+| Recenter moves only the kneeboard | Pass | Pass |
+| App closed mid-session: kneeboard disappears, hello_xr keeps running; returns on restart | Pass | Pass |
+| hello_xr exits cleanly; no crash dump or WER event | Pass | Pass |
+
+`hello_xr`'s own D3D12 renderer grows its private memory by about 29 MB/s on this machine with no API layer loaded; neither layer adds to that rate.
+
+MSFS 2020, D3D12, entering and leaving VR repeatedly (each VR entry is a new OpenXR session):
+
+| Build | Sessions | `xrEndFrame` failures | Freezes or crashes | Swapchain creation |
+|---|---|---|---|---|
+| C++ layer | 12 logged, plus one unlogged 10-minute flight | 0 | 0 | about 3 ms |
+| Rust, `82eeec30` (5 of these sessions with temporary diagnostic logging) | 10 | 3 (`ERROR_HANDLE_INVALID`, within about 12 s of session start) | 2 (a VD `xrEndFrame` hang about 7.5 minutes in; a freeze about 47 s in, then MSFS exited) | 100-155 ms, inside VD's `xrEnumerateSwapchainImages` |
+| Rust, `7ae2a1d5` | 6 | 0 | 0 | about 4.5 ms |
+
+The failures came from the Rust SHM clients dropping their cached shared resources (on D3D12, waiting for the game's queue to idle) on the first `map` after a session change, while a runtime swapchain image was acquired but not released. C++ does this inside `MaybeGet`, before acquiring the image. `7ae2a1d5` moves the drop to right after `maybe_get` (`Graphics::on_shm_read`). The harness cannot show this, because the fake runtime does not wait on the game's queue when handing out swapchain images.
+
+Not run: a single continuous 10-minute MSFS flight on `7ae2a1d5` (the six sessions above add up to several minutes of VR); the global-input-layer item, as for Phase 1b.
+
+Result: on `7ae2a1d5`, every Rust observation matched the C++ run.
+
+### 2026-11-28: Phase 1b, commit `b896c4c9` (RelWithDebInfo)
+
+Environment: Quest 3, Virtual Desktop 1.34.25 (VDXR active runtime), `hello_xr` from OpenXR-SDK-Source `release-1.1.65`, DCS World 2.9.32.30490. Layers were switched with `OpenKneeboard-OpenXR-Helper.exe enable-HKLM-64` / `enable-HKLM-64-rust` (the commands the VR settings toggle runs), and the loaded DLL was confirmed in each process's module list.
+
+| Check | C++ | Rust |
+|---|---|---|
+| Exactly one OpenKneeboard JSON enabled | Pass | Pass |
+| `hello_xr -g D3D11` renders, no error | Pass | Pass |
+| Kneeboard visible, same position and size | Pass | Pass (matches C++) |
+| Gaze zoom | Pass | Pass |
+| Recenter (`OpenKneeboard-RemoteControl-RECENTER_VR.exe`) moves only the kneeboard | Pass | Pass |
+| App closed mid-session: kneeboard disappears, hello_xr keeps running; returns on restart | Pass | Pass |
+| hello_xr exits cleanly; no crash dump or WER event | Pass | Pass |
+| DCS (64-bit D3D11): kneeboard visible and usable, 10+ minutes, no crash | Not run | Pass |
+
+Not run: the global-input-layer item (no second view was configured); `RustLayerParity` covers that layer order on WARP. Windows marked DCS as not responding twice in the first two minutes of loading; no stutter was seen in play.
+
+Result: every Rust observation matched the C++ run.

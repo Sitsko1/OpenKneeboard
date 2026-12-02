@@ -262,7 +262,7 @@ fn blend_is_premultiplied_over() {
     }
 }
 
-struct Shared {
+pub(crate) struct Shared {
     _texture: ID3D11Texture2D,
     _fence: ID3D11Fence,
     texture: HANDLE,
@@ -280,7 +280,7 @@ impl Drop for Shared {
 }
 
 /// A feeder-style texture and fence, shared through NT handles.
-fn shared(device: &ID3D11Device) -> Shared {
+pub(crate) fn shared(device: &ID3D11Device) -> Shared {
     let tex = texture(
         device,
         4,
@@ -309,7 +309,7 @@ fn shared(device: &ID3D11Device) -> Shared {
     }
 }
 
-fn frame(shared: &Shared) -> Frame {
+pub(crate) fn frame(shared: &Shared) -> Frame {
     Frame {
         config: Config::default(),
         layers: Vec::new(),
@@ -339,6 +339,20 @@ fn session_change_drops_cached_resources() {
     let a = shared(&device);
     let first = client.map(&frame(&a)).srv.clone();
     client.session_changed.set(true);
+    assert_ne!(client.map(&frame(&a)).srv, &first);
+}
+
+#[test]
+fn drop_if_session_changed_clears_cache() {
+    let (device, _ctx) = warp();
+    let mut client = ShmClient::new(&device).expect("SHM reader");
+    let a = shared(&device);
+    let first = client.map(&frame(&a)).srv.clone();
+    client.drop_if_session_changed();
+    assert_eq!(client.map(&frame(&a)).srv, &first);
+    client.session_changed.set(true);
+    client.drop_if_session_changed();
+    assert!(!client.session_changed.get());
     assert_ne!(client.map(&frame(&a)).srv, &first);
 }
 

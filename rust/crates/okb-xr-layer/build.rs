@@ -24,13 +24,24 @@ fn main() {
         println!("cargo:rustc-cdylib-link-arg=/PDBALTPATH:OpenKneeboard-OpenXR-Rust{bits}.pdb");
     }
     compile_sprite_shaders();
+    compile_sprite_batch_shaders();
 }
 
 /// fxc from `OKB_FXC` (set by CMake), else the newest Windows 10 SDK's x64 fxc.
 fn find_fxc() -> PathBuf {
-    println!("cargo:rerun-if-env-changed=OKB_FXC");
-    if let Some(fxc) = std::env::var_os("OKB_FXC") {
-        return fxc.into();
+    find_sdk_tool("OKB_FXC", "fxc.exe")
+}
+
+/// dxc from `OKB_DXC` (set by CMake), else the newest Windows 10 SDK's x64 dxc.
+fn find_dxc() -> PathBuf {
+    find_sdk_tool("OKB_DXC", "dxc.exe")
+}
+
+/// `exe` from the `var` environment variable, else the newest Windows 10 SDK's `x64\exe`.
+fn find_sdk_tool(var: &str, exe: &str) -> PathBuf {
+    println!("cargo:rerun-if-env-changed={var}");
+    if let Some(tool) = std::env::var_os(var) {
+        return tool.into();
     }
     let root = std::env::var_os("ProgramFiles(x86)")
         .map(PathBuf::from)
@@ -48,14 +59,14 @@ fn find_fxc() -> PathBuf {
                 .map(str::parse)
                 .collect::<Result<_, _>>()
                 .ok()?;
-            let fxc = e.path().join(r"x64\fxc.exe");
-            fxc.is_file().then_some((version, fxc))
+            let tool = e.path().join("x64").join(exe);
+            tool.is_file().then_some((version, tool))
         })
         .collect();
     sdks.sort();
-    sdks.pop()
-        .map(|(_, fxc)| fxc)
-        .expect("fxc not found: set OKB_FXC, or install a Windows 10 SDK with x64\\fxc.exe")
+    sdks.pop().map(|(_, tool)| tool).unwrap_or_else(|| {
+        panic!("{exe} not found: set {var}, or install a Windows 10 SDK with x64\\{exe}")
+    })
 }
 
 /// `src/shaders/Sprite.hlsl`, with the fxc flags from `src/shaders/CMakeLists.txt`.
@@ -76,5 +87,27 @@ fn compile_sprite_shaders() {
             .status()
             .unwrap_or_else(|e| panic!("failed to run {}: {e}", fxc.display()));
         assert!(status.success(), "fxc failed for {entry}: {status}");
+    }
+}
+
+/// `src/shaders/SpriteBatch.hlsl`, with the release dxc flags of the DXIL
+/// targets in `src/shaders/CMakeLists.txt`.
+fn compile_sprite_batch_shaders() {
+    let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    let source = manifest.join("../../../src/shaders/SpriteBatch.hlsl");
+    println!("cargo:rerun-if-changed={}", source.display());
+    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    let dxc = find_dxc();
+    for (profile, entry, file) in [
+        ("vs_5_1", "SpriteVertexShader", "sprite_batch_vs.dxil"),
+        ("ps_5_1", "SpritePixelShader", "sprite_batch_ps.dxil"),
+    ] {
+        let status = Command::new(&dxc)
+            .args(["-E", entry, "-T", profile, "-Fo"])
+            .arg(out.join(file))
+            .arg(&source)
+            .status()
+            .unwrap_or_else(|e| panic!("failed to run {}: {e}", dxc.display()));
+        assert!(status.success(), "dxc failed for {entry}: {status}");
     }
 }

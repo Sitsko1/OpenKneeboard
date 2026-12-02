@@ -51,14 +51,14 @@ Parity is judged on two observable outputs. Internal structure, threading, and c
 Both harnesses are built in Phase 1.
 
 - **SHM differential harness:** feeds an identical script of writer actions to the C++ and the Rust writers (in-process, through `okb-ffi`) and reads back with both readers in all four writer/reader combinations. It compares every `MaybeGet()` result field by field, compares the bytes of the frame SHM after each step, and, for each consumer kind, which `ActiveConsumers` timestamp field a passing read sets (the timestamps themselves differ from run to run). The scripts start with the scenarios in `src/tests/SHM_test.cpp` and add multi-layer frames, swapchain wrap-around, and detach and reattach. The byte comparison masks `mSessionID`, which is random per writer and per detach, and the trailing padding of each frame slot (see "Acceptable differences"); every other byte must match. Implemented as `SHMParity.*` in `src/tests/SHMParity_test.cpp`.
-- **Layer recorded-frame comparison:** implemented as `RustLayerParity.*` in `src/tests/OpenXRLayerParity_test.cpp`. A fake OpenXR runtime and a D3D11 feeder publish a fixed set of layers (including more layers than the runtime allows, and a global-input layer that is not last in SHM order), once through the C++ layer and once through the Rust layer. The harness records the appended quads per `xrEndFrame`; Phase 1 passes when every recorded frame matches under the rules above. It also compares the swapchain pixels within ±1 per 8-bit channel. It runs on WARP in CI. The C++/Rust layer switch (the `OpenXRLayer` app setting) is only needed for the manual hardware check in `rust-openxr-layer.md`.
+- **Layer recorded-frame comparison:** implemented as `RustLayerParity.*` in `src/tests/OpenXRLayerParity_test.cpp`. A fake OpenXR runtime and a D3D11 feeder publish a fixed set of layers (including more layers than the runtime allows, and a global-input layer that is not last in SHM order), once through the C++ layer and once through the Rust layer. Every script runs for both a D3D11 and a D3D12 session (`Apis/RustLayerParity.*/D3D11` and `/D3D12`). The harness records the appended quads per `xrEndFrame`; Phase 1 passes when every recorded frame matches under the rules above. It also compares the swapchain pixels within ±1 per 8-bit channel against the C++ layer on the same graphics API. D3D11 and D3D12 both run on WARP in CI. The C++/Rust layer switch (the `OpenXRLayer` app setting) is only needed for the manual hardware check in `rust-openxr-layer.md`.
 - **Unit tests:** the C++ characterization tests in `src/tests/` (`VRKneeboard_test.cpp`, `RayIntersectsRect_test.cpp`, `SHM_test.cpp`) are mirrored in Rust with the same inputs and expected values.
 
-## Phase 1b scope
+## Phase 1c scope
 
-The Rust layer supports D3D11 only. D3D12 and Vulkan sessions pass through with no kneeboard. This is temporary, until Phases 1c and 1d. Two observable differences follow from it:
+The Rust layer supports D3D11 and D3D12. Vulkan sessions pass through with no kneeboard. This is temporary, until Phase 1d. Two observable differences follow from it:
 
-- After a D3D12 or Vulkan session, a second `xrCreateSession` is accepted, where the C++ layer returns `XR_ERROR_LIMIT_REACHED`.
+- After a Vulkan session, a second `xrCreateSession` is accepted, where the C++ layer returns `XR_ERROR_LIMIT_REACHED`.
 - `xrCreateVulkanInstanceKHR` and `xrCreateVulkanDeviceKHR` are forwarded to the next layer, not hooked.
 
 ## Known quirks (preserve in Phase 1)
