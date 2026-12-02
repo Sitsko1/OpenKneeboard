@@ -6,9 +6,8 @@ use xr::pfn;
 
 macro_rules! next_fns {
     ($($field:ident: $ty:ident = $name:literal,)*) => {
-        /// The C++ `OPENKNEEBOARD_NEXT_OPENXR_FUNCS` list minus the Vulkan
-        /// functions. Like C++, a missing function is `None` and only fails
-        /// when called.
+        /// The C++ `OPENKNEEBOARD_NEXT_OPENXR_FUNCS` list. Like C++, a missing
+        /// function is `None` and only fails when called.
         #[derive(Clone, Copy)]
         pub(crate) struct Next {
             pub(crate) get_instance_proc_addr: pfn::GetInstanceProcAddr,
@@ -46,6 +45,8 @@ next_fns! {
     destroy_session: DestroySession = c"xrDestroySession",
     destroy_instance: DestroyInstance = c"xrDestroyInstance",
     end_frame: EndFrame = c"xrEndFrame",
+    create_vulkan_device_khr: CreateVulkanDeviceKHR = c"xrCreateVulkanDeviceKHR",
+    create_vulkan_instance_khr: CreateVulkanInstanceKHR = c"xrCreateVulkanInstanceKHR",
     acquire_swapchain_image: AcquireSwapchainImage = c"xrAcquireSwapchainImage",
     create_reference_space: CreateReferenceSpace = c"xrCreateReferenceSpace",
     create_swapchain: CreateSwapchain = c"xrCreateSwapchain",

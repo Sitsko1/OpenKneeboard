@@ -1,4 +1,4 @@
-//! Swapchain helpers shared by the D3D11 and D3D12 kneeboards.
+//! Swapchain helpers shared by the D3D11, D3D12 and Vulkan kneeboards.
 #![allow(unsafe_code)]
 
 use std::ptr;
@@ -52,15 +52,16 @@ pub(crate) fn create_xr_swapchain(
     next: &Next,
     session: xr::Session,
     size: PixelSize,
-    format: DXGI_FORMAT,
+    format: i64,
+    usage: xr::SwapchainUsageFlags,
 ) -> Option<(xr::Swapchain, u32)> {
-    log(&format!("Creating swapchain with format {}", format.0));
+    log(&format!("Creating swapchain with format {format}"));
     let info = xr::SwapchainCreateInfo {
         ty: xr::StructureType::SWAPCHAIN_CREATE_INFO,
         next: ptr::null(),
         create_flags: xr::SwapchainCreateFlags::EMPTY,
-        usage_flags: xr::SwapchainUsageFlags::COLOR_ATTACHMENT,
-        format: i64::from(format.0),
+        usage_flags: usage,
+        format,
         sample_count: 1,
         width: size.width,
         height: size.height,

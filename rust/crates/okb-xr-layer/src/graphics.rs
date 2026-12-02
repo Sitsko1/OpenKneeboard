@@ -25,6 +25,12 @@ pub(crate) trait Graphics {
     ) -> Option<xr::Swapchain>;
     /// C++ `ReleaseSwapchainResources` for the current swapchain.
     fn release_swapchain_resources(&mut self);
+    /// What [`crate::kneeboard::Kneeboard`]'s `Drop` calls: the derived C++
+    /// destructor's swapchain cleanup. D3D's releases the resources; Vulkan's
+    /// only waits on its fences, so it must not terminate when none are active.
+    fn release_on_drop(&mut self) {
+        self.release_swapchain_resources();
+    }
     /// C++ `RenderLayers` with `RenderMode::ClearAndRender`.
     fn render_layers(
         &mut self,

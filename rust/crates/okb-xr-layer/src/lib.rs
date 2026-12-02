@@ -22,23 +22,29 @@ mod graphics;
 pub mod identity;
 mod kneeboard;
 mod next;
+mod sprite_batch_layout;
 mod swapchain;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
 mod tests;
+mod vulkan;
 
-use std::ffi::{CStr, c_char};
+use std::ffi::{CStr, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
 
+use ash::vk;
 use openxr_sys as xr;
 use windows_sys::Win32::System::Diagnostics::Debug::OutputDebugStringW;
+use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use xr::pfn;
 
 use identity::{LAYER_DESCRIPTION, LAYER_IMPL_VERSION, LAYER_NAME};
 pub(crate) use next::Next;
+use vulkan::create_info;
 
 /// `XR_CURRENT_API_VERSION` of the OpenXR SDK the C++ layer is built with
 /// (release-1.0.25, `third-party/openxr.cmake`), not openxr-sys's newer one.
@@ -58,6 +64,8 @@ const _: () = assert!(LAYER_DESCRIPTION.len() <= xr::MAX_API_LAYER_DESCRIPTION_S
 pub(crate) enum SessionKneeboard {
     D3d11(kneeboard::Kneeboard<d3d11::D3d11Graphics>),
     D3d12(kneeboard::Kneeboard<d3d12::D3d12Graphics>),
+    /// Boxed: its `ash` dispatch tables make it far larger than the D3D variants.
+    Vulkan(Box<kneeboard::Kneeboard<vulkan::VulkanGraphics>>),
 }
 
 impl SessionKneeboard {
@@ -65,17 +73,21 @@ impl SessionKneeboard {
         match self {
             Self::D3d11(kneeboard) => kneeboard.end_frame(session, info),
             Self::D3d12(kneeboard) => kneeboard.end_frame(session, info),
+            Self::Vulkan(kneeboard) => kneeboard.end_frame(session, info),
         }
     }
 }
 
-// SAFETY: `ShmClient` (`Rc`, boxed callback), the COM interfaces, and the D3D12
-// `UploadRing`'s mapped `*mut u8` are not `Send`. Every variant owns its whole `Rc` graph
-// and its COM interfaces: every `Rc` clone and the boxed callback live inside it, so
-// moving the whole value to another thread cannot leave a clone behind on the old one.
-// The mapped upload-heap pointer and the owned event `HANDLE`s are process-wide, so
-// they stay valid on any thread. Access is serialized: either under the `STATE` lock,
-// or by taking the value out of `STATE` so only one thread holds it. That matters
+// SAFETY: `ShmClient` (`Rc`, boxed callback), the COM interfaces, the D3D12
+// `UploadRing`'s mapped `*mut u8`, and the Vulkan `SpriteBatch`'s mapped buffer pointers
+// are not `Send`. Every variant owns its whole `Rc` graph and its COM interfaces: every
+// `Rc` clone and the boxed callback live inside it, so moving the whole value to another
+// thread cannot leave a clone behind on the old one. The mapped upload-heap and Vulkan
+// buffer pointers, the owned event `HANDLE`s, the Vulkan handles and the game's
+// `VkAllocationCallbacks` copy are process-wide, so they stay valid on any thread
+// (Vulkan only requires external synchronization, which the access below gives).
+// Access is serialized: either under the `STATE` lock, or by taking the value out of
+// `STATE` so only one thread holds it. That matters
 // because the OpenXR spec only requires external synchronization, so
 // `xrDestroySession` may arrive on a thread other than the frame thread. (The
 // take-out/put-back limit is noted in `xr_end_frame`.)
@@ -89,6 +101,45 @@ pub(crate) struct LayerState {
 }
 
 pub(crate) static STATE: Mutex<Option<LayerState>> = Mutex::new(None);
+
+/// C++ `VulkanXRStates`.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum VulkanXrState {
+    NoVkEnable2,
+    VkEnable2Instance,
+    VkEnable2InstanceAndDevice,
+}
+
+/// C++ `VulkanXRState()`, `gPFN_vkGetInstanceProcAddr` and `gVKAllocator`.
+pub(crate) struct VulkanGlobals {
+    state: VulkanXrState,
+    get_instance_proc_addr: Option<vk::PFN_vkGetInstanceProcAddr>,
+    allocator: *const vk::AllocationCallbacks<'static>,
+}
+
+impl VulkanGlobals {
+    pub(crate) const fn new() -> Self {
+        Self {
+            state: VulkanXrState::NoVkEnable2,
+            get_instance_proc_addr: None,
+            allocator: ptr::null(),
+        }
+    }
+}
+
+// SAFETY: `allocator` is the game's `VkAllocationCallbacks`, which Vulkan
+// requires to stay valid and usable from any thread for the objects created
+// with it; this layer only stores and passes the pointer on.
+#[allow(unsafe_code)]
+unsafe impl Send for VulkanGlobals {}
+
+/// Process-wide and never reset, unlike [`STATE`]: a quirk kept from C++
+/// (whose TODO says these belong to the instance), so a second Vulkan instance
+/// or device creation terminates.
+pub(crate) static VULKAN: Mutex<VulkanGlobals> = Mutex::new(VulkanGlobals::new());
+
+/// C++ `gHaveXR_KHR_vulkan_enable2`.
+pub(crate) static HAVE_VULKAN_ENABLE2: AtomicBool = AtomicBool::new(false);
 
 #[allow(unsafe_code)]
 fn log(message: &str) {
@@ -235,7 +286,18 @@ pub(crate) unsafe extern "system" fn xr_create_session(
                 }
             }
 
-            log("Unsupported graphics API (this layer supports D3D11 and D3D12 only)");
+            let p = find(xr::StructureType::GRAPHICS_BINDING_VULKAN_KHR);
+            if !p.is_null() {
+                let binding = &*p.cast::<xr::GraphicsBindingVulkanKHR>();
+                if let Some(kneeboard) =
+                    vulkan_kneeboard(&next, instance, system_id, *session, &runtime_name, binding)
+                {
+                    set_kneeboard(SessionKneeboard::Vulkan(Box::new(kneeboard)));
+                }
+                return ret;
+            }
+
+            log("Unsupported graphics API");
             let mut p = create_info.cast::<xr::BaseInStructure>();
             while !p.is_null() {
                 log(&format!("xrCreateSession next chain: {:?}", (*p).ty));
@@ -244,6 +306,96 @@ pub(crate) unsafe extern "system" fn xr_create_session(
         }
         ret
     })
+}
+
+/// C++ `LibVulkan()`: `vulkan-1.dll`, loaded on first use and kept loaded;
+/// 0 if it is absent.
+#[allow(unsafe_code)]
+fn lib_vulkan() -> usize {
+    static MODULE: OnceLock<usize> = OnceLock::new();
+    *MODULE.get_or_init(|| {
+        let name: Vec<u16> = "vulkan-1.dll\0".encode_utf16().collect();
+        // SAFETY: a NUL-terminated wide string; the module is never freed.
+        unsafe { LoadLibraryW(name.as_ptr()) as usize }
+    })
+}
+
+/// The Vulkan part of C++ `xrCreateSession`: its checks, in order, then the
+/// kneeboard. `None` where C++ returns without one.
+#[allow(unsafe_code)]
+fn vulkan_kneeboard(
+    next: &Next,
+    instance: xr::Instance,
+    system_id: xr::SystemId,
+    session: xr::Session,
+    runtime_name: &str,
+    binding: &xr::GraphicsBindingVulkanKHR,
+) -> Option<kneeboard::Kneeboard<vulkan::VulkanGraphics>> {
+    let mut vulkan = VULKAN.lock().unwrap();
+    match vulkan.state {
+        VulkanXrState::NoVkEnable2 => {
+            log(
+                "Got an XR_TYPE_GRAPHICS_BINDING_VULKAN_KHR, but XR_KHR_vulkan_enable2 \
+                 instance/device creation functions were not used; unsupported",
+            );
+            return None;
+        }
+        VulkanXrState::VkEnable2Instance => {
+            log(
+                "XR_KHR_vulkan_enable2 was used for instance creation, but not device; unsupported",
+            );
+            return None;
+        }
+        VulkanXrState::VkEnable2InstanceAndDevice => {
+            log("GOOD: XR_KHR_vulkan_enable2 used for instance and device creation");
+        }
+    }
+    if vulkan.get_instance_proc_addr.is_none() {
+        log(
+            "Found Vulkan, don't have an explicit vkGetInstanceProcAddr; looking for system \
+             library.",
+        );
+        let module = lib_vulkan();
+        if module != 0 {
+            // SAFETY: a live module and a NUL-terminated name.
+            let f =
+                unsafe { GetProcAddress(module as _, c"vkGetInstanceProcAddr".as_ptr().cast()) };
+            // SAFETY: `vkGetInstanceProcAddr` has this signature; the module is
+            // kept loaded for the process.
+            vulkan.get_instance_proc_addr = f.map(|f| unsafe {
+                std::mem::transmute::<
+                    unsafe extern "system" fn() -> isize,
+                    vk::PFN_vkGetInstanceProcAddr,
+                >(f)
+            });
+        }
+        if vulkan.get_instance_proc_addr.is_some() {
+            log("Found usable system vkGetInstanceProcAddr");
+        } else {
+            log("Didn't find usable system vkGetInstanceProcAddr");
+            return None;
+        }
+    }
+    if binding.device.is_null() {
+        log("Found Vulkan, but did not find a device");
+        return None;
+    }
+    if vulkan.allocator.is_null() {
+        log("Launching Vulkan without a specified allocator");
+    }
+    let (get_instance_proc_addr, allocator) = (
+        vulkan.get_instance_proc_addr.expect("checked above"),
+        vulkan.allocator,
+    );
+    drop(vulkan);
+    Some(kneeboard::Kneeboard::new(
+        next,
+        instance,
+        system_id,
+        session,
+        runtime_name,
+        || vulkan::VulkanGraphics::new(binding, get_instance_proc_addr, allocator),
+    ))
 }
 
 fn set_kneeboard(kneeboard: SessionKneeboard) {
@@ -263,6 +415,273 @@ fn take_kneeboard() -> (Next, Option<SessionKneeboard>) {
         .as_mut()
         .expect("OpenXR call before xrCreateApiLayerInstance");
     (state.next, state.kneeboard.take())
+}
+
+/// Records a non-null `pfnGetInstanceProcAddr` and `vulkanAllocator`, then
+/// moves [`VULKAN`] from `from` to `to`, panicking like C++
+/// `StateMachine::Transition`'s `fatal` when it is in another state.
+#[allow(unsafe_code)]
+fn record_vulkan(
+    get_instance_proc_addr: Option<xr::platform::VkGetInstanceProcAddr>,
+    allocator: *const c_void,
+    from: VulkanXrState,
+    to: VulkanXrState,
+) {
+    let mut vulkan = VULKAN.lock().unwrap();
+    if let Some(f) = get_instance_proc_addr {
+        // SAFETY: both are `vkGetInstanceProcAddr`'s signature; `VkInstance`
+        // is a pointer-sized handle either way.
+        vulkan.get_instance_proc_addr = Some(unsafe {
+            std::mem::transmute::<xr::platform::VkGetInstanceProcAddr, vk::PFN_vkGetInstanceProcAddr>(
+                f,
+            )
+        });
+    }
+    if !allocator.is_null() {
+        vulkan.allocator = allocator.cast();
+    }
+    let state = vulkan.state;
+    if state != from {
+        drop(vulkan);
+        panic!("Unexpected state {state:?}; expected {from:?} -> {to:?}");
+    }
+    vulkan.state = to;
+}
+
+/// A Vulkan create info's extension names.
+///
+/// # Safety
+/// `count` valid NUL-terminated names at `names`, outliving `'a`.
+#[allow(unsafe_code)]
+unsafe fn vk_extension_names<'a>(count: u32, names: *const *const c_char) -> Vec<&'a CStr> {
+    (0..count as usize)
+        // SAFETY: the caller guarantees `count` valid names.
+        .map(|i| unsafe { CStr::from_ptr(*names.add(i)) })
+        .collect()
+}
+
+/// Body of [`xr_create_vulkan_instance_khr`], callable without `guard`.
+///
+/// # Safety
+/// `create_info` is a valid `XrVulkanInstanceCreateInfoKHR` wrapping a valid
+/// `VkInstanceCreateInfo`; the other arguments are passed through.
+#[allow(unsafe_code)]
+pub(crate) unsafe fn create_vulkan_instance(
+    instance: xr::Instance,
+    create_info: *const xr::VulkanInstanceCreateInfoKHR,
+    vulkan_instance: *mut xr::platform::VkInstance,
+    vulkan_result: *mut xr::platform::VkResult,
+) -> xr::Result {
+    log("xrCreateVulkanInstanceKHR()");
+    // SAFETY: the caller guarantees both structs.
+    let (orig, game) = unsafe {
+        let orig = &*create_info;
+        (
+            orig,
+            &*orig.vulkan_create_info.cast::<vk::InstanceCreateInfo>(),
+        )
+    };
+    let names = create_info::merged_extensions(
+        // SAFETY: the game passes `enabledExtensionCount` valid names.
+        &unsafe {
+            vk_extension_names(
+                game.enabled_extension_count,
+                game.pp_enabled_extension_names,
+            )
+        },
+        &[
+            create_info::SPRITE_BATCH_INSTANCE_EXTENSIONS,
+            create_info::SHM_INSTANCE_EXTENSIONS,
+        ],
+    );
+    let name_ptrs: Vec<*const c_char> = names.iter().map(|n| n.as_ptr()).collect();
+    let mut vk_info = *game;
+    vk_info.enabled_extension_count = name_ptrs.len() as u32;
+    vk_info.pp_enabled_extension_names = name_ptrs.as_ptr();
+    let mut info = *orig;
+    info.vulkan_create_info = ptr::from_ref(&vk_info).cast();
+
+    let create = next()
+        .create_vulkan_instance_khr
+        .expect("xrCreateVulkanInstanceKHR");
+    // SAFETY: the caller's arguments, with `info` pointing at `vk_info`, which
+    // with the names it points at outlives the call.
+    let ret = unsafe { create(instance, &info, vulkan_instance, vulkan_result) };
+
+    // C++ records and transitions even when the call failed.
+    record_vulkan(
+        info.pfn_get_instance_proc_addr,
+        info.vulkan_allocator,
+        VulkanXrState::NoVkEnable2,
+        VulkanXrState::VkEnable2Instance,
+    );
+    ret
+}
+
+/// Body of [`xr_create_vulkan_device_khr`], callable without `guard`.
+///
+/// # Safety
+/// `create_info` is a valid `XrVulkanDeviceCreateInfoKHR` wrapping a valid
+/// `VkDeviceCreateInfo` whose `pNext` chain is made of valid, writable
+/// structs; the other arguments are passed through.
+#[allow(unsafe_code)]
+pub(crate) unsafe fn create_vulkan_device(
+    instance: xr::Instance,
+    create_info: *const xr::VulkanDeviceCreateInfoKHR,
+    vulkan_device: *mut xr::platform::VkDevice,
+    vulkan_result: *mut xr::platform::VkResult,
+) -> xr::Result {
+    use create_info::FeaturePatch;
+
+    log("xrCreateVulkanDeviceKHR()");
+    // SAFETY: the caller guarantees both structs.
+    let (orig, game) = unsafe {
+        let orig = &*create_info;
+        (
+            orig,
+            &*orig.vulkan_create_info.cast::<vk::DeviceCreateInfo>(),
+        )
+    };
+    let names = create_info::merged_extensions(
+        // SAFETY: the game passes `enabledExtensionCount` valid names.
+        &unsafe {
+            vk_extension_names(
+                game.enabled_extension_count,
+                game.pp_enabled_extension_names,
+            )
+        },
+        &[
+            create_info::SPRITE_BATCH_DEVICE_EXTENSIONS,
+            create_info::SHM_DEVICE_EXTENSIONS,
+        ],
+    );
+    let name_ptrs: Vec<*const c_char> = names.iter().map(|n| n.as_ptr()).collect();
+    let mut vk_info = *game;
+    vk_info.enabled_extension_count = name_ptrs.len() as u32;
+    vk_info.pp_enabled_extension_names = name_ptrs.as_ptr();
+
+    // Like C++ (through `const_cast`), features go into the game's own structs
+    // where present; otherwise our structs are prepended.
+    let mut chain: Vec<*mut vk::BaseOutStructure> = Vec::new();
+    let mut p = game.p_next.cast::<vk::BaseOutStructure>().cast_mut();
+    while !p.is_null() {
+        chain.push(p);
+        // SAFETY: the caller guarantees a valid chain.
+        p = unsafe { (*p).p_next };
+    }
+    // SAFETY: every entry is a valid chain struct.
+    let types: Vec<vk::StructureType> = chain.iter().map(|&p| unsafe { (*p).s_type }).collect();
+    let mut descriptor_indexing = vk::PhysicalDeviceDescriptorIndexingFeatures::default();
+    let mut dynamic_rendering = vk::PhysicalDeviceDynamicRenderingFeatures::default();
+    let mut timeline = vk::PhysicalDeviceTimelineSemaphoreFeatures::default();
+
+    // `SpriteBatch::DeviceCreateInfo` first, then `SHM::Vulkan::DeviceCreateInfo`,
+    // so the final chain is timeline -> dynamic rendering -> descriptor indexing
+    // -> the game's.
+    match create_info::descriptor_indexing_patch(&types) {
+        FeaturePatch::SetInPlace { indices } => {
+            for i in indices {
+                // SAFETY: the sType says this is a `VkPhysicalDeviceVulkan12Features`.
+                let it = unsafe { &mut *chain[i].cast::<vk::PhysicalDeviceVulkan12Features>() };
+                it.descriptor_indexing = vk::TRUE;
+                it.descriptor_binding_partially_bound = vk::TRUE;
+                it.shader_sampled_image_array_non_uniform_indexing = vk::TRUE;
+                it.runtime_descriptor_array = vk::TRUE;
+            }
+        }
+        FeaturePatch::Prepend => {
+            descriptor_indexing.descriptor_binding_partially_bound = vk::TRUE;
+            descriptor_indexing.shader_sampled_image_array_non_uniform_indexing = vk::TRUE;
+            descriptor_indexing.runtime_descriptor_array = vk::TRUE;
+            descriptor_indexing.p_next = vk_info.p_next.cast_mut();
+            vk_info.p_next = ptr::from_mut(&mut descriptor_indexing).cast();
+        }
+    }
+    match create_info::dynamic_rendering_patch(&types) {
+        FeaturePatch::SetInPlace { indices } => {
+            for i in indices {
+                // SAFETY: the sType names the struct, and both carry `dynamicRendering`.
+                unsafe {
+                    if types[i] == vk::StructureType::PHYSICAL_DEVICE_VULKAN_1_3_FEATURES {
+                        (*chain[i].cast::<vk::PhysicalDeviceVulkan13Features>())
+                            .dynamic_rendering = vk::TRUE;
+                    } else {
+                        (*chain[i].cast::<vk::PhysicalDeviceDynamicRenderingFeatures>())
+                            .dynamic_rendering = vk::TRUE;
+                    }
+                }
+            }
+        }
+        FeaturePatch::Prepend => {
+            dynamic_rendering.dynamic_rendering = vk::TRUE;
+            dynamic_rendering.p_next = vk_info.p_next.cast_mut();
+            vk_info.p_next = ptr::from_mut(&mut dynamic_rendering).cast();
+        }
+    }
+    match create_info::timeline_semaphore_patch(&types) {
+        FeaturePatch::SetInPlace { indices } => {
+            for i in indices {
+                // SAFETY: the sType names the struct, and both carry `timelineSemaphore`.
+                unsafe {
+                    if types[i] == vk::StructureType::PHYSICAL_DEVICE_VULKAN_1_2_FEATURES {
+                        (*chain[i].cast::<vk::PhysicalDeviceVulkan12Features>())
+                            .timeline_semaphore = vk::TRUE;
+                    } else {
+                        (*chain[i].cast::<vk::PhysicalDeviceTimelineSemaphoreFeatures>())
+                            .timeline_semaphore = vk::TRUE;
+                    }
+                }
+            }
+        }
+        FeaturePatch::Prepend => {
+            timeline.timeline_semaphore = vk::TRUE;
+            timeline.p_next = vk_info.p_next.cast_mut();
+            vk_info.p_next = ptr::from_mut(&mut timeline).cast();
+        }
+    }
+
+    let mut info = *orig;
+    info.vulkan_create_info = ptr::from_ref(&vk_info).cast();
+    let create = next()
+        .create_vulkan_device_khr
+        .expect("xrCreateVulkanDeviceKHR");
+    // SAFETY: the caller's arguments, with `info` pointing at `vk_info`, which
+    // with the names and feature structs it points at outlives the call.
+    let ret = unsafe { create(instance, &info, vulkan_device, vulkan_result) };
+    if failed(ret) {
+        return ret;
+    }
+    record_vulkan(
+        info.pfn_get_instance_proc_addr,
+        info.vulkan_allocator,
+        VulkanXrState::VkEnable2Instance,
+        VulkanXrState::VkEnable2InstanceAndDevice,
+    );
+    ret
+}
+
+#[allow(unsafe_code)]
+pub(crate) unsafe extern "system" fn xr_create_vulkan_instance_khr(
+    instance: xr::Instance,
+    create_info: *const xr::VulkanInstanceCreateInfoKHR,
+    vulkan_instance: *mut xr::platform::VkInstance,
+    vulkan_result: *mut xr::platform::VkResult,
+) -> xr::Result {
+    // SAFETY: the caller's arguments, passed through.
+    guard(|| unsafe {
+        create_vulkan_instance(instance, create_info, vulkan_instance, vulkan_result)
+    })
+}
+
+#[allow(unsafe_code)]
+pub(crate) unsafe extern "system" fn xr_create_vulkan_device_khr(
+    instance: xr::Instance,
+    create_info: *const xr::VulkanDeviceCreateInfoKHR,
+    vulkan_device: *mut xr::platform::VkDevice,
+    vulkan_result: *mut xr::platform::VkResult,
+) -> xr::Result {
+    // SAFETY: the caller's arguments, passed through.
+    guard(|| unsafe { create_vulkan_device(instance, create_info, vulkan_device, vulkan_result) })
 }
 
 #[allow(unsafe_code)]
@@ -399,6 +818,18 @@ pub(crate) unsafe extern "system" fn xr_get_instance_proc_addr(
             b"xrDestroySession" => void_fn!(xr_destroy_session, pfn::DestroySession),
             b"xrDestroyInstance" => void_fn!(xr_destroy_instance, pfn::DestroyInstance),
             b"xrEndFrame" => void_fn!(xr_end_frame, pfn::EndFrame),
+            // C++ `HOOK_EXT_FUNC`: unsupported, not forwarded, without the extension.
+            b"xrCreateVulkanDeviceKHR" | b"xrCreateVulkanInstanceKHR"
+                if !HAVE_VULKAN_ENABLE2.load(Ordering::Relaxed) =>
+            {
+                return xr::Result::ERROR_FUNCTION_UNSUPPORTED;
+            }
+            b"xrCreateVulkanDeviceKHR" => {
+                void_fn!(xr_create_vulkan_device_khr, pfn::CreateVulkanDeviceKHR)
+            }
+            b"xrCreateVulkanInstanceKHR" => {
+                void_fn!(xr_create_vulkan_instance_khr, pfn::CreateVulkanInstanceKHR)
+            }
             b"xrEnumerateApiLayerProperties" => {
                 void_fn!(
                     xr_enumerate_api_layer_properties,
@@ -465,6 +896,7 @@ pub(crate) unsafe extern "system" fn xr_create_api_layer_instance(
             return ret;
         }
 
+        HAVE_VULKAN_ENABLE2.store(false, Ordering::Relaxed);
         for i in 0..info_ref.enabled_extension_count as usize {
             // SAFETY: the caller passes `enabled_extension_count` valid names.
             let ext = unsafe { CStr::from_ptr(*info_ref.enabled_extension_names.add(i)) };
@@ -472,6 +904,9 @@ pub(crate) unsafe extern "system" fn xr_create_api_layer_instance(
             log(&format!("Application enabled extension: {ext}"));
             if ext == "XR_KHR_composition_layer_depth" {
                 log("Application enabled XR_KHR_COMPOSITION_LAYER_DEPTH; runtime bugs are likely");
+            }
+            if ext == "XR_KHR_vulkan_enable2" {
+                HAVE_VULKAN_ENABLE2.store(true, Ordering::Relaxed);
             }
         }
 

@@ -13,11 +13,12 @@ use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory2, DXGI_CREATE_FACTORY_FLAGS, IDXGIAdapter, IDXGIFactory4,
 };
 
-use super::sprite_batch::{BatchData, SpriteBatch};
+use super::sprite_batch::SpriteBatch;
 use super::upload::UploadRing;
 use super::{MappedFrame, Renderer, ShmClient, SwapchainImage, SwapchainResources};
 use crate::compose::LayerSprite;
 use crate::d3d11::tests::{frame as shared_frame, shared, warp as warp11};
+use crate::sprite_batch_layout::BatchData;
 
 /// Four bytes per texel, in the texture's (BGRA) memory order.
 type Texel = [u8; 4];
