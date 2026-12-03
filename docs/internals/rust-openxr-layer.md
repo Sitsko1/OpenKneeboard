@@ -66,7 +66,28 @@ Result:
 
 ## Results
 
-Phase 1d (Vulkan): the hardware run is pending.
+### 2026-12-02: Phase 1d, commit `c7162fcd` (RelWithDebInfo)
+
+Environment: as for Phase 1c. `hello_xr` from OpenXR-SDK-Source `release-1.1.65`, rebuilt with the Vulkan SDK 1.4.363 (`-g Vulkan2`, so `XR_KHR_vulkan_enable2`). `OutputDebugString` was captured for both layers, as for Phase 1c.
+
+`hello_xr -g Vulkan2`:
+
+| Check | C++ | Rust |
+|---|---|---|
+| Exactly one OpenKneeboard JSON enabled | Pass | Pass |
+| Renders, no error | Pass | Pass |
+| Kneeboard visible, same position and size | Pass | Pass (matches C++) |
+| Gaze zoom | Pass | Pass |
+| Recenter moves only the kneeboard | Pass | Pass |
+| App closed mid-session: kneeboard disappears, hello_xr keeps running; returns on restart | Pass | Pass |
+| hello_xr exits cleanly; no crash dump or WER event | Pass | Pass |
+| `xrEndFrame` failures (1 session each) | 0 | 0 |
+
+Both layers created the same 2215x4050 swapchain in `VK_FORMAT_B8G8R8A8_SRGB`. `hello_xr`'s Vulkan renderer does not grow its memory (unlike its D3D12 renderer).
+
+Not run yet: a 64-bit Vulkan OpenXR game (X-Plane 12 is installed for this), including several VR entries and exits in one process; the global-input-layer item, as for Phase 1b.
+
+Result: every Rust observation matched the C++ run.
 
 ### 2026-11-29 to 2026-11-30: Phase 1c, commits `82eeec30` and `7ae2a1d5` (RelWithDebInfo)
 
