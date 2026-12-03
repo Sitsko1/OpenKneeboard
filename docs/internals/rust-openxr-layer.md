@@ -51,7 +51,7 @@ One 64-bit D3D12 game (for example MSFS 2020 or 2024 in DX12 mode):
 
 - [ ] The game launches in VR, the kneeboard is visible and usable (page turns, gaze zoom), and the game does not crash during 10 minutes of play.
 
-`hello_xr -g Vulkan2` on VDXR (the `hello_xr` in `%LOCALAPPDATA%\okb-hwtest` has no Vulkan support; rebuild it with the Vulkan SDK headers): repeat every `hello_xr` item above. With more than one kneeboard layer, every layer is clamped to the first layer's source rectangle on Vulkan; this is a kept C++ quirk, not a Rust bug.
+`hello_xr -g Vulkan2` on VDXR (use the Vulkan build in `%LOCALAPPDATA%\okb-hwtest\build-vk`): repeat every `hello_xr` item above. With more than one kneeboard layer, every layer is clamped to the first layer's source rectangle on Vulkan; this is a kept C++ quirk, not a Rust bug.
 
 One 64-bit Vulkan OpenXR game (for example X-Plane 12):
 
