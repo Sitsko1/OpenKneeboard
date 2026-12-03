@@ -17,6 +17,7 @@ pub mod wire;
 pub use active_consumers::ConsumerKind;
 pub use names::{Names, Version};
 mod reader;
+pub mod v2;
 pub use reader::{Frame, FrameError, ReadError, Reader};
 mod win32;
 mod writer;
