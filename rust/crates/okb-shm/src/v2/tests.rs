@@ -133,6 +133,46 @@ fn index_comes_from_the_slots_frame_number() {
     assert_eq!(f.config.global_input_layer_id, 1);
 }
 
+/// A reader that snapshotted writer A's header must not pair it with writer B's frame: the
+/// session, GPU and feeder process come from the slot, copied with the frame.
+#[test]
+fn session_fields_come_from_the_slot() {
+    let names = names("slotsession");
+    let texture = win32::create_event();
+    let t = win32::raw(&texture);
+    let calls = Cell::new(0);
+    let mut r = Reader::new(&names, ConsumerKind::Viewer, 2, || {
+        calls.set(calls.get() + 1);
+    })
+    .unwrap();
+    let mut a = Writer::new(&names, 1).unwrap();
+    a.process_id = 0;
+    submit(&mut a, 1, 1, t, t);
+    assert_eq!(frame_err(r.maybe_get()), FrameError::IncorrectGpu);
+    assert_eq!(calls.get(), 1);
+
+    let (shm, _) = latest_slot(&names);
+    let h = shm.header();
+    let a_fields = (
+        h.session_id.load(Ordering::Acquire),
+        h.gpu_luid.load(Ordering::Acquire),
+        h.feeder_process_id.load(Ordering::Acquire),
+    );
+    let mut b = Writer::new(&names, 2).unwrap();
+    submit(&mut b, 2, 1, t, t);
+    // The header still shows A, as a reader that read it before B started would see it.
+    h.session_id.store(a_fields.0, Ordering::Release);
+    h.gpu_luid.store(a_fields.1, Ordering::Release);
+    h.feeder_process_id.store(a_fields.2, Ordering::Release);
+
+    let f = r.maybe_get().expect("B's frame with B's session");
+    assert_eq!(f.config.global_input_layer_id, 2);
+    assert!(win32::same_object(f.texture, t));
+    assert_eq!(calls.get(), 2);
+    drop(b);
+    drop(a);
+}
+
 #[test]
 fn session_change_fires_callback_once() {
     let names = names("session");

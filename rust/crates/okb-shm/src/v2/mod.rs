@@ -108,14 +108,18 @@ mod layout_tests {
         assert_eq!(offset_of!(Slot, seq), 0);
         assert_eq!(offset_of!(Slot, data), 8);
         assert_eq!(offset_of!(Slot, data.frame_number), 8);
-        assert_eq!(offset_of!(Slot, data.frame), 16);
-        assert_eq!(size_of::<SlotData>(), 1496);
-        assert_eq!(size_of::<Slot>(), 1504);
+        assert_eq!(offset_of!(Slot, data.session_id), 16);
+        assert_eq!(offset_of!(Slot, data.gpu_luid), 24);
+        assert_eq!(offset_of!(Slot, data.feeder_process_id), 32);
+        assert_eq!(offset_of!(Slot, data.padding), 36);
+        assert_eq!(offset_of!(Slot, data.frame), 40);
+        assert_eq!(size_of::<SlotData>(), 1520);
+        assert_eq!(size_of::<Slot>(), 1528);
         assert_eq!(align_of::<Slot>(), 8);
 
         assert_eq!(offset_of!(SharedData, header), 0);
         assert_eq!(offset_of!(SharedData, slots), 56);
-        assert_eq!(SHM_SIZE, 4568);
+        assert_eq!(SHM_SIZE, 4640);
         assert_eq!(SHM_SIZE, size_of::<SharedData>());
     }
 

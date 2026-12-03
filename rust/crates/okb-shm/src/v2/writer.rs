@@ -98,7 +98,7 @@ impl Writer {
 
     /// Test-only: starts a write into the next slot and never finishes it, as a writer killed
     /// mid-write would.
-    #[doc(hidden)]
+    #[cfg(feature = "test-helpers")]
     pub fn stall_mid_write_for_tests(&mut self) {
         let seq = self.shm.seq(self.next_slot());
         seq.store(seq.load(Ordering::Relaxed) | 1, Ordering::Relaxed);
@@ -127,6 +127,10 @@ impl Writer {
             slot,
             &SlotData {
                 frame_number,
+                session_id: self.session_id,
+                gpu_luid: self.gpu_luid,
+                feeder_process_id: self.process_id,
+                padding: [0; 4],
                 frame: *frame,
             },
         );

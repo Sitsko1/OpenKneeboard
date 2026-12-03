@@ -4,11 +4,11 @@
 use std::io;
 use std::sync::atomic::{Ordering, fence};
 
-use super::{MAGIC, NO_SLOT, SLOT_COUNT, Shm, VERSION};
+use super::{MAGIC, NO_SLOT, SLOT_COUNT, Shm, SlotData, VERSION};
 use crate::active_consumers::{self, ConsumerKind};
 use crate::reader::SessionResources;
 use crate::win32::{open_process_for_dup, raw};
-use crate::wire::{self, HeaderFlags};
+use crate::wire::HeaderFlags;
 use crate::{Frame, FrameError, MAX_VIEW_COUNT, Names, ReadError, SWAPCHAIN_LENGTH};
 
 /// The consumer side of the v2 SHM.
@@ -23,16 +23,6 @@ pub struct Reader<F: FnMut()> {
     /// Test hook: runs between the frame copy and the second `seq` load.
     #[cfg(test)]
     pub(super) after_copy: fn(&Shm, usize),
-}
-
-/// One consistent read: the header fields of the session and the frame from `latest`.
-struct Snapshot {
-    session_id: u64,
-    gpu_luid: u64,
-    feeder_process_id: u32,
-    /// The texture index (`Frame::index`).
-    index: usize,
-    frame: wire::Frame,
 }
 
 impl<F: FnMut()> Reader<F> {
@@ -69,7 +59,9 @@ impl<F: FnMut()> Reader<F> {
         if !self.has_feeder() {
             return Err(FrameError::NoFeeder.into());
         }
+        // Everything below comes from this one validated copy, never from the header.
         let snap = self.read()?;
+        let index = texture_index(&snap);
 
         let previous = self.session_id;
         // As in v1, a failed duplication skips `on_session_changed`.
@@ -90,7 +82,7 @@ impl<F: FnMut()> Reader<F> {
             return Err(FrameError::NoLayers.into());
         }
 
-        let [Some(texture), Some(fence)] = self.session.frames[snap.index]
+        let [Some(texture), Some(fence)] = self.session.frames[index]
             .each_ref()
             .map(|h| h.mine.as_ref())
         else {
@@ -104,7 +96,7 @@ impl<F: FnMut()> Reader<F> {
             texture: raw(texture),
             fence: raw(fence),
             fence_in: frame.ready_read_fence_value,
-            index: snap.index as u8,
+            index: index as u8,
         })
     }
 
@@ -113,11 +105,8 @@ impl<F: FnMut()> Reader<F> {
     }
 
     /// The seqlock read protocol; `Torn` instead of any retry.
-    fn read(&self) -> Result<Snapshot, FrameError> {
+    fn read(&self) -> Result<SlotData, FrameError> {
         let h = self.shm.header();
-        let session_id = h.session_id.load(Ordering::Relaxed);
-        let gpu_luid = h.gpu_luid.load(Ordering::Relaxed);
-        let feeder_process_id = h.feeder_process_id.load(Ordering::Relaxed);
         let latest = h.latest.load(Ordering::Acquire);
         if latest == NO_SLOT {
             // Detached since the `has_feeder` check.
@@ -130,26 +119,18 @@ impl<F: FnMut()> Reader<F> {
         if s1 & 1 != 0 {
             return Err(FrameError::Torn);
         }
-        let data = self
-            .shm
+        self.shm
             .read_data(slot, || {
                 #[cfg(test)]
                 (self.after_copy)(&self.shm, slot);
                 fence(Ordering::Acquire);
                 seq.load(Ordering::Relaxed) == s1
             })
-            .ok_or(FrameError::Torn)?;
-        Ok(Snapshot {
-            session_id,
-            gpu_luid,
-            feeder_process_id,
-            index: (data.frame_number % SWAPCHAIN_LENGTH as u64) as usize,
-            frame: data.frame,
-        })
+            .ok_or(FrameError::Torn)
     }
 
-    /// v1 `update_session`, from a snapshot instead of the locked header.
-    fn update_session(&mut self, snap: &Snapshot) -> io::Result<()> {
+    /// v1 `update_session`, from the slot copy instead of the locked header.
+    fn update_session(&mut self, snap: &SlotData) -> io::Result<()> {
         if snap.session_id != self.session_id {
             self.session = SessionResources::default();
             self.session_id = snap.session_id;
@@ -167,8 +148,13 @@ impl<F: FnMut()> Reader<F> {
             // Nothing to render, and the handles may not be valid.
             return Ok(());
         }
-        let [texture, fence] = &mut self.session.frames[snap.index];
+        let [texture, fence] = &mut self.session.frames[texture_index(snap)];
         texture.update(feeder, snap.frame.texture.0)?;
         fence.update(feeder, snap.frame.fence.0)
     }
+}
+
+/// `Frame::index`: v1's `frame_number % SWAPCHAIN_LENGTH`, from the slot's own frame number.
+fn texture_index(data: &SlotData) -> usize {
+    (data.frame_number % SWAPCHAIN_LENGTH as u64) as usize
 }

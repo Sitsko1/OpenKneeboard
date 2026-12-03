@@ -12,6 +12,8 @@ pub const NO_SLOT: u32 = u32::MAX;
 /// Frame slots: one being read, one being written, one spare.
 pub const SLOT_COUNT: usize = 3;
 
+/// The session fields here are for diagnostics; readers use the copies in `SlotData`.
+///
 /// A new writer stores `gpu_luid`, `session_id`, `feeder_process_id`, `version` and `magic`,
 /// then sets `HeaderFlags::FEEDER_ATTACHED` in `flags` last (Release); readers check
 /// `FEEDER_ATTACHED` first (Acquire).
@@ -31,12 +33,19 @@ pub struct Header {
     pub heartbeat_ns: AtomicI64,
 }
 
-/// What a slot publishes; written and copied as one unit inside the seqlock window.
+/// What a slot publishes; written and copied as one unit inside the seqlock window, so the
+/// session fields always belong to the writer that wrote `frame`.
 #[repr(C, align(8))]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct SlotData {
     /// The frame's number; its texture index is `frame_number % SWAPCHAIN_LENGTH`.
     pub frame_number: u64,
+    pub session_id: u64,
+    pub gpu_luid: u64,
+    /// The process `frame`'s handles belong to.
+    pub feeder_process_id: u32,
+    /// Explicit, so every byte is initialized.
+    pub padding: [u8; 4],
     pub frame: Frame,
 }
 
@@ -58,7 +67,7 @@ pub const SHM_SIZE: usize = size_of::<SharedData>();
 // Identical on x86_64 and i686 (checked by `v2_layout_identical_x86_x64` on both targets).
 const _: () = {
     assert!(size_of::<Header>() == 56);
-    assert!(size_of::<SlotData>() == 1496);
-    assert!(size_of::<Slot>() == 1504);
-    assert!(SHM_SIZE == 4568);
+    assert!(size_of::<SlotData>() == 1520);
+    assert!(size_of::<Slot>() == 1528);
+    assert!(SHM_SIZE == 4640);
 };
