@@ -99,7 +99,7 @@ pub unsafe extern "C" fn okb_shm_names_new(
             patch,
             build,
         };
-        Box::into_raw(Box::new(ShmNames(Names::new(domain, version).v2())))
+        Box::into_raw(Box::new(ShmNames(Names::new(domain, version))))
     })
 }
 

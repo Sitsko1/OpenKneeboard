@@ -1,4 +1,4 @@
-//! v2 frame reader: v1's `Reader` with the cross-process mutex replaced by the seqlock in
+//! v2 frame reader: lock-free, reading through the seqlock in
 //! `docs/internals/shm-v2.md`. `maybe_get` never waits, sleeps, spins or retries.
 
 use std::io;
@@ -6,7 +6,7 @@ use std::sync::atomic::{Ordering, fence};
 
 use super::{MAGIC, NO_SLOT, SLOT_COUNT, Shm, SlotData, VERSION};
 use crate::active_consumers::{self, ConsumerKind};
-use crate::reader::SessionResources;
+use crate::frame::SessionResources;
 use crate::win32::{open_process_for_dup, raw};
 use crate::wire::HeaderFlags;
 use crate::{Frame, FrameError, MAX_VIEW_COUNT, Names, ReadError, SWAPCHAIN_LENGTH};
@@ -54,7 +54,7 @@ impl<F: FnMut()> Reader<F> {
             && h.version.load(Ordering::Relaxed) == VERSION
     }
 
-    /// v1 `maybe_get` with the same check order, plus `Torn` before the session handling.
+    /// Checks feeder, then `Torn`, then session, GPU and layers.
     pub fn maybe_get(&mut self) -> Result<Frame, ReadError> {
         if !self.has_feeder() {
             return Err(FrameError::NoFeeder.into());
@@ -64,7 +64,7 @@ impl<F: FnMut()> Reader<F> {
         let index = texture_index(&snap);
 
         let previous = self.session_id;
-        // As in v1, a failed duplication skips `on_session_changed`.
+        // A failed duplication skips `on_session_changed`.
         self.update_session(&snap)
             .map_err(ReadError::DuplicateHandle)?;
         if self.session_id != previous {
@@ -129,7 +129,7 @@ impl<F: FnMut()> Reader<F> {
             .ok_or(FrameError::Torn)
     }
 
-    /// v1 `update_session`, from the slot copy instead of the locked header.
+    /// Updates the session handles from the slot copy.
     fn update_session(&mut self, snap: &SlotData) -> io::Result<()> {
         if snap.session_id != self.session_id {
             self.session = SessionResources::default();
@@ -154,7 +154,7 @@ impl<F: FnMut()> Reader<F> {
     }
 }
 
-/// `Frame::index`: v1's `frame_number % SWAPCHAIN_LENGTH`, from the slot's own frame number.
+/// `Frame::index`: `frame_number % SWAPCHAIN_LENGTH`, from the slot's own frame number.
 fn texture_index(data: &SlotData) -> usize {
     (data.frame_number % SWAPCHAIN_LENGTH as u64) as usize
 }

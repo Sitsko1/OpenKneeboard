@@ -1,4 +1,4 @@
-//! v2 frame writer: v1's `Writer` with the cross-process mutex replaced by the seqlock in
+//! v2 frame writer: lock-free, publishing through the seqlock in
 //! `docs/internals/shm-v2.md`.
 
 use std::sync::atomic::{Ordering, fence};
@@ -34,7 +34,7 @@ impl Writer {
         Some(w)
     }
 
-    /// Same as v1: the texture index and fence value for the next `submit_frame`.
+    /// The texture index and fence value for the next `submit_frame`.
     pub fn begin_frame(&mut self) -> NextFrameInfo {
         self.ready_read_fence_value += 1;
         NextFrameInfo {
@@ -77,7 +77,7 @@ impl Writer {
         }
     }
 
-    /// Publishes a frame with no layers; does not attach the feeder (as v1).
+    /// Publishes a frame with no layers; does not attach the feeder.
     pub fn submit_empty_frame(&mut self) {
         self.publish(&Frame::default());
     }

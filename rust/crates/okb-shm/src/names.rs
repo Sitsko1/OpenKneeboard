@@ -1,7 +1,6 @@
-//! SHM object names, byte-identical to the C++ `SHMPath()`/`MutexPath()`/
-//! `ActiveConsumers::GetSHMPath()`.
+//! SHM object names. `active_consumers` is byte-identical to C++ `ActiveConsumers::GetSHMPath()`.
 
-use crate::wire::{self, SHM_SIZE};
+use crate::wire;
 
 /// Application version, as embedded in the object names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,7 +15,6 @@ pub struct Version {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Names {
     pub frames: String,
-    pub mutex: String,
     pub active_consumers: String,
 }
 
@@ -29,24 +27,13 @@ impl Names {
             build,
         } = v;
         let prefix = format!("{reverse_domain}/{major}.{minor}.{patch}.{build}");
-        let frames = format!("{prefix}-s{SHM_SIZE:x}");
         Self {
-            mutex: format!("{frames}.mutex"),
-            frames,
+            // The `-v2` suffix keeps releases that use an older format from finding it.
+            frames: format!("{prefix}-v2"),
             active_consumers: format!(
                 "{reverse_domain}/{major}.{minor}.{patch}.{build}/ActiveConsumers-s{:x}",
                 size_of::<wire::ActiveConsumers>()
             ),
-        }
-    }
-
-    /// The v2 names: a `-v2` suffix on the frames mapping so older releases find nothing, and
-    /// no mutex (v2 is lock-free; the field is empty). `active_consumers` is unchanged.
-    pub fn v2(&self) -> Self {
-        Self {
-            frames: format!("{}-v2", self.frames),
-            mutex: String::new(),
-            active_consumers: self.active_consumers.clone(),
         }
     }
 }
@@ -56,7 +43,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn names_match_cpp_format() {
+    fn names_format() {
         let n = Names::new(
             "com.openkneeboard",
             Version {
@@ -66,8 +53,7 @@ mod tests {
                 build: 0,
             },
         );
-        assert_eq!(n.frames, "com.openkneeboard/1.13.0.0-sbd0");
-        assert_eq!(n.mutex, "com.openkneeboard/1.13.0.0-sbd0.mutex");
+        assert_eq!(n.frames, "com.openkneeboard/1.13.0.0-v2");
         assert_eq!(
             n.active_consumers,
             format!(
@@ -75,22 +61,5 @@ mod tests {
                 size_of::<wire::ActiveConsumers>()
             )
         );
-    }
-
-    #[test]
-    fn v1_names_and_v2_names_differ() {
-        let v1 = Names::new(
-            "com.openkneeboard",
-            Version {
-                major: 1,
-                minor: 13,
-                patch: 0,
-                build: 0,
-            },
-        );
-        let v2 = v1.v2();
-        assert_ne!(v1.frames, v2.frames);
-        assert_eq!(v2.frames, format!("{}-v2", v1.frames));
-        assert_eq!(v2.active_consumers, v1.active_consumers);
     }
 }

@@ -513,8 +513,7 @@ mod tests {
                 patch: 0,
                 build: 0,
             },
-        )
-        .v2();
+        );
         let feeder = Feeder {
             writer: Writer::new(&names, LUID).expect("SHM writer"),
             texture: event(),

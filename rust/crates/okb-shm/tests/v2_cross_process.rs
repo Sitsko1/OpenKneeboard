@@ -57,7 +57,7 @@ fn names(test: &str) -> (String, Names) {
         patch: 0,
         build: 0,
     };
-    let names = Names::new(&domain, version).v2();
+    let names = Names::new(&domain, version);
     (domain, names)
 }
 

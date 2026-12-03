@@ -51,5 +51,4 @@ pub fn shm_names() -> okb_shm::Names {
             build: VERSION_BUILD,
         },
     )
-    .v2()
 }

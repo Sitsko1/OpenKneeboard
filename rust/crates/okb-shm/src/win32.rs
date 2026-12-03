@@ -1,4 +1,4 @@
-//! Win32 boundary: named file mapping, named mutex, session id, elevation
+//! Win32 boundary: named file mapping, session id, elevation
 //! check and a `steady_clock`-compatible clock. The only module in this crate
 //! allowed to use `unsafe`.
 #![allow(unsafe_code)]
@@ -7,11 +7,11 @@ use std::io;
 pub(crate) use std::os::windows::io::OwnedHandle;
 use std::os::windows::io::{AsRawHandle, FromRawHandle};
 
-use crate::wire::{ActiveConsumers, SharedData};
+use crate::wire::ActiveConsumers;
 
 use windows_sys::Win32::Foundation::{
     CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle, ERROR_ALREADY_EXISTS, GetLastError,
-    HANDLE, INVALID_HANDLE_VALUE, WAIT_ABANDONED, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    HANDLE, INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::Security::Cryptography::{
     BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom,
@@ -20,13 +20,12 @@ use windows_sys::Win32::Security::{
     GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation,
 };
 use windows_sys::Win32::System::Memory::{
-    CreateFileMappingW, FILE_MAP_WRITE, FlushViewOfFile, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile,
-    PAGE_READWRITE, UnmapViewOfFile,
+    CreateFileMappingW, FILE_MAP_WRITE, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile, PAGE_READWRITE,
+    UnmapViewOfFile,
 };
 use windows_sys::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 use windows_sys::Win32::System::Threading::{
-    CreateMutexW, GetCurrentProcess, GetCurrentProcessId, INFINITE, OpenProcess, OpenProcessToken,
-    PROCESS_DUP_HANDLE, ReleaseMutex, WaitForSingleObject,
+    GetCurrentProcess, GetCurrentProcessId, OpenProcess, OpenProcessToken, PROCESS_DUP_HANDLE,
 };
 
 fn wide(s: &str) -> Vec<u16> {
@@ -83,43 +82,6 @@ impl Mapping {
         self.view
     }
 
-    /// Test-only: a copy of every byte of the view.
-    #[cfg(test)]
-    pub(crate) fn bytes(&self) -> Vec<u8> {
-        // SAFETY: the view is `size` readable bytes; pagefile-backed pages are initialized.
-        unsafe { std::slice::from_raw_parts(self.view, self.size) }.to_vec()
-    }
-
-    /// Test-only: sets every byte of the view from `offset` on to `byte`.
-    #[cfg(test)]
-    pub(crate) fn fill_from(&self, offset: usize, byte: u8) {
-        assert!(offset <= self.size);
-        // SAFETY: the view is `size` writable bytes, and `offset <= size` (asserted).
-        unsafe { self.view.add(offset).write_bytes(byte, self.size - offset) }
-    }
-
-    /// Copies the `SharedData` header out of the view. Callers normally hold the SHM mutex, but
-    /// some read unlocked, as C++ does; a concurrent writer may then tear the copy.
-    ///
-    /// # Panics
-    /// If the mapping is smaller than `SharedData`.
-    pub(crate) fn read_header(&self) -> SharedData {
-        assert!(self.size >= size_of::<SharedData>());
-        // SAFETY: the view is page-aligned and at least `size_of::<SharedData>()` bytes
-        // (asserted above). `SharedData` is plain old data (integers, floats and `CBool`
-        // bytes), valid for every bit pattern, so a peer's writes cannot make this read UB. An
-        // unlocked read may observe a torn copy, exactly as the unlocked C++ read may; that is
-        // not a validity problem.
-        unsafe { self.view.cast::<SharedData>().read() }
-    }
-
-    /// Copies `header` into the view. Same contract as [`Self::read_header`].
-    pub(crate) fn write_header(&self, header: &SharedData) {
-        assert!(self.size >= size_of::<SharedData>());
-        // SAFETY: as in `read_header`; the view was opened writable.
-        unsafe { self.view.cast::<SharedData>().write(*header) }
-    }
-
     /// Copies the `ActiveConsumers` struct out of the view (no lock, as in C++).
     ///
     /// # Panics
@@ -161,12 +123,6 @@ impl Mapping {
         // included, to 0, so no uninitialized byte reaches the view.
         unsafe { self.view.write_bytes(0, size_of::<ActiveConsumers>()) }
     }
-
-    /// `FlushViewOfFile` over the whole header, as the C++ `Writer::Detach` does.
-    pub(crate) fn flush(&self) {
-        // SAFETY: `view` is a live mapped view of at least `size_of::<SharedData>()` bytes.
-        unsafe { FlushViewOfFile(self.view.cast(), size_of::<SharedData>()) };
-    }
 }
 
 mod sealed {
@@ -197,60 +153,6 @@ impl Drop for Mapping {
             });
             CloseHandle(self.handle);
         }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum LockOutcome {
-    Acquired,
-    /// The previous owner exited without unlocking; the caller must reset shared state.
-    Abandoned,
-}
-
-/// A named mutex. Lock and unlock must happen on the same thread.
-pub(crate) struct NamedMutex(HANDLE);
-
-impl NamedMutex {
-    pub(crate) fn open(name: &str) -> io::Result<Self> {
-        let name = wide(name);
-        // SAFETY: `name` is NUL-terminated and outlives the call; null attributes are allowed.
-        let handle = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
-        if handle.is_null() {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(Self(handle))
-    }
-
-    fn wait(&self, ms: u32) -> io::Result<Option<LockOutcome>> {
-        // SAFETY: `self.0` is a valid mutex handle for the lifetime of `self`.
-        match unsafe { WaitForSingleObject(self.0, ms) } {
-            WAIT_OBJECT_0 => Ok(Some(LockOutcome::Acquired)),
-            WAIT_ABANDONED => Ok(Some(LockOutcome::Abandoned)),
-            WAIT_TIMEOUT => Ok(None),
-            _ => Err(io::Error::last_os_error()),
-        }
-    }
-
-    pub(crate) fn lock(&self) -> io::Result<LockOutcome> {
-        self.wait(INFINITE)?
-            .ok_or_else(|| io::Error::other("infinite wait timed out"))
-    }
-
-    pub(crate) fn try_lock(&self) -> io::Result<Option<LockOutcome>> {
-        self.wait(0)
-    }
-
-    pub(crate) fn unlock(&self) {
-        // SAFETY: `self.0` is a valid mutex handle. Failure (not the owner) is a caller bug
-        // with no recovery, matching the C++ which ignores the result.
-        unsafe { ReleaseMutex(self.0) };
-    }
-}
-
-impl Drop for NamedMutex {
-    fn drop(&mut self) {
-        // SAFETY: handle is valid and closed exactly once.
-        unsafe { CloseHandle(self.0) };
     }
 }
 
@@ -398,24 +300,6 @@ mod tests {
             a.as_ptr().write(0xAB);
             assert_eq!(b.as_ptr().read(), 0xAB);
         }
-    }
-
-    #[test]
-    fn abandoned_mutex_resets_header() {
-        let name = unique("mutex");
-        let m = NamedMutex::open(&name).unwrap();
-        let n2 = name.clone();
-        std::thread::spawn(move || {
-            let t = NamedMutex::open(&n2).unwrap();
-            assert_eq!(t.lock().unwrap(), LockOutcome::Acquired);
-            // exit without unlock
-        })
-        .join()
-        .unwrap();
-        assert_eq!(m.lock().unwrap(), LockOutcome::Abandoned);
-        m.unlock();
-        assert_eq!(m.try_lock().unwrap(), Some(LockOutcome::Acquired));
-        m.unlock();
     }
 
     #[test]

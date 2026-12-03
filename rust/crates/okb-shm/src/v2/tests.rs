@@ -19,7 +19,6 @@ fn names(test: &str) -> Names {
             build: 0,
         },
     )
-    .v2()
 }
 
 fn reader(names: &Names, luid: u64) -> Reader<impl FnMut()> {

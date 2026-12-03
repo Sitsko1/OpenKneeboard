@@ -7,8 +7,6 @@
 #include "SHM/WriterState.hpp"
 
 #include <OpenKneeboard/SHM.hpp>
-#include <OpenKneeboard/SHM/ActiveConsumers.hpp>
-#include <OpenKneeboard/SHM/Wire.hpp>
 #include <OpenKneeboard/StateMachine.hpp>
 
 #include <OpenKneeboard/bitflags.hpp>
@@ -25,20 +23,10 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
-#include <random>
 
 #include <processthreadsapi.h>
 
 namespace OpenKneeboard::SHM {
-
-using namespace Wire;
-
-uint64_t Wire::CreateSessionID() {
-  std::random_device randDevice;
-  std::uniform_int_distribution<uint32_t> randDist;
-  return (static_cast<uint64_t>(GetCurrentProcessId()) << 32)
-    | randDist(randDevice);
-}
 
 // The C++ structs are the wire payload okb-ffi copies; SHMLayout_test pins the
 // layout of both sides.
@@ -46,7 +34,7 @@ static_assert(sizeof(Config) == sizeof(OkbConfig));
 static_assert(sizeof(LayerConfig) == sizeof(OkbLayerConfig));
 static_assert(MaxViewCount == OkbMAX_VIEW_COUNT);
 
-// As `Wire::FixedSizeHandle`: zero-extended to 64 bits, truncated back.
+// Handles cross the SHM as 64 bits: zero-extended to 64 bits, truncated back.
 static uint64_t ToWire(HANDLE h) { return std::bit_cast<uintptr_t>(h); }
 static HANDLE FromWire(uint64_t h) {
   return std::bit_cast<HANDLE>(static_cast<uintptr_t>(h));
@@ -64,9 +52,10 @@ static std::unique_ptr<OkbShmNames, decltype(&okb_shm_names_free)> V2Names() {
     &okb_shm_names_free};
 }
 
-// okb-ffi handles are single-threaded by contract; the writer is used from
-// several threads, but only under `mMutex` (the app's `std::unique_lock`), so
-// never concurrently.
+// okb-ffi handles are single-threaded by contract. The writer is used from
+// several threads, but the FFI handle is externally serialized by the writer's
+// state machine: a second concurrent `lock()` is a `fatal`, as in v1, so calls
+// never overlap.
 class Writer::Impl {
  public:
   std::unique_ptr<OkbShmWriter, decltype(&okb_shm_writer_free)> mWriter {
@@ -286,14 +275,6 @@ uint64_t Reader::GetFrameCountForMetricsOnly() const {
     return {};
   }
   return okb_shm_reader_frame_count(p->mReader.get());
-}
-
-// ponytail: v1 wire definitions, still declared by SHM/Wire.hpp for
-// SHMLayout_test; Task 5 deletes them with the v1 format.
-bool SharedData::HaveFeeder() const {
-  return (mMagic == *reinterpret_cast<const uint64_t*>(Magic.data()))
-    && ((mFlags & HeaderFlags::FEEDER_ATTACHED)
-        == HeaderFlags::FEEDER_ATTACHED);
 }
 
 }// namespace OpenKneeboard::SHM

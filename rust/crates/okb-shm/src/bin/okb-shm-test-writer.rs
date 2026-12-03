@@ -22,7 +22,7 @@ fn main() {
         patch: 0,
         build: 0,
     };
-    let names = Names::new(domain, version).v2();
+    let names = Names::new(domain, version);
     let mut w = v2::Writer::new(&names, luid.parse().expect("gpu-luid")).expect("writer");
     // Any handle the reader can duplicate will do; the test never uses it as a texture.
     let exe = std::fs::File::open(std::env::current_exe().unwrap()).unwrap();

@@ -1,17 +1,10 @@
-//! `#[repr(C)]` v1 wire types. Layout is checked against
-//! `layout/shm-v1.json` (generated from the C++ side) by `tests/layout.rs`.
+//! `#[repr(C)]` wire payload types shared by the SHM v2 slots and the ActiveConsumers mapping.
+//! The payload types C++ also declares are checked against `layout/shm-payload.json`
+//! (generated from the C++ side) by `tests/layout.rs`.
 
 use core::f32::consts::PI;
 
-use crate::{MAX_VIEW_COUNT, SWAPCHAIN_LENGTH};
-
-/// `"OKBMagic"` as the little-endian `uint64_t` that C++ stores in `SharedData::mMagic`.
-pub const MAGIC: u64 = u64::from_le_bytes(*b"OKBMagic");
-
-/// Total SHM size; the C++ side static-asserts the same value on x86 and x64.
-pub const SHM_SIZE: usize = 3024;
-
-const _: () = assert!(size_of::<SharedData>() == SHM_SIZE);
+use crate::MAX_VIEW_COUNT;
 
 /// C++ `bool`: one byte. Any bit pattern is accepted and read as `!= 0`, so wire structs stay
 /// valid for every byte sequence a peer process may write.
@@ -269,7 +262,7 @@ pub struct LayerConfig {
     pub vr: VrLayer,
 }
 
-/// C++ `SHM::Wire::SharedData::Frame`.
+/// One frame slot's payload: the handles, the config and the layers.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Frame {
@@ -280,39 +273,8 @@ pub struct Frame {
     pub layers: [LayerConfig; MAX_VIEW_COUNT],
     pub layer_count: u32,
     /// C++ implicit padding, explicit here so every byte is initialized and copied verbatim
-    /// (as C++ copies its padding). Rust writes zero; C++'s trailing Frame padding is
-    /// indeterminate (`SubmitFrame` copies a temporary), so the parity harness masks it.
+    /// (as C++ copied its padding). Written as zero.
     pub padding: [u8; 4],
-}
-
-/// C++ `SHM::Wire::SharedData`.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct SharedData {
-    pub magic: u64,
-    pub gpu_luid: u64,
-    pub frame_number: u64,
-    pub session_id: u64,
-    pub flags: HeaderFlags,
-    pub feeder_process_id: u32,
-    pub padding: [u8; 8],
-    pub frames: [Frame; SWAPCHAIN_LENGTH],
-}
-
-impl SharedData {
-    /// Magic set, everything else default.
-    pub fn new(session_id: u64) -> Self {
-        Self {
-            magic: MAGIC,
-            session_id,
-            ..Self::default()
-        }
-    }
-
-    /// C++ `SharedData::HaveFeeder()`.
-    pub fn have_feeder(&self) -> bool {
-        self.magic == MAGIC && self.flags.0 & HeaderFlags::FEEDER_ATTACHED != 0
-    }
 }
 
 /// C++ `SHM::ActiveConsumers`; time points are `steady_clock` nanoseconds.
