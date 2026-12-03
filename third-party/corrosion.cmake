@@ -1,5 +1,6 @@
-# Builds the Rust crates: okb-xr-layer (the OpenXR layer cdylib, CMake target
-# okb_xr_layer) for the product, and okb-ffi (staticlib, okb_ffi) for the C++ tests.
+# Builds the Rust crates for the product, at both bitnesses: okb-xr-layer (the
+# OpenXR layer cdylib, CMake target okb_xr_layer), and okb-ffi (staticlib,
+# okb_ffi; linked by OpenKneeboard-SHM and the C++ tests).
 include(FetchContent)
 scoped_include(system.cmake) # FXC_EXE
 scoped_include(dxc.cmake) # DIRECTX_DXC_TOOL
@@ -31,9 +32,6 @@ corrosion_import_crate(
   MANIFEST_PATH "${CMAKE_SOURCE_DIR}/rust/Cargo.toml"
   CRATES okb-ffi okb-xr-layer
 )
-if (NOT OPENKNEEBOARD_BUILD_TESTS)
-  set_target_properties(cargo-build_okb_ffi PROPERTIES EXCLUDE_FROM_ALL ON)
-endif ()
 
 corrosion_set_env_vars(
   okb_xr_layer

@@ -105,6 +105,17 @@ impl Writer {
         fence(Ordering::Release);
     }
 
+    /// Test-only: makes the slot readers are pointed at look mid-write (`seq` odd), so the next
+    /// read is `Torn`. For tests that only reach the writer through a C ABI handle.
+    #[cfg(feature = "test-helpers")]
+    pub fn tear_latest_for_tests(&mut self) {
+        let latest = self.shm.header().latest.load(Ordering::Relaxed);
+        assert_ne!(latest, NO_SLOT, "nothing published");
+        self.shm
+            .seq(latest as usize % SLOT_COUNT)
+            .fetch_or(1, Ordering::Release);
+    }
+
     fn next_slot(&self) -> usize {
         match self.shm.header().latest.load(Ordering::Relaxed) {
             NO_SLOT => 0,

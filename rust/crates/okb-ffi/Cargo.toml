@@ -14,3 +14,7 @@ workspace = true
 [dependencies]
 okb-shm = { path = "../okb-shm" }
 okb-vr = { path = "../okb-vr" }
+
+[dev-dependencies]
+# `tear_latest_for_tests` for `ffi_torn_maps_to_code`; dev-only, so never in the product.
+okb-shm = { path = "../okb-shm", features = ["test-helpers"] }

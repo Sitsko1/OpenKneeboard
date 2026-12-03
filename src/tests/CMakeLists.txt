@@ -29,7 +29,6 @@ add_executable(
   SpriteAtlasParity_test.cpp
   SHM_test.cpp
   SHMLayout_test.cpp
-  SHMParity_test.cpp
   OpenXRLayerLoad_test.cpp
   OpenXRLayerHarness.cpp
   OpenXRLayerParity_test.cpp

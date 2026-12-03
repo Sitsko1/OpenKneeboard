@@ -1,6 +1,6 @@
 /*
- * C ABI over okb-shm and okb-vr (rust/crates/okb-shm, rust/crates/okb-vr), for the
- * C++ test harness.
+ * C ABI over okb-shm (wire format v2) and okb-vr (rust/crates/okb-shm,
+ * rust/crates/okb-vr), for the C++ SHM library and test harness.
  *
  * Handles are opaque and not thread-safe: use each one only on the thread
  * that created it. Every function aborts the process if the Rust side panics
@@ -26,17 +26,40 @@
 #define OkbMAX_VIEW_COUNT 16
 
 /**
+ * `okb_shm_reader_maybe_get` results (`OkbSHM_READ_*` in C); negative values are
+ * `-(Win32 error)`.
+ */
+#define OkbSHM_READ_OK 0
+
+/**
+ * `Frame::Error::IncorrectGPU`.
+ */
+#define OkbSHM_READ_INCORRECT_GPU 1
+
+#define OkbSHM_READ_NO_FEEDER 2
+
+#define OkbSHM_READ_NO_LAYERS 3
+
+#define OkbSHM_READ_UNUSABLE_HANDLES 4
+
+/**
+ * The frame was being written while it was copied: skip it (keep the last frame) and read
+ * again next time. Never blocks, never retries.
+ */
+#define OkbSHM_READ_TORN 5
+
+/**
  * SHM object names (`OkbShmNames`).
  */
 typedef struct OkbShmNames OkbShmNames;
 
 /**
- * An okb-shm `Reader` (`OkbShmReader`).
+ * An okb-shm v2 `Reader` (`OkbShmReader`).
  */
 typedef struct OkbShmReader OkbShmReader;
 
 /**
- * An okb-shm `Writer` plus the lock state of the C++ "Lockable" interface (`OkbShmWriter`).
+ * An okb-shm v2 `Writer` (`OkbShmWriter`).
  */
 typedef struct OkbShmWriter OkbShmWriter;
 
@@ -265,7 +288,8 @@ extern "C" {
 #endif // __cplusplus
 
 /**
- * Returns null if `reverse_domain` is null or not UTF-8. Free with `okb_shm_names_free`.
+ * The v2 names (`Names::v2`). Returns null if `reverse_domain` is null or not UTF-8. Free with
+ * `okb_shm_names_free`.
  *
  * # Safety
  * `reverse_domain` is null or a NUL-terminated string.
@@ -283,7 +307,7 @@ struct OkbShmNames *okb_shm_names_new(const char *reverse_domain,
 void okb_shm_names_free(struct OkbShmNames *names);
 
 /**
- * Returns null where C++ `Writer::operator bool` is false. Overwrites the SHM header.
+ * Returns null where C++ `Writer::operator bool` is false. Detaches any previous feeder.
  *
  * # Safety
  * `names` is a live `OkbShmNames`; it may be freed once this returns.
@@ -291,7 +315,7 @@ void okb_shm_names_free(struct OkbShmNames *names);
 struct OkbShmWriter *okb_shm_writer_new(const struct OkbShmNames *names, uint64_t gpu_luid);
 
 /**
- * Releases the lock if held, then detaches (as C++ `~Writer`).
+ * Detaches (as C++ `~Writer`).
  *
  * # Safety
  * `writer` is null or a live `OkbShmWriter` on its creating thread, not used afterward.
@@ -299,32 +323,7 @@ struct OkbShmWriter *okb_shm_writer_new(const struct OkbShmNames *names, uint64_
 void okb_shm_writer_free(struct OkbShmWriter *writer);
 
 /**
- * Blocks until the SHM mutex is held. Aborts if already locked through this handle.
- *
- * # Safety
- * `writer` is a live `OkbShmWriter` on its creating thread.
- */
-void okb_shm_writer_lock(struct OkbShmWriter *writer);
-
-/**
- * False if another holder has the SHM mutex. Aborts if already locked through this handle.
- *
- * # Safety
- * `writer` is a live `OkbShmWriter` on its creating thread.
- */
-bool okb_shm_writer_try_lock(struct OkbShmWriter *writer);
-
-/**
- * Aborts if not locked.
- *
- * # Safety
- * `writer` is a live `OkbShmWriter` on its creating thread.
- */
-void okb_shm_writer_unlock(struct OkbShmWriter *writer);
-
-/**
- * Requires the lock (aborts otherwise), as do the writer functions below except
- * `okb_shm_writer_frame_count`.
+ * A frame with no layers; does not attach the feeder.
  *
  * # Safety
  * `writer` is a live `OkbShmWriter` on its creating thread.
@@ -359,7 +358,7 @@ void okb_shm_writer_submit_frame(struct OkbShmWriter *writer,
 void okb_shm_writer_detach(struct OkbShmWriter *writer);
 
 /**
- * C++ `Writer::GetFrameCountForMetricsOnly`; works locked or unlocked.
+ * C++ `Writer::GetFrameCountForMetricsOnly`.
  *
  * # Safety
  * `writer` is a live `OkbShmWriter` on its creating thread.
@@ -369,8 +368,7 @@ uint64_t okb_shm_writer_frame_count(struct OkbShmWriter *writer);
 /**
  * `kind` is a C++ `SHM::ConsumerKind` value. Returns null if `kind` is unknown or the SHM is
  * unavailable. `on_session_changed(ctx)` (nullable) runs on the reader's thread inside
- * `okb_shm_reader_maybe_get`, with the SHM mutex held; it must not unwind, throw, or call
- * back into this reader.
+ * `okb_shm_reader_maybe_get`; it must not unwind, throw, or call back into this reader.
  *
  * # Safety
  * `names` is a live `OkbShmNames` (it may be freed once this returns); `ctx` stays valid
@@ -399,9 +397,9 @@ void okb_shm_reader_free(struct OkbShmReader *reader);
 bool okb_shm_reader_has_feeder(struct OkbShmReader *reader);
 
 /**
- * C++ `Reader::MaybeGet`. Returns 0 and fills `*out` on success; otherwise leaves `*out`
- * unchanged and returns `1 + Frame::Error` (1 `IncorrectGPU`, 2 `NoFeeder`, 3 `NoLayers`,
- * 4 `UnusableHandles`), or `-(Win32 error)` if `DuplicateHandle` failed.
+ * C++ `Reader::MaybeGet`. Returns `SHM_READ_OK` and fills `*out` on success; otherwise leaves
+ * `*out` unchanged and returns another `SHM_READ_*` code, or `-(Win32 error)` if
+ * `DuplicateHandle` failed. Never blocks.
  *
  * `out->texture` and `out->fence` are handles owned by the reader: do not close them. They are
  * closed on the next session change, when that swapchain slot's foreign handle changes, or
@@ -411,6 +409,14 @@ bool okb_shm_reader_has_feeder(struct OkbShmReader *reader);
  * `reader` is a live `OkbShmReader` on its creating thread; `out` is valid for writes.
  */
 int32_t okb_shm_reader_maybe_get(struct OkbShmReader *reader, struct OkbFrame *out);
+
+/**
+ * C++ `Reader::GetFrameCountForMetricsOnly`.
+ *
+ * # Safety
+ * `reader` is a live `OkbShmReader` on its creating thread.
+ */
+uint64_t okb_shm_reader_frame_count(struct OkbShmReader *reader);
 
 /**
  * C++ `VRKneeboard`. Free with `okb_vr_kneeboard_free`.
