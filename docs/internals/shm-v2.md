@@ -36,21 +36,24 @@ SharedData
 Store `gpu_luid`, `session_id`, `feeder_process_id`, `version`, `magic`, then set
 `FEEDER_ATTACHED` in `flags` last (Release). Readers check `FEEDER_ATTACHED` first (Acquire).
 
-## Write protocol
+## Write protocol (seqlock)
 
-1. Pick slot `(latest + 1) % 3`.
-2. Store `seq = odd` (Release).
+1. Pick the slot: `latest == NO_SLOT` gives slot 0, else `(latest + 1) % SLOT_COUNT`.
+2. `seq.store(odd, Relaxed)`, then `fence(Release)`. The fence keeps the frame writes from
+   being reordered before the odd store (a Release store alone would not).
 3. Write the frame.
-4. Store `seq = even, new` (Release).
-5. Store `latest = slot` (Release).
+4. `seq.store(even_new, Release)`.
+5. `latest.store(slot, Release)`.
 6. Update `frame_number` and `heartbeat_ns`.
 
 ## Read protocol (never waits)
 
-1. Load `latest` (Acquire).
-2. Load `seq1` (Acquire); odd means `Torn`.
-3. Copy the frame.
-4. Acquire fence, load `seq2`; `seq1 != seq2` means `Torn`.
+1. `latest.load(Acquire)`.
+2. `s1 = seq.load(Acquire)`; odd means `Torn`.
+3. Copy the frame with `ptr::read_volatile` into `MaybeUninit`. This is a deliberate racy
+   copy (the writer may be overwriting it); `seq` validates it and a torn copy is discarded
+   without being inspected.
+4. `fence(Acquire)`, then `s2 = seq.load(Relaxed)`; `s1 != s2` means `Torn`.
 5. Validate magic, version and `FEEDER_ATTACHED`; dedupe by session as v1 does.
 
 A writer killed mid-write leaves `seq` odd: that slot reads as `Torn` until a restarted

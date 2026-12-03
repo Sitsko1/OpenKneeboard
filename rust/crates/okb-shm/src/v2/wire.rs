@@ -49,6 +49,6 @@ pub const SHM_SIZE: usize = size_of::<SharedData>();
 // Identical on x86_64 and i686 (checked by `v2_layout_identical_x86_x64` on both targets).
 const _: () = {
     assert!(size_of::<Header>() == 56);
-    assert!(size_of::<Slot>() == 8 + size_of::<Frame>());
-    assert!(SHM_SIZE == 56 + SLOT_COUNT * size_of::<Slot>());
+    assert!(size_of::<Slot>() == 1496);
+    assert!(SHM_SIZE == 4544);
 };

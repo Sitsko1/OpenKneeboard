@@ -25,21 +25,25 @@ mod layout_tests {
 
         assert_eq!(offset_of!(Slot, seq), 0);
         assert_eq!(offset_of!(Slot, frame), 8);
-        assert_eq!(size_of::<Slot>(), 8 + size_of::<crate::wire::Frame>());
+        assert_eq!(size_of::<Slot>(), 1496);
         assert_eq!(align_of::<Slot>(), 8);
 
         assert_eq!(offset_of!(SharedData, header), 0);
         assert_eq!(offset_of!(SharedData, slots), 56);
-        assert_eq!(SHM_SIZE, 56 + SLOT_COUNT * size_of::<Slot>());
+        assert_eq!(SHM_SIZE, 4544);
         assert_eq!(SHM_SIZE, size_of::<SharedData>());
     }
 
+    /// Compile-time proxy for `is_lock_free` (unstable). 8-byte alignment matters on i686, where
+    /// plain `u64` is 4-aligned.
     /// `AtomicU64::is_lock_free` is unstable; `target_has_atomic` is set only when the target
     /// has native atomics of that width (`cmpxchg8b` on i686), which covers all three types.
     #[test]
     fn atomics_are_lock_free() {
         const { assert!(cfg!(target_has_atomic = "64")) };
         const { assert!(cfg!(target_has_atomic = "32")) };
+        assert_eq!(align_of::<core::sync::atomic::AtomicU64>(), 8);
+        assert_eq!(align_of::<core::sync::atomic::AtomicI64>(), 8);
     }
 
     #[test]
