@@ -72,7 +72,7 @@ What a tester should see: the kneeboard behaves exactly as before, with both lay
 
 Setup: the app and both layers must come from the same dev build (all v2). An older installed OpenKneeboard release uses v1, which has a different mapping name, so a mismatched pair (old app with new layer, or new app with old layer) shows no kneeboard. It must not crash.
 
-`hello_xr` builds: D3D11 and D3D12 in `%LOCALAPPDATA%\okb-hwtestuild`, Vulkan in `%LOCALAPPDATA%\okb-hwtestuild-vk`. Run each block once with the C++ layer and once with the Rust layer.
+`hello_xr` builds: D3D11 and D3D12 in `%LOCALAPPDATA%\okb-hwtestbuild`, Vulkan in `%LOCALAPPDATA%\okb-hwtestbuild-vk`. Run each block once with the C++ layer and once with the Rust layer.
 
 For each of `hello_xr -g D3D11`, `-g D3D12` and `-g Vulkan2`:
 
