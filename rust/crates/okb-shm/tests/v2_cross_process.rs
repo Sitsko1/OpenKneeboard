@@ -15,7 +15,11 @@ struct Helper(Child);
 impl Helper {
     /// Returns once the helper has published its frames.
     fn spawn(domain: &str, mode: &str) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_okb-shm-test-writer"))
+        Self::spawn_exe(env!("CARGO_BIN_EXE_okb-shm-test-writer"), domain, mode)
+    }
+
+    fn spawn_exe(exe: impl AsRef<std::ffi::OsStr>, domain: &str, mode: &str) -> Self {
+        let mut child = Command::new(exe)
             .args([domain, &LUID.to_string(), mode])
             .stdout(Stdio::piped())
             .spawn()
@@ -110,4 +114,61 @@ fn writer_killed_mid_write_does_not_wedge_reader() {
     assert_eq!(f.fence_in, 1);
     assert_eq!(r.frame_count(), 1);
     assert_eq!(sessions.get(), 2);
+}
+
+/// Builds the x86_64 helper and returns its path (`cargo build --message-format=json`).
+#[cfg(target_arch = "x86")]
+fn x86_64_helper() -> std::path::PathBuf {
+    let out = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args([
+            "build",
+            "--quiet",
+            "--message-format=json",
+            "--features=test-helpers",
+            "--bin=okb-shm-test-writer",
+            "--target=x86_64-pc-windows-msvc",
+        ])
+        .stderr(Stdio::inherit())
+        .output()
+        .expect("run cargo");
+    assert!(
+        out.status.success(),
+        "cargo build of the x86_64 helper failed"
+    );
+    String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .find_map(|m| Some(m.get("executable")?.as_str()?.into()))
+        .expect("no helper executable in cargo output")
+}
+
+/// `SHMBitness.Reads64BitWriterFrom32Bit` (plan Task 4, ruling R3): this 32-bit reader reads
+/// what a 64-bit writer process published. Runs only under `--target i686-pc-windows-msvc`.
+#[cfg(target_arch = "x86")]
+#[test]
+fn shm_bitness_reads_64bit_writer_from_32bit() {
+    let (domain, names) = names("bitness");
+    let sessions = Cell::new(0);
+    let mut r = v2::Reader::new(&names, ConsumerKind::Viewer, LUID, || {
+        sessions.set(sessions.get() + 1)
+    })
+    .unwrap();
+    let exe = x86_64_helper();
+    assert!(
+        exe.to_string_lossy().contains("x86_64-pc-windows-msvc"),
+        "{exe:?}"
+    );
+    let helper = Helper::spawn_exe(exe, &domain, "run");
+    let f = frame_from(&mut r, helper.pid());
+    // Same expectations as `cross_process_round_trip`: the handles were duplicated into
+    // this 32-bit process, and every field crossed the bitness boundary intact.
+    assert_ne!(f.texture, 0);
+    assert_ne!(f.fence, 0);
+    assert_eq!(f.layers.len(), 1);
+    assert_eq!(f.fence_in, 1);
+    assert_eq!(f.index, 1);
+    assert_eq!(r.frame_count(), 1);
+    assert_eq!(sessions.get(), 1);
 }

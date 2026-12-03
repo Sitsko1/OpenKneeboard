@@ -415,8 +415,9 @@ impl<G: Graphics> Drop for Kneeboard<G> {
 
 #[cfg(test)]
 mod tests {
+    use okb_shm::v2::{Reader, Writer};
     use okb_shm::wire::{CBool, Config, LayerConfig, PixelRect, VrLayer};
-    use okb_shm::{ConsumerKind, Names, Reader, Version, Writer};
+    use okb_shm::{ConsumerKind, Names, Version};
     use windows::Win32::System::Threading::CreateEventW;
 
     use super::*;
@@ -489,9 +490,9 @@ mod tests {
                 },
                 ..LayerConfig::default()
             };
-            let mut g = self.writer.lock();
-            let info = g.begin_frame();
-            g.submit_frame(info, &config, &[layer], self.texture, self.fence);
+            let info = self.writer.begin_frame();
+            self.writer
+                .submit_frame(&info, &config, &[layer], self.texture, self.fence);
         }
     }
 
@@ -512,7 +513,8 @@ mod tests {
                 patch: 0,
                 build: 0,
             },
-        );
+        )
+        .v2();
         let feeder = Feeder {
             writer: Writer::new(&names, LUID).expect("SHM writer"),
             texture: event(),
@@ -579,6 +581,28 @@ mod tests {
                 "xrAcquireSwapchainImage",
                 "render_layers",
             ]
+        );
+    }
+
+    /// A frame overwritten while it was read is "no frame this time", like `NoFeeder`:
+    /// the game's layers are forwarded alone, and the next read renders again.
+    #[test]
+    fn torn_frame_forwards_without_rendering() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("torn");
+        feeder.submit(64);
+        end_frame(&mut kneeboard);
+        take_order();
+
+        feeder.writer.tear_latest_for_tests();
+        end_frame(&mut kneeboard);
+        assert_eq!(take_order(), ["on_shm_read"]);
+
+        feeder.submit(64);
+        end_frame(&mut kneeboard);
+        assert_eq!(
+            take_order(),
+            ["on_shm_read", "xrAcquireSwapchainImage", "render_layers"]
         );
     }
 

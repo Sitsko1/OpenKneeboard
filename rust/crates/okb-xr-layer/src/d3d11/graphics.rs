@@ -56,7 +56,7 @@ impl D3d11Graphics {
 }
 
 impl Graphics for D3d11Graphics {
-    fn shm_reader(&mut self) -> Option<&mut okb_shm::Reader<Box<dyn FnMut()>>> {
+    fn shm_reader(&mut self) -> Option<&mut okb_shm::v2::Reader<Box<dyn FnMut()>>> {
         self.shm.as_mut().map(ShmClient::reader)
     }
 

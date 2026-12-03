@@ -128,6 +128,9 @@ struct Frame : felly::non_copyable {
     NoFeeder,
     NoLayers,
     UnusableHandles,
+    // The frame was overwritten while it was read: no frame this time (as
+    // NoFeeder); the next read gets a newer one.
+    Torn,
   };
 
   Config mConfig {};

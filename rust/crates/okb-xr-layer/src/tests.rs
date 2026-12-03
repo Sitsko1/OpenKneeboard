@@ -654,5 +654,6 @@ fn shm_names_use_identity() {
                 build: 0
             }
         )
+        .v2()
     );
 }

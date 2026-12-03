@@ -10,7 +10,7 @@ use crate::compose::LayerSprite;
 
 pub(crate) trait Graphics {
     /// C++ `GetSHM()`; `None` where the reader could not be opened.
-    fn shm_reader(&mut self) -> Option<&mut okb_shm::Reader<Box<dyn FnMut()>>>;
+    fn shm_reader(&mut self) -> Option<&mut okb_shm::v2::Reader<Box<dyn FnMut()>>>;
     /// C++ `OnSessionChanged`, which runs inside `MaybeGet`: drops cached SHM
     /// resources if the reader saw a new session. Called right after every
     /// `maybe_get`, so any GPU wait it does happens before a swapchain image is
