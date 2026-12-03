@@ -79,10 +79,6 @@ impl Mapping {
         ))
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "used by the Reader in a later task")
-    )]
     pub(crate) fn as_ptr(&self) -> *mut u8 {
         self.view
     }

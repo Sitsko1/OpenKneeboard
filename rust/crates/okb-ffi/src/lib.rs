@@ -392,6 +392,8 @@ pub unsafe extern "C" fn okb_shm_reader_maybe_get(reader: *mut ShmReader, out: *
                 FrameError::NoFeeder => 2,
                 FrameError::NoLayers => 3,
                 FrameError::UnusableHandles => 4,
+                // Only the v2 reader returns `Torn`; the v2 C API (next task) documents it.
+                FrameError::Torn => 5,
             },
             Err(ReadError::DuplicateHandle(e)) => -e.raw_os_error().unwrap_or(0).clamp(1, i32::MAX),
         }

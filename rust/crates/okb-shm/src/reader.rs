@@ -17,6 +17,8 @@ pub enum FrameError {
     NoFeeder,
     NoLayers,
     UnusableHandles,
+    /// v2 only: the frame was overwritten while being read; try again next frame.
+    Torn,
 }
 
 /// Why [`Reader::maybe_get`] returned no frame.
@@ -47,13 +49,13 @@ pub struct Frame {
 
 /// C++ `Reader::Impl::IPCHandle`.
 #[derive(Default)]
-struct IpcHandle {
+pub(crate) struct IpcHandle {
     foreign: u64,
-    mine: Option<OwnedHandle>,
+    pub(crate) mine: Option<OwnedHandle>,
 }
 
 impl IpcHandle {
-    fn update(&mut self, from: &OwnedHandle, foreign: u64) -> io::Result<()> {
+    pub(crate) fn update(&mut self, from: &OwnedHandle, foreign: u64) -> io::Result<()> {
         if foreign == self.foreign && self.mine.is_some() {
             return Ok(());
         }
@@ -67,10 +69,10 @@ impl IpcHandle {
 
 /// C++ `Reader::Impl::SessionResources`.
 #[derive(Default)]
-struct SessionResources {
-    feeder: Option<OwnedHandle>,
+pub(crate) struct SessionResources {
+    pub(crate) feeder: Option<OwnedHandle>,
     /// `[texture, fence]` per swapchain slot.
-    frames: [[IpcHandle; 2]; SWAPCHAIN_LENGTH],
+    pub(crate) frames: [[IpcHandle; 2]; SWAPCHAIN_LENGTH],
 }
 
 /// The consumer side of the SHM. `!Send`: the mutex must be released on the locking thread.

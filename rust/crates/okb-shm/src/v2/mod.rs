@@ -2,6 +2,88 @@
 
 pub mod wire;
 pub use wire::*;
+mod reader;
+mod writer;
+pub use reader::Reader;
+use shm::Shm;
+pub use writer::Writer;
+
+/// The v2 mapping: atomics through shared references, the frame payload only through
+/// volatile copies (the seqlock decides whether a copy is kept).
+mod shm {
+    #![allow(unsafe_code)]
+
+    use std::io;
+    use std::mem::MaybeUninit;
+    use std::sync::atomic::AtomicU64;
+
+    use super::{Frame, Header, SHM_SIZE, SharedData};
+    use crate::win32::Mapping;
+
+    pub(crate) struct Shm(Mapping);
+
+    impl Shm {
+        pub(crate) fn open(name: &str) -> io::Result<Self> {
+            Ok(Self(Mapping::open(name, SHM_SIZE)?.0))
+        }
+
+        fn data(&self) -> *mut SharedData {
+            self.0.as_ptr().cast()
+        }
+
+        pub(crate) fn header(&self) -> &Header {
+            // SAFETY: the view is page-aligned, `SHM_SIZE` bytes and lives as long as `self`.
+            // `Header` is atomics only, so a shared reference stays sound while other
+            // processes write it, and every bit pattern is a valid value.
+            unsafe { &(*self.data()).header }
+        }
+
+        /// # Panics
+        /// If `slot >= SLOT_COUNT`.
+        pub(crate) fn seq(&self, slot: usize) -> &AtomicU64 {
+            // SAFETY: as in `header`; `slots[slot]` is bounds-checked. Only the atomic `seq` is
+            // referenced, never the non-atomic `frame` beside it.
+            unsafe { &(*self.data()).slots[slot].seq }
+        }
+
+        /// Seqlock step 3 (writer): the caller has made `seq` odd.
+        ///
+        /// # Panics
+        /// If `slot >= SLOT_COUNT`.
+        pub(crate) fn write_frame(&self, slot: usize, frame: &Frame) {
+            // SAFETY: in bounds (checked), aligned, writable view. No reference to the frame
+            // exists; readers copy it concurrently with `read_volatile` and discard what the
+            // seqlock flags as torn.
+            unsafe { (&raw mut (*self.data()).slots[slot].frame).write_volatile(*frame) }
+        }
+
+        /// Seqlock steps 3 and 4 (reader): a deliberately racy copy, kept only if `unchanged`
+        /// (the fence and second `seq` load) says the writer did not touch the slot meanwhile.
+        ///
+        /// # Panics
+        /// If `slot >= SLOT_COUNT`.
+        pub(crate) fn read_frame(
+            &self,
+            slot: usize,
+            unchanged: impl FnOnce() -> bool,
+        ) -> Option<Frame> {
+            // SAFETY: in bounds (checked), aligned, readable view. Reading into `MaybeUninit`
+            // makes no validity claim about bytes a concurrent writer may be changing.
+            let copy = unsafe {
+                (&raw const (*self.data()).slots[slot].frame)
+                    .cast::<MaybeUninit<Frame>>()
+                    .read_volatile()
+            };
+            // SAFETY: `unchanged` proved the writer left the slot alone during the copy, so it
+            // is the complete frame the writer published. (`Frame` is plain old data, valid for
+            // every bit pattern anyway; the check is about consistency, not validity.)
+            unchanged().then(|| unsafe { copy.assume_init() })
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
 
 #[cfg(test)]
 mod layout_tests {

@@ -56,5 +56,10 @@ Store `gpu_luid`, `session_id`, `feeder_process_id`, `version`, `magic`, then se
 4. `fence(Acquire)`, then `s2 = seq.load(Relaxed)`; `s1 != s2` means `Torn`.
 5. Validate magic, version and `FEEDER_ATTACHED`; dedupe by session as v1 does.
 
+The texture index (`Frame::index`, `frame_number % 2` as in v1) comes from `frame_number`,
+loaded (Acquire) before `latest`. Frame `n` always lands in slot `(n - 1) % SLOT_COUNT`
+(attach and detach reset both), so the reader returns `Torn` unless `latest` matches that slot
+and `frame_number` and `session_id` are unchanged after the copy.
+
 A writer killed mid-write leaves `seq` odd: that slot reads as `Torn` until a restarted
 writer (new session) overwrites it.
