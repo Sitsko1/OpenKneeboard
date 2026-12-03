@@ -555,6 +555,38 @@ fn second_vulkan_instance_terminates() {
     );
 }
 
+/// Quirk kept from C++: the instance hook records and transitions even when the
+/// next layer's `xrCreateVulkanInstanceKHR` fails.
+#[test]
+fn instance_hook_transitions_even_when_next_fails() {
+    let _g = setup();
+    let _chain = create_instance_with(&[c"XR_KHR_vulkan_enable2"]).2;
+    CALLS.with_borrow_mut(|c| c.vk_instance_fail = true);
+    assert_eq!(
+        create_vulkan_instance_with(&[], ptr::null()),
+        xr::Result::ERROR_RUNTIME_FAILURE
+    );
+    assert_eq!(vulkan_state(), VulkanXrState::VkEnable2Instance);
+}
+
+#[test]
+fn second_vulkan_device_terminates() {
+    let _g = setup();
+    let _chain = create_instance_with(&[c"XR_KHR_vulkan_enable2"]).2;
+    assert_eq!(
+        create_vulkan_instance_with(&[], ptr::null()),
+        xr::Result::SUCCESS
+    );
+    assert_eq!(
+        create_vulkan_device_with(&[], ptr::null()),
+        xr::Result::SUCCESS
+    );
+    assert_eq!(
+        panic_message(|| create_vulkan_device_with(&[], ptr::null())),
+        "Unexpected state VkEnable2InstanceAndDevice; expected VkEnable2Instance -> VkEnable2InstanceAndDevice"
+    );
+}
+
 #[test]
 fn device_before_instance_terminates() {
     let _g = setup();

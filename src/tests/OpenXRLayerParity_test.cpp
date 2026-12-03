@@ -71,6 +71,13 @@ bool HarnessRequired(HarnessGraphicsApi api) {
     } \
     GTEST_SKIP() << HarnessSkipMessage(api); \
   } \
+  if (HarnessOpenKneeboardRunning()) { \
+    if (HarnessRequired(api)) { \
+      FAIL() << HarnessOpenKneeboardRunningMessage << " (" \
+             << RequireVariable(api) << "=1)"; \
+    } \
+    GTEST_SKIP() << HarnessOpenKneeboardRunningMessage; \
+  } \
   ::testing::Test::RecordProperty("d3d11_adapter", HarnessAdapterDescription());
 
 #define SKIP_IF_UNSUPPORTED() REQUIRE_HARNESS(HarnessGraphicsApi::D3D11)

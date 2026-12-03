@@ -99,6 +99,13 @@ constexpr uint64_t ActiveInGameViewSentinel(size_t stepIndex) {
 // Callers skip with HarnessSkipMessage(api).
 bool HarnessSupported(HarnessGraphicsApi = HarnessGraphicsApi::D3D11);
 std::string HarnessSkipMessage(HarnessGraphicsApi);
+// True if a locally built OpenKneeboard is already feeding the SHM the layers
+// read (the SHM name includes the full version, so only a local build
+// collides). Its frames would replace the harness feeder's, so callers must
+// not run the harness then; check before RunHarness creates its own writer.
+bool HarnessOpenKneeboardRunning();
+inline constexpr char HarnessOpenKneeboardRunningMessage[] =
+  "OpenKneeboard appears to be running; close it to run the layer harness";
 // e.g. "WARP: Microsoft Basic Render Driver"; empty if unsupported.
 std::string HarnessAdapterDescription();
 

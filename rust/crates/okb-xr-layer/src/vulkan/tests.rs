@@ -113,7 +113,9 @@ pub(crate) fn test_device() -> Option<TestDevice> {
         &[SPRITE_BATCH_INSTANCE_EXTENSIONS, SHM_INSTANCE_EXTENSIONS],
     );
     // SAFETY: plain query on a loaded entry.
-    let available = unsafe { entry.enumerate_instance_extension_properties(None) }.ok()?;
+    let Ok(available) = (unsafe { entry.enumerate_instance_extension_properties(None) }) else {
+        return skip("the Vulkan loader cannot list its instance extensions");
+    };
     if !supports(&available, &instance_extensions) {
         return skip("the Vulkan loader lacks the required instance extensions");
     }

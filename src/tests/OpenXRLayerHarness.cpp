@@ -1554,6 +1554,19 @@ T GetLayerFn(
 
 }// namespace
 
+bool HarnessOpenKneeboardRunning() {
+  // As SHMTest does: a reader only opens if a writer already exists.
+  class Probe final : public SHM::Reader {
+   public:
+    using SHM::Reader::Reader;
+
+   protected:
+    void OnSessionChanged() override {}
+  };
+  const Probe probe(SHM::ConsumerKind::Viewer, /* GPU LUID */ 0);
+  return static_cast<bool>(probe);
+}
+
 bool HarnessSupported(HarnessGraphicsApi api) {
   switch (api) {
     case HarnessGraphicsApi::D3D11:
