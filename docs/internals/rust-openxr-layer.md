@@ -64,7 +64,36 @@ Result:
 
 - [ ] Every Rust-run observation matches the C++ run. Record any difference, with a screenshot, before ticking.
 
+## Phase 2a checklist: SHM v2
+
+Phase 2a replaced the mutex-based SHM frame transport with the lock-free v2 format ([shm-v2.md](shm-v2.md)), implemented once in Rust (`okb-shm`). The app writes it, and every consumer reads it: the C++ OpenXR layer, the SteamVR overlay and the viewer tools through `okb-ffi`, and the Rust OpenXR layer directly. The v1 format is deleted.
+
+What a tester should see: the kneeboard behaves exactly as before, with both layers, on all three APIs. Killing the app mid-session makes the kneeboard disappear and the game keeps running (before, a hung app could hang the game). Restarting the app brings it back.
+
+Setup: the app and both layers must come from the same dev build (all v2). An older installed OpenKneeboard release uses v1, which has a different mapping name, so a mismatched pair (old app with new layer, or new app with old layer) shows no kneeboard. It must not crash.
+
+`hello_xr` builds: D3D11 and D3D12 in `%LOCALAPPDATA%\okb-hwtestuild`, Vulkan in `%LOCALAPPDATA%\okb-hwtestuild-vk`. Run each block once with the C++ layer and once with the Rust layer.
+
+For each of `hello_xr -g D3D11`, `-g D3D12` and `-g Vulkan2`:
+
+- [ ] hello_xr starts and renders in the headset with no crash, and the kneeboard is visible, with the same position and size as before Phase 2a.
+- [ ] Page turns and gaze zoom work.
+- [ ] Killing OpenKneeboard mid-session (Task Manager, end task) makes the kneeboard disappear while hello_xr keeps running, with no hang.
+- [ ] Restarting OpenKneeboard brings the kneeboard back without restarting hello_xr.
+
+Other readers (if available):
+
+- [ ] SteamVR overlay (needs SteamVR): the kneeboard shows in SteamVR, and it disappears and returns when the app is killed and restarted.
+- [ ] `viewer-d3d11` shows the current kneeboard frame.
+
+Mismatched versions (an older installed release next to the dev build):
+
+- [ ] Old app with the new layer: no kneeboard, no crash in the game.
+- [ ] New app with the old layer: no kneeboard, no crash in the game.
+
 ## Results
+
+Phase 2a: the hardware run is pending (it needs the owner in a headset).
 
 ### 2026-12-02: Phase 1d, commit `c7162fcd` (RelWithDebInfo)
 

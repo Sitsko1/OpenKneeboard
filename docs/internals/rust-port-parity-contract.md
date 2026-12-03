@@ -25,9 +25,9 @@ Parity is judged on two observable outputs. Internal structure, threading, and c
 
 ## Must match exactly
 
-- **SHM byte layout:** size and field offsets of every shared structure, for both 64-bit and 32-bit builds. Today C++ asserts only the total (`static_assert(SHM_SIZE == 3024)` in `src/lib/SHM.cpp`). Phase 1 adds C++ `static_assert`s on field offsets, and Rust tests that assert the same sizes and offsets. Handles stay 64-bit wide (`FixedSizeHandle`) in both builds.
+- **SHM byte layout (v1; superseded by `docs/internals/shm-v2.md`):** size and field offsets of every shared structure, for both 64-bit and 32-bit builds. Today C++ asserts only the total (`static_assert(SHM_SIZE == 3024)` in `src/lib/SHM.cpp`). Phase 1 adds C++ `static_assert`s on field offsets, and Rust tests that assert the same sizes and offsets. Handles stay 64-bit wide (`FixedSizeHandle`) in both builds.
 - **The constants `SHMSwapchainLength` (2) and `MaxViewCount` (16):** already enforced by `rust/crates/okb-shm/tests/matches_cpp.rs`.
-- **Mapping and mutex names:** `{ProjectReverseDomain}/{Major}.{Minor}.{Patch}.{Build}-s{SHM_SIZE:x}` plus `.mutex`; ActiveConsumers is `{ProjectReverseDomain}/{Major}.{Minor}.{Patch}.{Build}/ActiveConsumers-s{size:x}`.
+- **Mapping and mutex names (v1; superseded by `docs/internals/shm-v2.md`):** `{ProjectReverseDomain}/{Major}.{Minor}.{Patch}.{Build}-s{SHM_SIZE:x}` plus `.mutex`; ActiveConsumers is `{ProjectReverseDomain}/{Major}.{Minor}.{Patch}.{Build}/ActiveConsumers-s{size:x}`.
 - **ActiveConsumers writes:** every `MaybeGet()` that passes the GPU check calls `ActiveConsumers::Set(consumerKind)` before the layer-count check, so `NoLayers` and successful reads both mark the consumer active; `NoFeeder` and `IncorrectGPU` do not. The `ActiveConsumers` field layout must match byte for byte.
 - **`Frame::Error` results:** the same error for the same writer actions, *including precedence*. Checks run in this order: no feeder, then GPU mismatch, then no layers, then unusable handles.
 - **Swapchain index selection:** `mFrameNumber % SHMSwapchainLength` for both reader and writer. `BeginFrame` returns `(mFrameNumber + 1) % SHMSwapchainLength`.
