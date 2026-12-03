@@ -3,7 +3,7 @@
 
 use std::sync::atomic::{Ordering, fence};
 
-use super::{MAGIC, NO_SLOT, SLOT_COUNT, Shm, VERSION};
+use super::{MAGIC, NO_SLOT, SLOT_COUNT, Shm, SlotData, VERSION};
 use crate::win32::{session_id, steady_clock_now_ns};
 use crate::wire::{Config, FixedSizeHandle, Frame, HeaderFlags, LayerConfig};
 use crate::{MAX_VIEW_COUNT, Names, NextFrameInfo, SWAPCHAIN_LENGTH};
@@ -118,15 +118,22 @@ impl Writer {
         let seq = self.shm.seq(slot);
         // `| 1`: a killed writer may have left `seq` odd; it must still only grow.
         let odd = seq.load(Ordering::Relaxed) | 1;
+        let h = self.shm.header();
+        let frame_number = h.frame_number.load(Ordering::Relaxed) + 1;
         seq.store(odd, Ordering::Relaxed);
-        // Keeps the frame writes from moving before the odd store.
+        // Keeps the slot writes from moving before the odd store.
         fence(Ordering::Release);
-        self.shm.write_frame(slot, frame);
+        self.shm.write_data(
+            slot,
+            &SlotData {
+                frame_number,
+                frame: *frame,
+            },
+        );
         seq.store(odd + 1, Ordering::Release);
 
-        let h = self.shm.header();
         h.latest.store(slot as u32, Ordering::Release);
-        h.frame_number.fetch_add(1, Ordering::Release);
+        h.frame_number.store(frame_number, Ordering::Release);
         h.heartbeat_ns
             .store(steady_clock_now_ns(), Ordering::Release);
     }

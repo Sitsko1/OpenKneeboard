@@ -117,6 +117,23 @@ fn latest_slot_wins() {
 }
 
 #[test]
+fn index_comes_from_the_slots_frame_number() {
+    let names = names("slotindex");
+    let texture = win32::create_event();
+    let t = win32::raw(&texture);
+    let mut w = Writer::new(&names, 1).unwrap();
+    let mut r = reader(&names, 1);
+    submit(&mut w, 1, 1, t, t);
+    // The header has moved on (as between the writer's `latest` and `frame_number` stores);
+    // the frame in the slot is still frame 1, texture 1.
+    let (shm, _) = latest_slot(&names);
+    shm.header().frame_number.store(2, Ordering::Release);
+    let f = r.maybe_get().expect("frame");
+    assert_eq!(f.index, 1);
+    assert_eq!(f.config.global_input_layer_id, 1);
+}
+
+#[test]
 fn session_change_fires_callback_once() {
     let names = names("session");
     let calls = Cell::new(0);

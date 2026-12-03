@@ -113,49 +113,38 @@ impl<F: FnMut()> Reader<F> {
     }
 
     /// The seqlock read protocol; `Torn` instead of any retry.
-    ///
-    /// `frame_number` is loaded around the copy too: the writer publishes frame `n` into slot
-    /// `(n - 1) % SLOT_COUNT` (both restart together on attach), so an unchanged `frame_number`
-    /// that matches `latest` gives the texture index `n % SWAPCHAIN_LENGTH`. A mismatch is a
-    /// frame published mid-read, so `Torn` too.
     fn read(&self) -> Result<Snapshot, FrameError> {
         let h = self.shm.header();
         let session_id = h.session_id.load(Ordering::Relaxed);
         let gpu_luid = h.gpu_luid.load(Ordering::Relaxed);
         let feeder_process_id = h.feeder_process_id.load(Ordering::Relaxed);
-        let frame_number = h.frame_number.load(Ordering::Acquire);
         let latest = h.latest.load(Ordering::Acquire);
         if latest == NO_SLOT {
             // Detached since the `has_feeder` check.
             return Err(FrameError::NoFeeder);
         }
-        let slot = latest as usize;
-        if frame_number == 0 || slot != ((frame_number - 1) % SLOT_COUNT as u64) as usize {
-            return Err(FrameError::Torn);
-        }
+        let slot = latest as usize % SLOT_COUNT;
 
         let seq = self.shm.seq(slot);
         let s1 = seq.load(Ordering::Acquire);
         if s1 & 1 != 0 {
             return Err(FrameError::Torn);
         }
-        let frame = self
+        let data = self
             .shm
-            .read_frame(slot, || {
+            .read_data(slot, || {
                 #[cfg(test)]
                 (self.after_copy)(&self.shm, slot);
                 fence(Ordering::Acquire);
                 seq.load(Ordering::Relaxed) == s1
-                    && h.frame_number.load(Ordering::Relaxed) == frame_number
-                    && h.session_id.load(Ordering::Relaxed) == session_id
             })
             .ok_or(FrameError::Torn)?;
         Ok(Snapshot {
             session_id,
             gpu_luid,
             feeder_process_id,
-            index: (frame_number % SWAPCHAIN_LENGTH as u64) as usize,
-            frame,
+            index: (data.frame_number % SWAPCHAIN_LENGTH as u64) as usize,
+            frame: data.frame,
         })
     }
 

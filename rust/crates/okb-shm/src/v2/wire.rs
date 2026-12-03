@@ -31,11 +31,20 @@ pub struct Header {
     pub heartbeat_ns: AtomicI64,
 }
 
-/// `seq` is odd while the writer is inside `frame`, even (and changed) once it is complete.
+/// What a slot publishes; written and copied as one unit inside the seqlock window.
+#[repr(C, align(8))]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SlotData {
+    /// The frame's number; its texture index is `frame_number % SWAPCHAIN_LENGTH`.
+    pub frame_number: u64,
+    pub frame: Frame,
+}
+
+/// `seq` is odd while the writer is inside `data`, even (and changed) once it is complete.
 #[repr(C, align(8))]
 pub struct Slot {
     pub seq: AtomicU64,
-    pub frame: Frame,
+    pub data: SlotData,
 }
 
 #[repr(C, align(8))]
@@ -49,6 +58,7 @@ pub const SHM_SIZE: usize = size_of::<SharedData>();
 // Identical on x86_64 and i686 (checked by `v2_layout_identical_x86_x64` on both targets).
 const _: () = {
     assert!(size_of::<Header>() == 56);
-    assert!(size_of::<Slot>() == 1496);
-    assert!(SHM_SIZE == 4544);
+    assert!(size_of::<SlotData>() == 1496);
+    assert!(size_of::<Slot>() == 1504);
+    assert!(SHM_SIZE == 4568);
 };

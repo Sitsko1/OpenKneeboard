@@ -17,7 +17,7 @@ mod shm {
     use std::mem::MaybeUninit;
     use std::sync::atomic::AtomicU64;
 
-    use super::{Frame, Header, SHM_SIZE, SharedData};
+    use super::{Header, SHM_SIZE, SharedData, SlotData};
     use crate::win32::Mapping;
 
     pub(crate) struct Shm(Mapping);
@@ -42,7 +42,7 @@ mod shm {
         /// If `slot >= SLOT_COUNT`.
         pub(crate) fn seq(&self, slot: usize) -> &AtomicU64 {
             // SAFETY: as in `header`; `slots[slot]` is bounds-checked. Only the atomic `seq` is
-            // referenced, never the non-atomic `frame` beside it.
+            // referenced, never the non-atomic `data` beside it.
             unsafe { &(*self.data()).slots[slot].seq }
         }
 
@@ -50,11 +50,11 @@ mod shm {
         ///
         /// # Panics
         /// If `slot >= SLOT_COUNT`.
-        pub(crate) fn write_frame(&self, slot: usize, frame: &Frame) {
-            // SAFETY: in bounds (checked), aligned, writable view. No reference to the frame
+        pub(crate) fn write_data(&self, slot: usize, data: &SlotData) {
+            // SAFETY: in bounds (checked), aligned, writable view. No reference to the data
             // exists; readers copy it concurrently with `read_volatile` and discard what the
             // seqlock flags as torn.
-            unsafe { (&raw mut (*self.data()).slots[slot].frame).write_volatile(*frame) }
+            unsafe { (&raw mut (*self.data()).slots[slot].data).write_volatile(*data) }
         }
 
         /// Seqlock steps 3 and 4 (reader): a deliberately racy copy, kept only if `unchanged`
@@ -62,20 +62,20 @@ mod shm {
         ///
         /// # Panics
         /// If `slot >= SLOT_COUNT`.
-        pub(crate) fn read_frame(
+        pub(crate) fn read_data(
             &self,
             slot: usize,
             unchanged: impl FnOnce() -> bool,
-        ) -> Option<Frame> {
+        ) -> Option<SlotData> {
             // SAFETY: in bounds (checked), aligned, readable view. Reading into `MaybeUninit`
             // makes no validity claim about bytes a concurrent writer may be changing.
             let copy = unsafe {
-                (&raw const (*self.data()).slots[slot].frame)
-                    .cast::<MaybeUninit<Frame>>()
+                (&raw const (*self.data()).slots[slot].data)
+                    .cast::<MaybeUninit<SlotData>>()
                     .read_volatile()
             };
             // SAFETY: `unchanged` proved the writer left the slot alone during the copy, so it
-            // is the complete frame the writer published. (`Frame` is plain old data, valid for
+            // is the complete data the writer published. (`SlotData` is plain old data, valid for
             // every bit pattern anyway; the check is about consistency, not validity.)
             unchanged().then(|| unsafe { copy.assume_init() })
         }
@@ -106,13 +106,16 @@ mod layout_tests {
         assert_eq!(align_of::<Header>(), 8);
 
         assert_eq!(offset_of!(Slot, seq), 0);
-        assert_eq!(offset_of!(Slot, frame), 8);
-        assert_eq!(size_of::<Slot>(), 1496);
+        assert_eq!(offset_of!(Slot, data), 8);
+        assert_eq!(offset_of!(Slot, data.frame_number), 8);
+        assert_eq!(offset_of!(Slot, data.frame), 16);
+        assert_eq!(size_of::<SlotData>(), 1496);
+        assert_eq!(size_of::<Slot>(), 1504);
         assert_eq!(align_of::<Slot>(), 8);
 
         assert_eq!(offset_of!(SharedData, header), 0);
         assert_eq!(offset_of!(SharedData, slots), 56);
-        assert_eq!(SHM_SIZE, 4544);
+        assert_eq!(SHM_SIZE, 4568);
         assert_eq!(SHM_SIZE, size_of::<SharedData>());
     }
 
