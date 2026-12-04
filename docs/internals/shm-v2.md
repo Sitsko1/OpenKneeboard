@@ -43,6 +43,10 @@ describe, even when a new writer starts while a reader is mid-read.
 
 ## Attach protocol (writer)
 
+There is exactly one writer per mapping name. This is assumed, not enforced: two concurrent
+writers on one name are unsupported and may produce mixed frames. After attaching, the writer
+re-asserts `FEEDER_ATTACHED` (Release `fetch_or`) on every submit, after `latest` is stored.
+
 Store `gpu_luid`, `session_id`, `feeder_process_id`, `version`, `magic`, then set
 `FEEDER_ATTACHED` in `flags` last (Release). Readers check `FEEDER_ATTACHED` first (Acquire).
 
@@ -73,5 +77,6 @@ Store `gpu_luid`, `session_id`, `feeder_process_id`, `version`, `magic`, then se
 The texture index (`Frame::index`) is the copied slot `frame_number % 2`, as v1 computes it
 from its header; the header `frame_number` may already belong to a newer frame.
 
-A writer killed mid-write leaves `seq` odd: that slot reads as `Torn` until a restarted
-writer (new session) overwrites it.
+Readers never target the slot being written (odd `seq`): `latest` only moves after the slot
+is complete. A stalled or killed writer leaves readers on the last complete frame; a
+restarted writer (new session) overwrites any slot left odd.

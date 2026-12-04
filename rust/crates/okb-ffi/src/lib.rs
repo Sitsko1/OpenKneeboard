@@ -1,8 +1,9 @@
 //! C ABI over `okb-shm` (wire format v2) and `okb-vr`, for the C++ SHM library and test
 //! harness.
 //!
-//! Handles are opaque and `!Send`: use each one only on the thread that created it. Every
-//! entry point aborts the process if the Rust side panics (C++ `fatal()` parity); no unwind
+//! Handles are opaque and may be used from any thread, but calls on one handle must be
+//! externally serialized, except the `*_frame_count` functions (an atomic load), which may
+//! run concurrently with other calls. Every entry point aborts the process if the Rust side panics (C++ `fatal()` parity); no unwind
 //! crosses the ABI. Null handles are a caller bug and also abort, except in the `_free`
 //! functions, which accept null.
 #![allow(unsafe_code)]
@@ -48,8 +49,8 @@ pub const SHM_READ_INCORRECT_GPU: i32 = 1;
 pub const SHM_READ_NO_FEEDER: i32 = 2;
 pub const SHM_READ_NO_LAYERS: i32 = 3;
 pub const SHM_READ_UNUSABLE_HANDLES: i32 = 4;
-/// The frame was being written while it was copied: skip it (keep the last frame) and read
-/// again next time. Never blocks, never retries.
+/// The frame was being written while it was copied: treat it as no frame this time (a rare
+/// one-frame flicker) and read again next time. Never blocks, never retries.
 pub const SHM_READ_TORN: i32 = 5;
 
 /// C++ `Writer::NextFrameInfo`.
@@ -224,11 +225,16 @@ pub unsafe extern "C" fn okb_shm_writer_detach(writer: *mut ShmWriter) {
 /// C++ `Writer::GetFrameCountForMetricsOnly`.
 ///
 /// # Safety
-/// `writer` is a live `OkbShmWriter` on its creating thread.
+/// `writer` is a live `OkbShmWriter`; may run concurrently with other calls on it.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn okb_shm_writer_frame_count(writer: *mut ShmWriter) -> u64 {
-    // SAFETY: forwarded contract.
-    ffi(|| unsafe { handle(writer) }.0.frame_count())
+pub unsafe extern "C" fn okb_shm_writer_frame_count(writer: *const ShmWriter) -> u64 {
+    ffi(|| {
+        // SAFETY: forwarded contract; `frame_count` is an atomic load through `&self`.
+        unsafe { writer.as_ref() }
+            .expect("null okb-ffi handle")
+            .0
+            .frame_count()
+    })
 }
 
 /// `kind` is a C++ `SHM::ConsumerKind` value. Returns null if `kind` is unknown or the SHM is
@@ -341,11 +347,16 @@ pub unsafe extern "C" fn okb_shm_reader_maybe_get(reader: *mut ShmReader, out: *
 /// C++ `Reader::GetFrameCountForMetricsOnly`.
 ///
 /// # Safety
-/// `reader` is a live `OkbShmReader` on its creating thread.
+/// `reader` is a live `OkbShmReader`; may run concurrently with other calls on it.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn okb_shm_reader_frame_count(reader: *mut ShmReader) -> u64 {
-    // SAFETY: forwarded contract.
-    ffi(|| unsafe { handle(reader) }.0.frame_count())
+pub unsafe extern "C" fn okb_shm_reader_frame_count(reader: *const ShmReader) -> u64 {
+    ffi(|| {
+        // SAFETY: forwarded contract; `frame_count` is an atomic load through `&self`.
+        unsafe { reader.as_ref() }
+            .expect("null okb-ffi handle")
+            .0
+            .frame_count()
+    })
 }
 
 /// One `okb_vr::VrLayer`: `layer_index` is the layer's index in the input array.

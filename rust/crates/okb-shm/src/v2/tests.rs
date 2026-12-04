@@ -247,6 +247,24 @@ fn detach_means_no_feeder() {
 }
 
 #[test]
+fn submit_reasserts_feeder_attached() {
+    let names = names("reassert");
+    let mut w = Writer::new(&names, 1).unwrap();
+    let r = reader(&names, 1);
+    submit(&mut w, 1, 0, 0, 0);
+    assert!(r.has_feeder());
+    let (other, _) = latest_slot(&names);
+    // Another handle clears the flag, as a second writer's detach would.
+    other.header().flags.store(0, Ordering::Release);
+    assert!(!r.has_feeder());
+    submit(&mut w, 2, 0, 0, 0);
+    assert!(r.has_feeder());
+    other.header().flags.store(0, Ordering::Release);
+    w.submit_empty_frame();
+    assert!(r.has_feeder());
+}
+
+#[test]
 fn odd_seq_reads_as_torn() {
     let names = names("odd");
     let texture = win32::create_event();

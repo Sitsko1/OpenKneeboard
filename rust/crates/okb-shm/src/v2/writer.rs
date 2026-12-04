@@ -8,7 +8,8 @@ use crate::win32::{session_id, steady_clock_now_ns};
 use crate::wire::{Config, FixedSizeHandle, Frame, HeaderFlags, LayerConfig};
 use crate::{MAX_VIEW_COUNT, Names, NextFrameInfo, SWAPCHAIN_LENGTH};
 
-/// The feeder side of the v2 SHM. One writer per mapping; it never waits on readers.
+/// The feeder side of the v2 SHM. One writer per mapping (assumed, not enforced); it never
+/// waits on readers.
 pub struct Writer {
     shm: Shm,
     pub(super) process_id: u32,
@@ -151,6 +152,11 @@ impl Writer {
         h.frame_number.store(frame_number, Ordering::Release);
         h.heartbeat_ns
             .store(steady_clock_now_ns(), Ordering::Release);
+        if self.attached {
+            // Re-asserted every frame, as v1 did; never before the first slot is published.
+            h.flags
+                .fetch_or(HeaderFlags::FEEDER_ATTACHED, Ordering::Release);
+        }
     }
 
     /// The attach protocol: every field first, `FEEDER_ATTACHED` last.

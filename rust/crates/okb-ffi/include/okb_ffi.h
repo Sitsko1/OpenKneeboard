@@ -2,8 +2,9 @@
  * C ABI over okb-shm (wire format v2) and okb-vr (rust/crates/okb-shm,
  * rust/crates/okb-vr), for the C++ SHM library and test harness.
  *
- * Handles are opaque and not thread-safe: use each one only on the thread
- * that created it. Every function aborts the process if the Rust side panics
+ * Handles are opaque and may be used from any thread, but calls on one handle
+ * must be externally serialized, except the *_frame_count functions, which may
+ * run concurrently with other calls. Every function aborts the process if the Rust side panics
  * (C++ fatal() parity); nothing unwinds across this ABI. Passing a null
  * handle is a caller bug and also aborts, except to the _free functions.
  */
@@ -43,8 +44,8 @@
 #define OkbSHM_READ_UNUSABLE_HANDLES 4
 
 /**
- * The frame was being written while it was copied: skip it (keep the last frame) and read
- * again next time. Never blocks, never retries.
+ * The frame was being written while it was copied: treat it as no frame this time (a rare
+ * one-frame flicker) and read again next time. Never blocks, never retries.
  */
 #define OkbSHM_READ_TORN 5
 
@@ -361,9 +362,9 @@ void okb_shm_writer_detach(struct OkbShmWriter *writer);
  * C++ `Writer::GetFrameCountForMetricsOnly`.
  *
  * # Safety
- * `writer` is a live `OkbShmWriter` on its creating thread.
+ * `writer` is a live `OkbShmWriter`; may run concurrently with other calls on it.
  */
-uint64_t okb_shm_writer_frame_count(struct OkbShmWriter *writer);
+uint64_t okb_shm_writer_frame_count(const struct OkbShmWriter *writer);
 
 /**
  * `kind` is a C++ `SHM::ConsumerKind` value. Returns null if `kind` is unknown or the SHM is
@@ -414,9 +415,9 @@ int32_t okb_shm_reader_maybe_get(struct OkbShmReader *reader, struct OkbFrame *o
  * C++ `Reader::GetFrameCountForMetricsOnly`.
  *
  * # Safety
- * `reader` is a live `OkbShmReader` on its creating thread.
+ * `reader` is a live `OkbShmReader`; may run concurrently with other calls on it.
  */
-uint64_t okb_shm_reader_frame_count(struct OkbShmReader *reader);
+uint64_t okb_shm_reader_frame_count(const struct OkbShmReader *reader);
 
 /**
  * C++ `VRKneeboard`. Free with `okb_vr_kneeboard_free`.

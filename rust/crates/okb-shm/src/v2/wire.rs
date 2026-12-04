@@ -9,7 +9,8 @@ pub const MAGIC: u64 = u64::from_le_bytes(*b"OKBshmV2");
 pub const VERSION: u32 = 2;
 /// `Header::latest` value meaning "no frame published yet".
 pub const NO_SLOT: u32 = u32::MAX;
-/// Frame slots: one being read, one being written, one spare.
+/// Frame slots: `latest` is the readable one, the writer fills the next, the third is spare
+/// (the previous frame).
 pub const SLOT_COUNT: usize = 3;
 
 /// The session fields here are for diagnostics; readers use the copies in `SlotData`.

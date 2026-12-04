@@ -10,8 +10,9 @@ header = """
  * C ABI over okb-shm (wire format v2) and okb-vr (rust/crates/okb-shm,
  * rust/crates/okb-vr), for the C++ SHM library and test harness.
  *
- * Handles are opaque and not thread-safe: use each one only on the thread
- * that created it. Every function aborts the process if the Rust side panics
+ * Handles are opaque and may be used from any thread, but calls on one handle
+ * must be externally serialized, except the *_frame_count functions, which may
+ * run concurrently with other calls. Every function aborts the process if the Rust side panics
  * (C++ fatal() parity); nothing unwinds across this ABI. Passing a null
  * handle is a caller bug and also aborts, except to the _free functions.
  */"""

@@ -68,7 +68,7 @@ Result:
 
 Phase 2a replaced the mutex-based SHM frame transport with the lock-free v2 format ([shm-v2.md](shm-v2.md)), implemented once in Rust (`okb-shm`). The app writes it, and every consumer reads it: the C++ OpenXR layer, the SteamVR overlay and the viewer tools through `okb-ffi`, and the Rust OpenXR layer directly. The v1 format is deleted.
 
-What a tester should see: the kneeboard behaves exactly as before, with both layers, on all three APIs. Killing the app mid-session makes the kneeboard disappear and the game keeps running (before, a hung app could hang the game). Restarting the app brings it back.
+What a tester should see: the kneeboard behaves exactly as before, with both layers, on all three APIs. Closing the app makes the kneeboard disappear. Killing it hard leaves the kneeboard frozen on its last frame (nothing clears the feeder flag, and readers ignore `heartbeat_ns` until Phase 2c); in both cases the game keeps running (before, a hung app could hang the game). Restarting the app brings it back.
 
 Setup: the app and both layers must come from the same dev build (all v2). An older installed OpenKneeboard release uses v1, which has a different mapping name, so a mismatched pair (old app with new layer, or new app with old layer) shows no kneeboard. It must not crash.
 
@@ -78,12 +78,13 @@ For each of `hello_xr -g D3D11`, `-g D3D12` and `-g Vulkan2`:
 
 - [ ] hello_xr starts and renders in the headset with no crash, and the kneeboard is visible, with the same position and size as before Phase 2a.
 - [ ] Page turns and gaze zoom work.
-- [ ] Killing OpenKneeboard mid-session (Task Manager, end task) makes the kneeboard disappear while hello_xr keeps running, with no hang.
+- [ ] Closing OpenKneeboard gracefully (exit from the app) makes the kneeboard disappear while hello_xr keeps running, with no hang.
+- [ ] Killing OpenKneeboard hard (Task Manager, end task): hello_xr keeps running with no hang, and the kneeboard freezes on its last frame (disappearing is Phase 2c's watchdog).
 - [ ] Restarting OpenKneeboard brings the kneeboard back without restarting hello_xr.
 
 Other readers (if available):
 
-- [ ] SteamVR overlay (needs SteamVR): the kneeboard shows in SteamVR, and it disappears and returns when the app is killed and restarted.
+- [ ] SteamVR overlay (needs SteamVR): the kneeboard shows in SteamVR, and it disappears when the app is closed gracefully, freezes on its last frame when the app is killed, and returns live when the app is restarted.
 - [ ] `viewer-d3d11` shows the current kneeboard frame.
 
 Mismatched versions (an older installed release next to the dev build):
