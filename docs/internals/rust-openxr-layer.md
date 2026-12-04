@@ -51,7 +51,7 @@ One 64-bit D3D12 game (for example MSFS 2020 or 2024 in DX12 mode):
 
 - [ ] The game launches in VR, the kneeboard is visible and usable (page turns, gaze zoom), and the game does not crash during 10 minutes of play.
 
-`hello_xr -g Vulkan2` on VDXR (the `hello_xr` in `%LOCALAPPDATA%\okb-hwtest` has no Vulkan support; rebuild it with the Vulkan SDK headers): repeat every `hello_xr` item above. With more than one kneeboard layer, every layer is clamped to the first layer's source rectangle on Vulkan; this is a kept C++ quirk, not a Rust bug.
+`hello_xr -g Vulkan2` on VDXR (use the Vulkan build in `%LOCALAPPDATA%\okb-hwtest\build-vk`): repeat every `hello_xr` item above. With more than one kneeboard layer, every layer is clamped to the first layer's source rectangle on Vulkan; this is a kept C++ quirk, not a Rust bug.
 
 One 64-bit Vulkan OpenXR game (for example X-Plane 12):
 
@@ -64,9 +64,60 @@ Result:
 
 - [ ] Every Rust-run observation matches the C++ run. Record any difference, with a screenshot, before ticking.
 
+## Phase 2a checklist: SHM v2
+
+Phase 2a replaced the mutex-based SHM frame transport with the lock-free v2 format ([shm-v2.md](shm-v2.md)), implemented once in Rust (`okb-shm`). The app writes it, and every consumer reads it: the C++ OpenXR layer, the SteamVR overlay and the viewer tools through `okb-ffi`, and the Rust OpenXR layer directly. The v1 format is deleted.
+
+What a tester should see: the kneeboard behaves exactly as before, with both layers, on all three APIs. Closing the app makes the kneeboard disappear. Killing it hard leaves the kneeboard frozen on its last frame (nothing clears the feeder flag, and readers ignore `heartbeat_ns` until Phase 2c); in both cases the game keeps running (before, a hung app could hang the game). Restarting the app brings it back.
+
+Setup: the app and both layers must come from the same dev build (all v2). An older installed OpenKneeboard release uses v1, which has a different mapping name, so a mismatched pair (old app with new layer, or new app with old layer) shows no kneeboard. It must not crash.
+
+`hello_xr` builds: D3D11 and D3D12 in `%LOCALAPPDATA%\okb-hwtest\build`, Vulkan in `%LOCALAPPDATA%\okb-hwtest\build-vk`. Run each block once with the C++ layer and once with the Rust layer.
+
+For each of `hello_xr -g D3D11`, `-g D3D12` and `-g Vulkan2`:
+
+- [ ] hello_xr starts and renders in the headset with no crash, and the kneeboard is visible, with the same position and size as before Phase 2a.
+- [ ] Page turns and gaze zoom work.
+- [ ] Closing OpenKneeboard gracefully (exit from the app) makes the kneeboard disappear while hello_xr keeps running, with no hang.
+- [ ] Killing OpenKneeboard hard (Task Manager, end task): hello_xr keeps running with no hang, and the kneeboard freezes on its last frame (disappearing is Phase 2c's watchdog).
+- [ ] Restarting OpenKneeboard brings the kneeboard back without restarting hello_xr.
+
+Other readers (if available):
+
+- [ ] SteamVR overlay (needs SteamVR): the kneeboard shows in SteamVR, and it disappears when the app is closed gracefully, freezes on its last frame when the app is killed, and returns live when the app is restarted.
+- [ ] `viewer-d3d11` shows the current kneeboard frame.
+
+Mismatched versions (an older installed release next to the dev build):
+
+- [ ] Old app with the new layer: no kneeboard, no crash in the game.
+- [ ] New app with the old layer: no kneeboard, no crash in the game.
+
 ## Results
 
-Phase 1d (Vulkan): the hardware run is pending.
+Phase 2a: the hardware run is pending (it needs the owner in a headset).
+
+### 2026-12-02: Phase 1d, commit `c7162fcd` (RelWithDebInfo)
+
+Environment: as for Phase 1c. `hello_xr` from OpenXR-SDK-Source `release-1.1.65`, rebuilt with the Vulkan SDK 1.4.363 (`-g Vulkan2`, so `XR_KHR_vulkan_enable2`). `OutputDebugString` was captured for both layers, as for Phase 1c.
+
+`hello_xr -g Vulkan2`:
+
+| Check | C++ | Rust |
+|---|---|---|
+| Exactly one OpenKneeboard JSON enabled | Pass | Pass |
+| Renders, no error | Pass | Pass |
+| Kneeboard visible, same position and size | Pass | Pass (matches C++) |
+| Gaze zoom | Pass | Pass |
+| Recenter moves only the kneeboard | Pass | Pass |
+| App closed mid-session: kneeboard disappears, hello_xr keeps running; returns on restart | Pass | Pass |
+| hello_xr exits cleanly; no crash dump or WER event | Pass | Pass |
+| `xrEndFrame` failures (1 session each) | 0 | 0 |
+
+Both layers created the same 2215x4050 swapchain in `VK_FORMAT_B8G8R8A8_SRGB`. `hello_xr`'s Vulkan renderer does not grow its memory (unlike its D3D12 renderer).
+
+Not run yet: a 64-bit Vulkan OpenXR game (X-Plane 12 is installed for this), including several VR entries and exits in one process; the global-input-layer item, as for Phase 1b.
+
+Result: every Rust observation matched the C++ run.
 
 ### 2026-11-29 to 2026-11-30: Phase 1c, commits `82eeec30` and `7ae2a1d5` (RelWithDebInfo)
 

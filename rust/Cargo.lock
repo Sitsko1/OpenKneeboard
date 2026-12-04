@@ -38,6 +38,7 @@ dependencies = [
 name = "okb-shm"
 version = "0.1.0"
 dependencies = [
+ "okb-shm",
  "serde_json",
  "windows-sys",
 ]

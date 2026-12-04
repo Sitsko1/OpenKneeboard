@@ -4,8 +4,9 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use okb_shm::v2::Reader;
 use okb_shm::wire::Config;
-use okb_shm::{ConsumerKind, Frame, Reader, SWAPCHAIN_LENGTH};
+use okb_shm::{ConsumerKind, Frame, SWAPCHAIN_LENGTH};
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Graphics::Direct3D11::{
     ID3D11Device, ID3D11Device5, ID3D11Fence, ID3D11ShaderResourceView, ID3D11Texture2D,

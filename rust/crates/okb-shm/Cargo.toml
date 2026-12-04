@@ -18,5 +18,15 @@ windows-sys = { version = "0.61", features = [
   "Win32_System_Threading",
 ] }
 
+[features]
+# Test-only hooks for the helper binary and the cross-process tests; never enabled by products.
+test-helpers = []
+
+[[bin]]
+name = "okb-shm-test-writer"
+required-features = ["test-helpers"]
+
 [dev-dependencies]
 serde_json = "1"
+# Enables `test-helpers` for this crate's own tests.
+okb-shm = { path = ".", features = ["test-helpers"] }

@@ -40,6 +40,7 @@ pub const LAYER_IMPL_VERSION: u32 = env_u32(
     (VERSION_MAJOR << 24) | VERSION_MINOR,
 );
 
+/// The v2 names: the C++ app writes only the lock-free v2 format.
 pub fn shm_names() -> okb_shm::Names {
     okb_shm::Names::new(
         REVERSE_DOMAIN,

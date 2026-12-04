@@ -254,6 +254,7 @@ ok_add_library(
   SHM.cpp
   SHM/ActiveConsumers.cpp
 )
+target_include_directories(OpenKneeboard-SHM PRIVATE ../../rust/crates/okb-ffi/include)
 target_link_libraries(
   OpenKneeboard-SHM
   PUBLIC
@@ -267,6 +268,7 @@ target_link_libraries(
   OpenKneeboard-shims
   OpenKneeboard-version
   OpenKneeboard-win32
+  okb_ffi
 )
 
 ok_add_library(

@@ -6,7 +6,6 @@
 // OpenKneeboard repository.
 #include <OpenKneeboard/SHM.hpp>
 #include <OpenKneeboard/SHM/ActiveConsumers.hpp>
-#include <OpenKneeboard/SHM/Wire.hpp>
 #include <OpenKneeboard/VRSettings.hpp>
 #include <OpenKneeboard/json.hpp>
 
@@ -30,29 +29,10 @@ json Entry(json fields) {
 #define F(Type, Member) {#Member, offsetof(Type, Member)}
 
 json ActualLayout() {
-  using SHM::Wire::SharedData;
   using Quirks = VRRenderSettings::Quirks;
   using SHM::ActiveConsumers;
 
   json structs;
-  structs["SharedData"] = Entry<SharedData>({
-    F(SharedData, mMagic),
-    F(SharedData, mGPULUID),
-    F(SharedData, mFrameNumber),
-    F(SharedData, mSessionID),
-    F(SharedData, mFlags),
-    F(SharedData, mFeederProcessID),
-    F(SharedData, mPadding),
-    F(SharedData, mFrames),
-  });
-  structs["Frame"] = Entry<SharedData::Frame>({
-    F(SharedData::Frame, mTexture),
-    F(SharedData::Frame, mFence),
-    F(SharedData::Frame, mReadyReadFenceValue),
-    F(SharedData::Frame, mConfig),
-    F(SharedData::Frame, mLayers),
-    F(SharedData::Frame, mLayerCount),
-  });
   structs["Config"] = Entry<SHM::Config>({
     F(SHM::Config, mGlobalInputLayerID),
     F(SHM::Config, mVR),
@@ -124,8 +104,8 @@ json ActualLayout() {
 }// namespace
 
 TEST(SHMLayout, MatchesManifest) {
-  const auto path =
-    std::filesystem::path {OKB_RUST_DIR} / "crates/okb-shm/layout/shm-v1.json";
+  const auto path = std::filesystem::path {OKB_RUST_DIR}
+    / "crates/okb-shm/layout/shm-payload.json";
   const auto actual = ActualLayout();
 
   if (const auto* update = std::getenv("OKB_UPDATE_SHM_LAYOUT");

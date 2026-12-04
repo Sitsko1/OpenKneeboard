@@ -31,3 +31,6 @@ windows = { version = "0.62", features = [
     "Win32_System_Threading",
 ] }
 
+[dev-dependencies]
+# `tear_latest_for_tests` for the torn-frame test; dev-only, so never in the product.
+okb-shm = { path = "../okb-shm", features = ["test-helpers"] }
