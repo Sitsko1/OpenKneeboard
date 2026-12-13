@@ -1828,6 +1828,11 @@ std::vector<RecordedFrame> RunHarness(
             device->mContext->Signal(shared->mFence.get(), info.mFenceOut),
             "ID3D11DeviceContext4::Signal");
           device->mContext->Flush();
+          // The layer polls the fence and never waits, so the signal must have
+          // landed before the frame is submitted, or a parity run is a race.
+          CheckHR(
+            shared->mFence->SetEventOnCompletion(info.mFenceOut, nullptr),
+            "ID3D11Fence::SetEventOnCompletion");
         }
         writer.SubmitFrame(
           info,
