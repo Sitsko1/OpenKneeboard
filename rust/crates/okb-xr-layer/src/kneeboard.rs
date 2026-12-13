@@ -83,6 +83,10 @@ pub(crate) struct Kneeboard<G: Graphics> {
 
     graphics: G,
 
+    /// The newest frame that finished on the GPU, drawn again while a later one
+    /// is still pending.
+    last_good: Option<okb_shm::Frame>,
+
     /// The quads appended to the game's layers, and the forwarded layer list;
     /// kept until the next call, as in C++.
     quads: Vec<xr::CompositionLayerQuad>,
@@ -170,6 +174,7 @@ impl<G: Graphics> Kneeboard<G> {
             vr: VrKneeboard::new(),
             names: crate::identity::shm_names(),
             graphics,
+            last_good: None,
             quads: Vec::new(),
             layers: Vec::new(),
         }
@@ -199,6 +204,7 @@ impl<G: Graphics> Kneeboard<G> {
             return forward();
         };
         if !reader.has_feeder() {
+            self.last_good = None;
             return forward();
         }
         let read = reader.maybe_get();
@@ -214,6 +220,19 @@ impl<G: Graphics> Kneeboard<G> {
         if frame.layers.is_empty() {
             return forward();
         }
+        // Never wait on the GPU: a pending frame draws the last completed one.
+        let frame = if self.graphics.frame_ready(&frame) {
+            self.last_good = Some(frame.clone());
+            frame
+        } else {
+            match self.last_good.take() {
+                Some(good) if self.graphics.can_redraw(&good) => {
+                    self.last_good = Some(good.clone());
+                    good
+                }
+                _ => return forward(),
+            }
+        };
 
         // C++ `GetSpriteAtlas`.
         let upscale = is_upscaling_enabled(&frame.config, &self.runtime_name);
@@ -429,6 +448,10 @@ mod tests {
     /// Records the frame logic's calls into [`CALLS`]; owns a real SHM reader.
     struct Recording {
         reader: Reader<Box<dyn FnMut()>>,
+        ready: bool,
+        redrawable: bool,
+        /// The `fence_in` of every frame drawn, to tell which frame it was.
+        drawn: Vec<i64>,
     }
 
     impl Graphics for Recording {
@@ -453,8 +476,21 @@ mod tests {
         fn release_on_drop(&mut self) {
             record("release_on_drop");
         }
-        fn render_layers(&mut self, _: u32, _: PixelSize, _: &okb_shm::Frame, _: &[LayerSprite]) {
+        fn render_layers(
+            &mut self,
+            _: u32,
+            _: PixelSize,
+            frame: &okb_shm::Frame,
+            _: &[LayerSprite],
+        ) {
             record("render_layers");
+            self.drawn.push(frame.fence_in);
+        }
+        fn frame_ready(&mut self, _: &okb_shm::Frame) -> bool {
+            self.ready
+        }
+        fn can_redraw(&self, _: &okb_shm::Frame) -> bool {
+            self.redrawable
         }
     }
 
@@ -504,8 +540,8 @@ mod tests {
             .0 as usize as u64
     }
 
-    fn kneeboard(test: &str) -> (Kneeboard<Recording>, Feeder) {
-        let names = Names::new(
+    fn test_names(test: &str) -> Names {
+        Names::new(
             &format!("okb-test.xr-layer.{test}.{}", std::process::id()),
             Version {
                 major: 1,
@@ -513,12 +549,20 @@ mod tests {
                 patch: 0,
                 build: 0,
             },
-        );
-        let feeder = Feeder {
-            writer: Writer::new(&names, LUID).expect("SHM writer"),
+        )
+    }
+
+    fn feeder(names: &Names) -> Feeder {
+        Feeder {
+            writer: Writer::new(names, LUID).expect("SHM writer"),
             texture: event(),
             fence: event(),
-        };
+        }
+    }
+
+    fn kneeboard(test: &str) -> (Kneeboard<Recording>, Feeder) {
+        let names = test_names(test);
+        let feeder = feeder(&names);
         let reader = Reader::new(
             &names,
             ConsumerKind::OpenXrVulkan2,
@@ -539,7 +583,12 @@ mod tests {
             xr::SystemId::from_raw(1),
             xr::Session::from_raw(1),
             "FakeRuntime",
-            || Recording { reader },
+            || Recording {
+                reader,
+                ready: true,
+                redrawable: true,
+                drawn: Vec::new(),
+            },
         );
         (kneeboard, feeder)
     }
@@ -638,5 +687,83 @@ mod tests {
 
         drop(kneeboard);
         assert_eq!(take_order(), ["release_on_drop", "xrDestroySwapchain"]);
+    }
+
+    #[test]
+    fn late_frame_draws_last_good() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("late-draws-last-good");
+        feeder.submit(64);
+        end_frame(&mut kneeboard);
+        take_order();
+
+        kneeboard.graphics.ready = false;
+        feeder.submit(64);
+        end_frame(&mut kneeboard);
+        let drawn = &kneeboard.graphics.drawn;
+        assert_eq!(drawn.len(), 2);
+        assert_eq!(drawn[1], drawn[0]);
+    }
+
+    #[test]
+    fn pending_first_frame_forwards_unmodified() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("pending-first");
+        kneeboard.graphics.ready = false;
+        feeder.submit(64);
+        end_frame(&mut kneeboard);
+        assert_eq!(take_order(), ["session_changed", "on_shm_read"]);
+        assert!(kneeboard.graphics.drawn.is_empty());
+    }
+
+    #[test]
+    fn pending_after_handle_change_draws_nothing() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("pending-handle-change");
+        feeder.submit(64);
+        end_frame(&mut kneeboard);
+
+        kneeboard.graphics.ready = false;
+        kneeboard.graphics.redrawable = false;
+        feeder.submit(64);
+        end_frame(&mut kneeboard);
+        assert_eq!(kneeboard.graphics.drawn.len(), 1);
+    }
+
+    #[test]
+    fn session_change_clears_redraw() {
+        let _g = setup();
+        let test = "session-change";
+        let (mut kneeboard, feeder0) = kneeboard(test);
+        let mut feeder0 = feeder0;
+        feeder0.submit(64);
+        end_frame(&mut kneeboard);
+
+        // The feeder goes away, then a new one starts a new session.
+        drop(feeder0);
+        end_frame(&mut kneeboard);
+        let mut feeder1 = feeder(&test_names(test));
+        kneeboard.graphics.ready = false;
+        feeder1.submit(64);
+        end_frame(&mut kneeboard);
+        assert_eq!(kneeboard.graphics.drawn.len(), 1);
+    }
+
+    #[test]
+    fn ready_frame_replaces_last_good() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("ready-replaces");
+        feeder.submit(64);
+        end_frame(&mut kneeboard);
+        feeder.submit(64);
+        end_frame(&mut kneeboard);
+
+        kneeboard.graphics.ready = false;
+        feeder.submit(64);
+        end_frame(&mut kneeboard);
+        let drawn = &kneeboard.graphics.drawn;
+        assert_eq!(drawn.len(), 3);
+        assert_ne!(drawn[1], drawn[0]);
+        assert_eq!(drawn[2], drawn[1]);
     }
 }

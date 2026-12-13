@@ -56,6 +56,14 @@ impl D3d11Graphics {
 }
 
 impl Graphics for D3d11Graphics {
+    // ponytail: stub until Task 3 (D3D11) / Task 4 (D3D12) / Task 5 (Vulkan) polls the real fence
+    fn frame_ready(&mut self, _: &okb_shm::Frame) -> bool {
+        true
+    }
+    // ponytail: stub until Task 3 (D3D11) / Task 4 (D3D12) / Task 5 (Vulkan) polls the real fence
+    fn can_redraw(&self, _: &okb_shm::Frame) -> bool {
+        true
+    }
     fn shm_reader(&mut self) -> Option<&mut okb_shm::v2::Reader<Box<dyn FnMut()>>> {
         self.shm.as_mut().map(ShmClient::reader)
     }
