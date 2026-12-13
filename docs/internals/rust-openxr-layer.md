@@ -11,7 +11,7 @@ OpenKneeboard ships two OpenXR API layers: the C++ layer (the default) and a Rus
 
 The Rust layer supports **D3D11, D3D12 and Vulkan** (`XR_KHR_vulkan_enable2` only). A Vulkan game must use `XR_KHR_vulkan_enable2` and create its Vulkan instance and device through `xrCreateVulkanInstanceKHR` and `xrCreateVulkanDeviceKHR`; otherwise it gets no kneeboard (with either layer).
 
-> **Warning:** a Vulkan game that creates a second OpenXR Vulkan instance (or device) while the layer is loaded terminates, with **both** the C++ and the Rust layer. This is a kept C++ quirk, to be fixed in Phase 2.
+> **Warning:** with the **C++ layer**, a Vulkan game that creates a second OpenXR Vulkan instance (or device) while the layer is loaded terminates. The Rust layer (Phase 2b) resets its Vulkan state per OpenXR instance, so VR re-entry works; it forwards an unexpected second device or an overlapping second instance unmodified instead of terminating. See [the parity contract](rust-port-parity-contract.md).
 
 ## Selecting the Rust layer
 
@@ -56,7 +56,7 @@ One 64-bit D3D12 game (for example MSFS 2020 or 2024 in DX12 mode):
 One 64-bit Vulkan OpenXR game (for example X-Plane 12):
 
 - [ ] The game launches in VR, the kneeboard is visible and usable (page turns, gaze zoom), and the game does not crash during 10 minutes of play, with each layer.
-- [ ] Entering and leaving VR several times in one game process terminates the game with **both** layers (the second-instance quirk above). Record it; do not treat it as a failure.
+- [ ] Entering and leaving VR several times in one game process terminates the game with the **C++** layer (the second-instance quirk above). Record it; do not treat it as a failure. With the Rust layer see the Phase 2b checklist.
 
 For the comparison, capture `OutputDebugString` for both layers (the C++ layer needs `HKCU\SOFTWARE\Fred Emmott\OpenKneeboard\AlwaysWriteToDebugStream = 1`, DWORD, in Release builds) and compare `xrEndFrame` failures per session.
 
@@ -92,7 +92,32 @@ Mismatched versions (an older installed release next to the dev build):
 - [ ] Old app with the new layer: no kneeboard, no crash in the game.
 - [x] New app with the old layer: no kneeboard, no crash in the game.
 
+## Phase 2b checklist: layer hardening (Rust layer only)
+
+Phase 2b changed the Rust layer only. It never queues a GPU wait on the app's fence or semaphore: it CPU-polls, and when the newest frame is not ready it redraws the last completed frame (or forwards the game's call unmodified). A panic, a poisoned lock or an unexpected runtime state forwards the game's call unmodified and disables the layer for the rest of that OpenXR instance. Vulkan state is per OpenXR instance, so VR re-entry works. A hard-killed app freezes the kneeboard on its last frame and never stalls the game. Use the same dev build and `hello_xr` builds as for Phase 2a, with the Rust layer enabled.
+
+For each of `hello_xr -g D3D11`, `-g D3D12` and `-g Vulkan2`, behaving as in the Phase 2a results table:
+
+- [ ] hello_xr starts and renders in the headset with no crash, and the kneeboard is visible, with the same position and size as before Phase 2b.
+- [ ] Page turns and gaze zoom work.
+- [ ] Closing OpenKneeboard gracefully makes the kneeboard disappear while hello_xr keeps running, with no hang.
+- [ ] Killing OpenKneeboard hard (Task Manager, end task): hello_xr keeps running with no hang, the kneeboard freezes on its last frame, and gaze zoom still works.
+- [ ] Restarting OpenKneeboard brings the kneeboard back without restarting hello_xr.
+- [ ] Under load (for example, a busy GPU or a fast page-turn loop), the kneeboard shows no glitch from a late app frame (a flash, a wrong page, or a stale frame that does not catch up).
+
+One 64-bit Vulkan OpenXR game (X-Plane 12 is installed):
+
+- [ ] Enter and leave VR several times in one game process: the kneeboard returns on every entry, and the game does not crash.
+
+Optional:
+
+- [ ] Suspend OpenKneeboard right after it publishes a frame (for example, with a debugger or Process Explorer): the game keeps running, with the last frame on screen.
+
 ## Results
+
+### Phase 2b: layer hardening (Rust layer)
+
+Pending: hardware run.
 
 ### 2026-12-12: Phase 2a, code at commit `43ac268c` (RelWithDebInfo)
 
