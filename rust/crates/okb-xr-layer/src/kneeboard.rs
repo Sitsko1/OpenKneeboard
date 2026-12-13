@@ -395,6 +395,8 @@ impl<G: Graphics> Kneeboard<G> {
         let mut next_info = info;
         next_info.layers = self.layers.as_ptr();
         next_info.layer_count = self.layers.len() as u32;
+        // Must stay the last fallible step: after a caught panic the R2 guard forwards the
+        // game's original frame info, so a panic past this call would forward the frame twice.
         // SAFETY: `next_info` and the layers it points at live until the call returns.
         let result = unsafe { next_end_frame(session, &next_info) };
         if failed(result) {

@@ -600,7 +600,7 @@ fn vulkan_instance_after_destroy_works() {
 /// G5: a second Vulkan instance before the XR instance is destroyed is
 /// forwarded unmodified; the first keeps its hooks, so the layer stays enabled.
 #[test]
-fn overlapping_vulkan_instances_disable_only_the_new_one() {
+fn overlapping_vulkan_instance_forwards_unmodified() {
     let _g = setup();
     let _chain = create_instance_with(&[c"XR_KHR_vulkan_enable2"]).2;
     let (ret, first) = call_hook("xrCreateVulkanInstanceKHR");

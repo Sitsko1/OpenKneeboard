@@ -104,10 +104,14 @@ For each of `hello_xr -g D3D11`, `-g D3D12` and `-g Vulkan2`, behaving as in the
 - [ ] Killing OpenKneeboard hard (Task Manager, end task): hello_xr keeps running with no hang, the kneeboard freezes on its last frame, and gaze zoom still works.
 - [ ] Restarting OpenKneeboard brings the kneeboard back without restarting hello_xr.
 - [ ] Under load (for example, a busy GPU or a fast page-turn loop), the kneeboard shows no glitch from a late app frame (a flash, a wrong page, or a stale frame that does not catch up).
+- [ ] Capture the debug stream (`OutputDebugString`, for example with DebugView) for every run. A pass needs no `disabled:` line and no unexplained fence-failure line (an open, import or counter-query failure for the app's fence, logged once per frame index and handle).
+- [ ] With the app otherwise idle, turn one page and confirm the kneeboard updates promptly, not one change behind, on D3D11, D3D12 and Vulkan2. The test harness feeder CPU-blocks after Flush, but the real app only queues Signal without Flush, so a late fence shows as the previous frame lingering. The fake runtime cannot check this.
+- [ ] In the Vulkan2 run, confirm the runtime lists `VK_FORMAT_B8G8R8A8_SRGB`: the layer's pre-check disables the layer otherwise, so a `disabled:` line naming the format means the runtime lacks it.
 
 One 64-bit Vulkan OpenXR game (X-Plane 12 is installed):
 
 - [ ] Enter and leave VR several times in one game process: the kneeboard returns on every entry, and the game does not crash.
+- [ ] For each VR entry, record whether the log shows a new `xrCreateApiLayerInstance`. Per-instance Vulkan state only helps a game that creates a new `XrInstance` per entry. A game that keeps its `XrInstance` and creates a new `VkInstance` or `VkDevice` per entry has the layer disabled by the device hook for the rest of the process (no crash). A follow-up (reset to the first-instance state when no kneeboard is live) is only to be built if hardware shows that pattern.
 
 Optional:
 

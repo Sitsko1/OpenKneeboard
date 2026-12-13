@@ -143,9 +143,12 @@ TEST_P(RustLayerIsolation, UnsignaledFenceDoesNotStall) {
 
   const auto frames =
     RunHarnessWithWatchdog(RustLayer, script, std::chrono::seconds {10});
-  ASSERT_EQ(frames.size(), 3);
+  ASSERT_EQ(frames.size(), 3u);
+  EXPECT_EQ(frames[0].mQuads.size(), 1u);
   // The kneeboard stays up on the last good frame.
-  EXPECT_EQ(frames[1].mQuads.size(), 1);
+  EXPECT_EQ(frames[1].mQuads.size(), 1u);
+  // A real signaled fence after the fault recovers.
+  EXPECT_EQ(frames[2].mQuads.size(), 1u);
 }
 
 TEST_P(RustLayerIsolation, UnsignaledFirstFrameForwards) {
