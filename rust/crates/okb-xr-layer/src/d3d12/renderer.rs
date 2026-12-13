@@ -145,7 +145,6 @@ impl Renderer {
                     .Reset(&image.allocator, None)
                     .expect("Reset(list)");
             }
-            self.queue.Wait(frame.fence, frame.fence_in).expect("Wait");
         }
         // ponytail: C++ first binds `frame.mShaderResourceViewHeap` (the SHM reader's
         // SRV heap); the sprite batch binds its own heap, so neither is ported.

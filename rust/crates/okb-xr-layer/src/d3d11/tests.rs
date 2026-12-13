@@ -409,7 +409,7 @@ fn context_state_is_restored() {
 }
 
 /// Signals `fence` to `value` from the GPU and waits (on the CPU) until it lands.
-fn signal(device: &ID3D11Device, fence: &ID3D11Fence, value: u64) {
+pub(crate) fn signal(device: &ID3D11Device, fence: &ID3D11Fence, value: u64) {
     let ctx: ID3D11DeviceContext4 = {
         // SAFETY: plain COM call on a live device.
         let ctx = unsafe { device.GetImmediateContext() }.expect("ctx");

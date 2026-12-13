@@ -31,7 +31,9 @@ const std::filesystem::path RustLayer {OKB_TEST_RUST_LAYER_DLL};
 
 // The APIs whose layer no longer waits on an unsignaled fence; the tests for
 // any other API skip until the fix for it lands and adds it here.
-const std::set<HarnessGraphicsApi> kEnabledApis {HarnessGraphicsApi::D3D11};
+const std::set<HarnessGraphicsApi> kEnabledApis {
+  HarnessGraphicsApi::D3D11,
+  HarnessGraphicsApi::D3D12};
 
 // Runs the harness on a worker thread. On timeout, reports HANG and exits the
 // process, because a thread stuck in a GPU wait cannot be cancelled.

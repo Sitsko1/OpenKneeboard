@@ -2,10 +2,10 @@
 #![allow(unsafe_code)]
 
 use std::mem::{ManuallyDrop, offset_of};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use okb_shm::wire::{Config, Origin, PixelPoint, PixelRect, PixelSize};
-use windows::Win32::Foundation::HANDLE;
+use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
 use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
@@ -13,11 +13,14 @@ use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory2, DXGI_CREATE_FACTORY_FLAGS, IDXGIAdapter, IDXGIFactory4,
 };
 
+use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
+use windows::core::{Owned, PCWSTR};
+
 use super::sprite_batch::SpriteBatch;
 use super::upload::UploadRing;
 use super::{MappedFrame, Renderer, ShmClient, SwapchainImage, SwapchainResources};
 use crate::compose::LayerSprite;
-use crate::d3d11::tests::{frame as shared_frame, shared, warp as warp11};
+use crate::d3d11::tests::{frame as shared_frame, shared, signal, warp as warp11};
 use crate::sprite_batch_layout::BatchData;
 
 /// Four bytes per texel, in the texture's (BGRA) memory order.
@@ -536,16 +539,14 @@ fn completed(fence: &ID3D12Fence) -> u64 {
 }
 
 #[test]
-fn map_opens_d3d11_shared_texture_and_fence() {
+fn map_opens_d3d11_shared_texture() {
     let (device11, _ctx) = warp11();
     let feeder = shared(&device11);
     let (device, queue) = warp12();
     let mut client = ShmClient::new(&device, &queue).expect("SHM reader");
-    let mut raw = shared_frame(&feeder);
-    raw.fence_in = 5;
+    let raw = shared_frame(&feeder);
     let mapped = client.map(&raw);
     assert_eq!(mapped.texture_size, SOURCE_SIZE);
-    assert_eq!(mapped.fence_in, 5);
 }
 
 #[test]
@@ -568,10 +569,7 @@ fn session_change_waits_for_queue_then_drops_cache() {
     let (device, queue) = warp12();
     let mut client = ShmClient::new(&device, &queue).expect("SHM reader");
     let raw = shared_frame(&feeder);
-    let (texture, fence_in) = {
-        let mapped = client.map(&raw);
-        (mapped.texture.clone(), mapped.fence.clone())
-    };
+    let texture = client.map(&raw).texture.clone();
 
     client.session_changed.set(true);
     // GPU work that only finishes once `gate` is signaled from another thread.
@@ -590,7 +588,6 @@ fn session_change_waits_for_queue_then_drops_cache() {
         });
         let mapped = client.map(&raw);
         assert_ne!(mapped.texture, &texture);
-        assert_ne!(mapped.fence, &fence_in);
         assert_eq!(
             completed(&probe),
             1,
@@ -644,7 +641,8 @@ fn drop_if_session_changed_waits_for_queue_and_clears_cache() {
 struct Feeder {
     _setup: Recording,
     texture: ID3D12Resource,
-    fence: ID3D12Fence,
+    /// Held by tests that need work in flight: the queue waits on it before rendering.
+    gate: ID3D12Fence,
     config: Config,
 }
 
@@ -655,7 +653,7 @@ fn feeder(device: &ID3D12Device, queue: &ID3D12CommandQueue, texels: &[Texel; 16
     Feeder {
         _setup: setup,
         texture,
-        fence: fence(device),
+        gate: fence(device),
         config: Config {
             tint: [1.0; 4],
             ..Config::default()
@@ -664,13 +662,11 @@ fn feeder(device: &ID3D12Device, queue: &ID3D12CommandQueue, texels: &[Texel; 16
 }
 
 impl Feeder {
-    fn mapped(&self, fence_in: u64) -> MappedFrame<'_> {
+    fn mapped(&self) -> MappedFrame<'_> {
         MappedFrame {
             config: &self.config,
             texture: &self.texture,
             texture_size: SOURCE_SIZE,
-            fence: &self.fence,
-            fence_in,
         }
     }
 }
@@ -734,39 +730,89 @@ const SPRITE: LayerSprite = LayerSprite {
     opacity: 1.0,
 };
 
+/// A frame whose app fence never signals still renders: the renderer takes no
+/// fence, so it cannot queue a GPU wait on it. A queued wait would stall the
+/// image fence forever; the bounded wait turns that hang into a failure.
 #[test]
-fn render_waits_on_gpu_for_feeder_fence() {
+fn renderer_queues_no_fence_wait() {
+    let (device11, _ctx) = warp11();
+    let a = shared(&device11);
     let (device, queue) = warp12();
+    let mut client = ShmClient::new(&device, &queue).expect("SHM reader");
+    let mut f = shared_frame(&a);
+    f.fence_in = 1; // never signaled
+    assert!(!client.fence_ready(&f));
+
     let feeder = feeder(&device, &queue, &GRADIENT);
     let mut sc = swapchain(&device);
     let mut renderer = Renderer::new(&device, &queue, DXGI_FORMAT_B8G8R8A8_UNORM);
+    renderer.render_layers(&mut sc.resources, 0, &feeder.mapped(), &[SPRITE]);
 
-    let start = Instant::now();
-    renderer.render_layers(&mut sc.resources, 0, &feeder.mapped(1), &[SPRITE]);
-    let elapsed = start.elapsed();
-    let early = completed(&sc.resources.images[0].fence);
-    // Unblock the queue before asserting, so a failure can't hang the drops.
-    // SAFETY: plain COM call on a live fence.
-    unsafe { feeder.fence.Signal(1) }.expect("Signal(feeder)");
-    assert!(elapsed < Duration::from_secs(1), "CPU wait: {elapsed:?}");
-    assert_eq!(early, 0, "rendered before the feeder fence was signaled");
-
-    wait_for(&sc.resources.images[0].fence, 1);
+    let image_fence = &sc.resources.images[0].fence;
+    // SAFETY: valid auto-reset event, closed by `Owned`; live fence.
+    let finished = unsafe {
+        let event = Owned::new(CreateEventW(None, false, false, PCWSTR::null()).expect("event"));
+        image_fence
+            .SetEventOnCompletion(1, *event)
+            .expect("SetEventOnCompletion");
+        WaitForSingleObject(*event, 5000) == WAIT_OBJECT_0
+    };
+    assert!(
+        finished,
+        "render never finished: the queue waits on the app fence"
+    );
     let mut rec = recording(&device);
     let readback = copy_to_readback(&device, &mut rec, &sc.texture);
     submit(&queue, &rec);
     wait_idle(&device, &queue);
-    let out = read(&readback);
-    for y in 0..8 {
-        for x in 0..8 {
-            let expected = if (2..6).contains(&x) && (2..6).contains(&y) {
-                GRADIENT[(y - 2) * 4 + (x - 2)]
-            } else {
-                [0; 4]
-            };
-            assert_eq!(out[y * 8 + x], expected, "at ({x}, {y})");
-        }
+    assert_eq!(read(&readback)[2 * 8 + 2], GRADIENT[0]);
+    // SAFETY: plain COM call on a live fence.
+    assert_eq!(unsafe { a.fence_object.GetCompletedValue() }, 0);
+}
+
+#[test]
+fn fence_ready_rejects_negative() {
+    let (device11, ctx11) = warp11();
+    let a = shared(&device11);
+    signal(&device11, &a.fence_object, 5);
+    drop(ctx11);
+    let (device, queue) = warp12();
+    let mut client = ShmClient::new(&device, &queue).expect("SHM reader");
+    let mut f = shared_frame(&a);
+    for (fence_in, ready) in [(-1, false), (5, true), (6, false), (0, true)] {
+        f.fence_in = fence_in;
+        assert_eq!(client.fence_ready(&f), ready, "fence_in {fence_in}");
     }
+}
+
+#[test]
+fn fence_ready_false_when_fence_cannot_open() {
+    let (device11, _ctx) = warp11();
+    let a = shared(&device11);
+    let (device, queue) = warp12();
+    let mut client = ShmClient::new(&device, &queue).expect("SHM reader");
+    let mut f = shared_frame(&a);
+    f.fence = 0;
+    assert!(!client.fence_ready(&f));
+}
+
+#[test]
+fn can_redraw_false_after_session_change() {
+    let (device11, _ctx) = warp11();
+    let a = shared(&device11);
+    let (device, queue) = warp12();
+    let mut client = ShmClient::new(&device, &queue).expect("SHM reader");
+    let f = shared_frame(&a);
+    assert!(!client.can_redraw(&f), "nothing cached yet");
+    client.fence_ready(&f);
+    client.map(&f);
+    assert!(client.can_redraw(&f));
+    let mut other = shared_frame(&a);
+    other.texture += 4;
+    assert!(!client.can_redraw(&other), "different texture handle");
+    client.session_changed.set(true);
+    client.drop_if_session_changed();
+    assert!(!client.can_redraw(&f));
 }
 
 #[test]
@@ -776,11 +822,11 @@ fn image_fence_advances_per_render() {
     let mut sc = swapchain(&device);
     let mut renderer = Renderer::new(&device, &queue, DXGI_FORMAT_B8G8R8A8_UNORM);
 
-    renderer.render_layers(&mut sc.resources, 0, &feeder.mapped(0), &[SPRITE]);
+    renderer.render_layers(&mut sc.resources, 0, &feeder.mapped(), &[SPRITE]);
     assert_eq!(sc.resources.images[0].fence_value, 1);
     // The caller (xrWaitSwapchainImage) waits before reusing an image.
     wait_for(&sc.resources.images[0].fence, 1);
-    renderer.render_layers(&mut sc.resources, 0, &feeder.mapped(0), &[SPRITE]);
+    renderer.render_layers(&mut sc.resources, 0, &feeder.mapped(), &[SPRITE]);
     assert_eq!(sc.resources.images[0].fence_value, 2);
     wait_for(&sc.resources.images[0].fence, 2);
 }
@@ -791,10 +837,12 @@ fn renderer_drop_idles_queue() {
     let feeder = feeder(&device, &queue, &GRADIENT);
     let mut sc = swapchain(&device);
     let mut renderer = Renderer::new(&device, &queue, DXGI_FORMAT_B8G8R8A8_UNORM);
-    renderer.render_layers(&mut sc.resources, 0, &feeder.mapped(1), &[SPRITE]);
+    // SAFETY: live queue and fence.
+    unsafe { queue.Wait(&feeder.gate, 1) }.expect("Wait(gate)");
+    renderer.render_layers(&mut sc.resources, 0, &feeder.mapped(), &[SPRITE]);
 
     std::thread::scope(|s| {
-        let fence = &feeder.fence;
+        let fence = &feeder.gate;
         s.spawn(move || {
             std::thread::sleep(Duration::from_millis(200));
             // SAFETY: plain COM call on a live fence.
@@ -821,11 +869,13 @@ fn image_drop_waits_for_gpu() {
         texture: _texture,
     } = swapchain(&device);
     let mut renderer = Renderer::new(&device, &queue, DXGI_FORMAT_B8G8R8A8_UNORM);
-    renderer.render_layers(&mut resources, 0, &feeder.mapped(1), &[SPRITE]);
+    // SAFETY: live queue and fence.
+    unsafe { queue.Wait(&feeder.gate, 1) }.expect("Wait(gate)");
+    renderer.render_layers(&mut resources, 0, &feeder.mapped(), &[SPRITE]);
     let image_fence = resources.images[0].fence.clone();
 
     std::thread::scope(|s| {
-        let fence = &feeder.fence;
+        let fence = &feeder.gate;
         s.spawn(move || {
             std::thread::sleep(Duration::from_millis(200));
             // SAFETY: plain COM call on a live fence.
