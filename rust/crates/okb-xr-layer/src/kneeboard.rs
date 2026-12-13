@@ -417,6 +417,11 @@ impl<G: Graphics> Drop for Kneeboard<G> {
     /// members; `~OpenXRVulkanKneeboard` waits on its fences) before
     /// `~OpenXRKneeboard` destroys the spaces and swapchain.
     fn drop(&mut self) {
+        // A panic while unwinding aborts the process: skip the work that can
+        // panic, leaking or freeing early rather than taking the game down.
+        if std::thread::panicking() {
+            return;
+        }
         self.graphics.release_on_drop();
         // SAFETY: our handles; results are ignored, as in C++.
         unsafe {

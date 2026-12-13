@@ -180,6 +180,11 @@ impl ShmClient {
 
 impl Drop for ShmClient {
     fn drop(&mut self) {
+        // A panic while unwinding aborts the process: skip the work that can
+        // panic, leaking or freeing early rather than taking the game down.
+        if std::thread::panicking() {
+            return;
+        }
         self.drop_resources();
     }
 }

@@ -92,6 +92,11 @@ impl Drop for VulkanGraphics {
     /// C++ `~OpenXRVulkanKneeboard`: the renderer and images then drop with no
     /// further wait.
     fn drop(&mut self) {
+        // A panic while unwinding aborts the process: skip the work that can
+        // panic, leaking or freeing early rather than taking the game down.
+        if std::thread::panicking() {
+            return;
+        }
         self.wait_for_all_fences();
     }
 }

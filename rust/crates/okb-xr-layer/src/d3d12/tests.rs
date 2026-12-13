@@ -892,3 +892,21 @@ fn image_drop_waits_for_gpu() {
     // SAFETY: plain COM call on a live device.
     unsafe { device.GetDeviceRemovedReason() }.expect("device removed");
 }
+
+/// A second panic while unwinding aborts the process, so a timed-out image
+/// dropped during a panic must not panic again.
+#[test]
+fn image_drop_while_unwinding_does_not_abort() {
+    let (device, _queue) = warp12();
+    let Swapchain {
+        mut resources,
+        texture: _texture,
+    } = swapchain(&device);
+    // A render that never finishes: nothing signals the fence.
+    resources.images[0].fence_value = 1;
+    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        let _resources = resources;
+        panic!("the first panic");
+    }));
+    assert!(unwound.is_err());
+}
