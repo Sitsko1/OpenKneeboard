@@ -372,7 +372,7 @@ impl<G: Graphics> Kneeboard<G> {
 
     /// C++ `GetHMDPose`.
     fn hmd_pose(&self, display_time: xr::Time) -> Pose {
-        let mut cache = HMD_POSE_CACHE.lock().unwrap();
+        let mut cache = crate::lock(&HMD_POSE_CACHE);
         if display_time.as_nanos() == cache.0 {
             return cache.1;
         }
@@ -748,6 +748,25 @@ mod tests {
         feeder1.submit(64);
         end_frame(&mut kneeboard);
         assert_eq!(kneeboard.graphics.drawn.len(), 1);
+    }
+
+    /// A panic while the HMD pose cache is held poisons it. A later frame must
+    /// still render, not panic (and so disable the layer) again.
+    #[test]
+    fn poisoned_hmd_pose_cache_still_renders() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("poisoned-hmd-pose-cache");
+        let _ = std::thread::spawn(|| {
+            let _cache = HMD_POSE_CACHE.lock();
+            panic!("poisons HMD_POSE_CACHE");
+        })
+        .join();
+        assert!(HMD_POSE_CACHE.is_poisoned());
+
+        feeder.submit(64);
+        end_frame(&mut kneeboard);
+        assert_eq!(kneeboard.graphics.drawn.len(), 1);
+        assert!(!crate::DISABLED.load(std::sync::atomic::Ordering::Relaxed));
     }
 
     #[test]
