@@ -988,20 +988,17 @@ impl TestDevice {
 }
 
 #[test]
-fn map_imports_d3d11_texture_and_fence() {
+fn map_imports_d3d11_texture() {
     let Some(dev) = test_device() else {
         return;
     };
     let (d11, _ctx) = d3d11_on(&dev);
     let feeder = shared(&d11);
     let mut client = shm_client(&dev);
-    let mut raw = shm_frame(&feeder);
-    raw.fence_in = 5;
+    let raw = shm_frame(&feeder);
     let mapped = client.map(&raw);
     assert_ne!(mapped.image_view, vk::ImageView::null());
-    assert_ne!(mapped.semaphore, vk::Semaphore::null());
     assert_eq!(mapped.size, SOURCE_SIZE);
-    assert_eq!(mapped.semaphore_in, 5);
     assert_eq!(mapped.config.tint, [1.0; 4]);
 }
 
@@ -1047,29 +1044,22 @@ fn map_reuses_resources_until_handle_changes() {
     let images = renderer.images_for(&[dev.swapchain_image()]);
 
     let raw_a = shm_frame(&a);
-    let (view, semaphore) = {
-        let mapped = client.map(&raw_a);
-        (mapped.image_view, mapped.semaphore)
-    };
+    let view = client.map(&raw_a).image_view;
     // Quirk kept from C++: the size is cached with the image, so a new
     // `texture_size` for the same handle is ignored.
     let mut resized = shm_frame(&a);
     resized.config.texture_size = TARGET;
     let mapped = client.map(&resized);
-    assert_eq!(
-        (mapped.image_view, mapped.semaphore, mapped.size),
-        (view, semaphore, SOURCE_SIZE)
-    );
+    assert_eq!((mapped.image_view, mapped.size), (view, SOURCE_SIZE));
     assert_eq!(
         render_once(&dev, &mut renderer, &images, &mapped)[2 * 8 + 2],
         RED
     );
 
-    // A new texture handle with the same fence: a new image, the same semaphore.
-    let mut other = shm_frame(&b);
-    other.fence = raw_a.fence;
+    // A new texture handle: a new image.
+    let other = shm_frame(&b);
     let mapped = client.map(&other);
-    assert_eq!(mapped.semaphore, semaphore);
+    assert_ne!(mapped.image_view, view);
     assert_eq!(
         render_once(&dev, &mut renderer, &images, &mapped)[2 * 8 + 2],
         GREEN
@@ -1124,8 +1114,11 @@ fn drop_if_session_changed_waits_for_queue_and_clears_cache() {
     }
 }
 
+/// A frame whose app fence never signals still renders: `MappedFrame` carries
+/// no semaphore, so the submit can't wait on it. A queued wait would stall the
+/// image fence forever; the bounded wait turns that hang into a failure.
 #[test]
-fn render_waits_on_gpu_for_feeder_semaphore() {
+fn submit_has_no_app_semaphore_wait() {
     let Some(dev) = test_device() else {
         return;
     };
@@ -1136,20 +1129,21 @@ fn render_waits_on_gpu_for_feeder_semaphore() {
     let mut renderer = renderer(&dev);
     let images = renderer.images_for(&[dev.swapchain_image()]);
     let mut raw = shm_frame(&feeder);
-    raw.fence_in = 1;
+    raw.fence_in = 1; // never signaled
+    assert!(!client.fence_ready(&raw));
     let mapped = client.map(&raw);
 
-    let start = Instant::now();
     renderer.render_layers(&images[0], TARGET, &mapped, &[SPRITE]);
-    let elapsed = start.elapsed();
-    std::thread::sleep(Duration::from_millis(100));
-    let early = dev.signaled(images[0].fence);
-    // Unblock the queue before asserting, so a failure can't hang the drops.
-    signal(&ctx, &feeder, 1);
-    assert!(elapsed < Duration::from_secs(1), "CPU wait: {elapsed:?}");
-    assert!(!early, "rendered before the feeder fence was signaled");
-
-    renderer.wait_for_all(&images);
+    // SAFETY: live fence.
+    let finished = unsafe {
+        dev.device
+            .wait_for_fences(&[images[0].fence], true, 5_000_000_000)
+    }
+    .is_ok();
+    assert!(
+        finished,
+        "render never finished: the queue waits on the app semaphore"
+    );
     let out = dev.read(images[0].image);
     for y in 0..8 {
         for x in 0..8 {
@@ -1161,6 +1155,67 @@ fn render_waits_on_gpu_for_feeder_semaphore() {
             assert_eq!(out[y * 8 + x], expected, "at ({x}, {y})");
         }
     }
+    // SAFETY: plain query on a live fence.
+    assert_eq!(unsafe { feeder.fence_object.GetCompletedValue() }, 0);
+}
+
+#[test]
+fn fence_ready_rejects_negative() {
+    let Some(dev) = test_device() else {
+        return;
+    };
+    let (d11, ctx) = d3d11_on(&dev);
+    let feeder = shared(&d11);
+    signal(&ctx, &feeder, 5);
+    let start = Instant::now();
+    // SAFETY: plain query on a live fence.
+    while unsafe { feeder.fence_object.GetCompletedValue() } < 5 {
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "signal never landed"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let mut client = shm_client(&dev);
+    let mut raw = shm_frame(&feeder);
+    for (fence_in, ready) in [(-1, false), (5, true), (6, false), (0, true)] {
+        raw.fence_in = fence_in;
+        assert_eq!(client.fence_ready(&raw), ready, "fence_in {fence_in}");
+    }
+}
+
+#[test]
+fn fence_ready_false_when_semaphore_cannot_import() {
+    let Some(dev) = test_device() else {
+        return;
+    };
+    let (d11, _ctx) = d3d11_on(&dev);
+    let feeder = shared(&d11);
+    let mut client = shm_client(&dev);
+    let mut raw = shm_frame(&feeder);
+    raw.fence = 0;
+    assert!(!client.fence_ready(&raw));
+}
+
+#[test]
+fn can_redraw_false_after_session_change() {
+    let Some(dev) = test_device() else {
+        return;
+    };
+    let (d11, _ctx) = d3d11_on(&dev);
+    let feeder = shared(&d11);
+    let mut client = shm_client(&dev);
+    let f = shm_frame(&feeder);
+    assert!(!client.can_redraw(&f), "nothing cached yet");
+    client.fence_ready(&f);
+    client.map(&f);
+    assert!(client.can_redraw(&f));
+    let mut other = shm_frame(&feeder);
+    other.texture += 4;
+    assert!(!client.can_redraw(&other), "different texture handle");
+    client.session_changed.set(true);
+    client.drop_if_session_changed();
+    assert!(!client.can_redraw(&f));
 }
 
 /// Quirk kept from C++: command buffers grow with the swapchain and never shrink.

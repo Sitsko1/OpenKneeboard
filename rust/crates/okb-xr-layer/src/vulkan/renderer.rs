@@ -199,18 +199,12 @@ impl Renderer {
         batch.end();
 
         let fences = [image.fence];
-        let (waits, values) = ([frame.semaphore], [frame.semaphore_in]);
-        let stages = [vk::PipelineStageFlags::ALL_GRAPHICS];
         let cbs = [cb];
-        let mut timeline =
-            vk::TimelineSemaphoreSubmitInfo::default().wait_semaphore_values(&values);
-        let submit = vk::SubmitInfo::default()
-            .push_next(&mut timeline)
-            .wait_semaphores(&waits)
-            .wait_dst_stage_mask(&stages)
-            .command_buffers(&cbs);
-        // SAFETY: the buffer is recording live objects; the fence, queue and
-        // semaphore are live, and the submit's arrays are live locals.
+        // No wait on the app's semaphore: the caller polled it, and a wait
+        // queued on a dead app's semaphore would stall the game's queue.
+        let submit = vk::SubmitInfo::default().command_buffers(&cbs);
+        // SAFETY: the buffer is recording live objects; the fence and queue
+        // are live, and the submit's arrays are live locals.
         unsafe {
             check(d.end_command_buffer(cb), "vkEndCommandBuffer");
             check(d.reset_fences(&fences), "vkResetFences");

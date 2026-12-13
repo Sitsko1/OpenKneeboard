@@ -16,8 +16,6 @@ pub struct MappedFrame<'a> {
     pub config: &'a Config,
     pub image_view: vk::ImageView,
     pub size: PixelSize,
-    pub semaphore: vk::Semaphore,
-    pub semaphore_in: u64,
 }
 
 /// C++ `FrameVulkanResources`.
@@ -47,6 +45,7 @@ pub struct ShmClient {
     external_memory: ash::khr::external_memory_win32::Device,
     bind_memory2: ash::khr::bind_memory2::Device,
     external_semaphore: ash::khr::external_semaphore_win32::Device,
+    timeline: ash::khr::timeline_semaphore::Device,
     frames: [CachedResources; SWAPCHAIN_LENGTH],
 }
 
@@ -115,6 +114,7 @@ impl ShmClient {
             external_memory: ash::khr::external_memory_win32::Device::new(instance, device),
             bind_memory2: ash::khr::bind_memory2::Device::new(instance, device),
             external_semaphore: ash::khr::external_semaphore_win32::Device::new(instance, device),
+            timeline: ash::khr::timeline_semaphore::Device::new(instance, device),
             frames: Default::default(),
         })
     }
@@ -150,14 +150,6 @@ impl ShmClient {
             }
             vk.size = PixelSize::default();
         }
-        if vk.semaphore_handle != frame.fence {
-            vk.semaphore_handle = frame.fence;
-            if let Some(semaphore) = vk.semaphore.take() {
-                // SAFETY: as for the image.
-                unsafe { d.destroy_semaphore(semaphore, alloc) };
-            }
-        }
-
         if vk.image.is_none() {
             // Quirk kept from C++: the size is the frame's config, not
             // queried from the texture.
@@ -189,19 +181,53 @@ impl ShmClient {
             )
         });
 
-        if self.frames[index].semaphore.is_none() {
-            let semaphore = self.import_semaphore(self.frames[index].semaphore_handle);
-            self.frames[index].semaphore = Some(semaphore);
-        }
         let vk = &self.frames[index];
 
         MappedFrame {
             config: &frame.config,
             image_view,
             size: vk.size,
-            semaphore: vk.semaphore.expect("imported above"),
-            semaphore_in: frame.fence_in as u64,
         }
+    }
+
+    /// Imports and caches the frame's timeline semaphore and polls it; never
+    /// waits. `false` if it can't be imported or `fence_in` is negative.
+    pub fn fence_ready(&mut self, frame: &Frame) -> bool {
+        self.drop_if_session_changed();
+        let index = usize::from(frame.index);
+        if self.frames[index].semaphore_handle != frame.fence {
+            let vk = &mut self.frames[index];
+            vk.semaphore_handle = frame.fence;
+            if let Some(semaphore) = vk.semaphore.take() {
+                // SAFETY: from this device with this allocator; never queued
+                // on, so no GPU work uses it.
+                unsafe {
+                    self.device
+                        .destroy_semaphore(semaphore, self.allocator.as_ref());
+                }
+            }
+        }
+        if self.frames[index].semaphore.is_none() {
+            self.frames[index].semaphore = self.import_semaphore(frame.fence);
+        }
+        let Some(semaphore) = self.frames[index].semaphore else {
+            return false;
+        };
+        u64::try_from(frame.fence_in).is_ok_and(|v| {
+            // SAFETY: plain query on a live timeline semaphore.
+            unsafe { self.timeline.get_semaphore_counter_value(semaphore) }
+                .is_ok_and(|counter| counter >= v)
+        })
+    }
+
+    /// `true` only if the image and semaphore cached for `frame.index` are
+    /// still the ones `frame` names, so it can be drawn again.
+    pub fn can_redraw(&self, frame: &Frame) -> bool {
+        let vk = &self.frames[usize::from(frame.index)];
+        vk.image.is_some()
+            && vk.image_handle == frame.texture
+            && vk.semaphore.is_some()
+            && vk.semaphore_handle == frame.fence
     }
 
     /// The `UNDEFINED` image over the feeder's D3D11 texture `handle`, bound
@@ -297,8 +323,9 @@ impl ShmClient {
         }
     }
 
-    /// A timeline semaphore over the feeder's D3D11 fence `handle`.
-    fn import_semaphore(&self, handle: u64) -> vk::Semaphore {
+    /// A timeline semaphore over the feeder's D3D11 fence `handle`; `None`
+    /// if the import fails.
+    fn import_semaphore(&self, handle: u64) -> Option<vk::Semaphore> {
         let (d, alloc) = (&self.device, self.allocator.as_ref());
         let mut timeline =
             vk::SemaphoreTypeCreateInfo::default().semaphore_type(vk::SemaphoreType::TIMELINE);
@@ -312,16 +339,17 @@ impl ShmClient {
                 ),
                 "vkCreateSemaphore",
             );
-            check(
-                self.external_semaphore.import_semaphore_win32_handle(
-                    &vk::ImportSemaphoreWin32HandleInfoKHR::default()
-                        .semaphore(semaphore)
-                        .handle_type(vk::ExternalSemaphoreHandleTypeFlags::D3D11_FENCE)
-                        .handle(handle as vk::HANDLE),
-                ),
-                "vkImportSemaphoreWin32HandleKHR",
+            let imported = self.external_semaphore.import_semaphore_win32_handle(
+                &vk::ImportSemaphoreWin32HandleInfoKHR::default()
+                    .semaphore(semaphore)
+                    .handle_type(vk::ExternalSemaphoreHandleTypeFlags::D3D11_FENCE)
+                    .handle(handle as vk::HANDLE),
             );
-            semaphore
+            if imported.is_err() {
+                d.destroy_semaphore(semaphore, alloc);
+                return None;
+            }
+            Some(semaphore)
         }
     }
 
