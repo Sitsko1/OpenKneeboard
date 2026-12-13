@@ -76,25 +76,53 @@ Setup: the app and both layers must come from the same dev build (all v2). An ol
 
 For each of `hello_xr -g D3D11`, `-g D3D12` and `-g Vulkan2`:
 
-- [ ] hello_xr starts and renders in the headset with no crash, and the kneeboard is visible, with the same position and size as before Phase 2a.
-- [ ] Page turns and gaze zoom work.
-- [ ] Closing OpenKneeboard gracefully (exit from the app) makes the kneeboard disappear while hello_xr keeps running, with no hang.
-- [ ] Killing OpenKneeboard hard (Task Manager, end task): hello_xr keeps running with no hang, and the kneeboard freezes on its last frame (disappearing is Phase 2c's watchdog).
-- [ ] Restarting OpenKneeboard brings the kneeboard back without restarting hello_xr.
+- [x] hello_xr starts and renders in the headset with no crash, and the kneeboard is visible, with the same position and size as before Phase 2a.
+- [x] Page turns and gaze zoom work.
+- [x] Closing OpenKneeboard gracefully (exit from the app) makes the kneeboard disappear while hello_xr keeps running, with no hang.
+- [x] Killing OpenKneeboard hard (Task Manager, end task): hello_xr keeps running with no hang, and the kneeboard freezes on its last frame (disappearing is Phase 2c's watchdog).
+- [x] Restarting OpenKneeboard brings the kneeboard back without restarting hello_xr.
 
 Other readers (if available):
 
 - [ ] SteamVR overlay (needs SteamVR): the kneeboard shows in SteamVR, and it disappears when the app is closed gracefully, freezes on its last frame when the app is killed, and returns live when the app is restarted.
-- [ ] `viewer-d3d11` shows the current kneeboard frame.
+- [x] `viewer-d3d11` shows the current kneeboard frame.
 
 Mismatched versions (an older installed release next to the dev build):
 
 - [ ] Old app with the new layer: no kneeboard, no crash in the game.
-- [ ] New app with the old layer: no kneeboard, no crash in the game.
+- [x] New app with the old layer: no kneeboard, no crash in the game.
 
 ## Results
 
-Phase 2a: the hardware run is pending (it needs the owner in a headset).
+### 2026-12-12: Phase 2a, code at commit `43ac268c` (RelWithDebInfo)
+
+Environment: Quest 3, Virtual Desktop (VDXR active runtime), `hello_xr` from OpenXR-SDK-Source `release-1.1.65`. The app and both layers came from one dev build (`build-tests`, all v2). Exactly one OpenKneeboard layer was enabled for each run, and the loaded DLL path was checked in each `hello_xr` process. The "kill" rows used a hard process kill of `OpenKneeboardApp.exe`; "close" used a normal window close.
+
+| API | Layer | Visible, same position and size | Gaze zoom | Page turns | Close: kneeboard disappears, no hang | Kill: freezes, no hang, zoom works | Restart: returns live, no `hello_xr` restart |
+|---|---|---|---|---|---|---|---|
+| D3D11 | C++ | Pass | Pass | Pass | Pass | Pass | Pass |
+| D3D11 | Rust | Pass | Pass | Pass | Pass | Pass | Pass |
+| D3D12 | C++ | Pass | Pass | Pass | Pass | Pass | Pass |
+| D3D12 | Rust | Pass | Pass | Pass | Pass | Pass | Pass |
+| Vulkan2 | C++ | Pass | Pass | Not verified | Pass | Pass | Pass |
+| Vulkan2 | Rust | Pass | Pass | Not verified | Pass | Pass | Pass |
+
+Page turns on Vulkan2 were not verified: all the kneeboards on that profile were pass-through. Page turns do work through the same v2 path in the D3D11 and D3D12 runs and in the viewer.
+
+Other readers and version mismatch:
+
+| Check | Result |
+|---|---|
+| `OpenKneeboard-Viewer.exe` (kneeboard 5, Quick Start tab) shows the current frame and follows page turns | Pass |
+| SteamVR overlay | Not run (skipped by the owner) |
+| Old installed release (1.12.14) app with the new layer | Not run: the 1.12.14 app crashed at startup (`0xc0000409`, before `hello_xr` was launched). Likely cause, not confirmed: it rejects settings the 1.13 dev build already migrated |
+| New app with the old installed layer (1.12.14) | Pass: the scene rendered, no crash, no kneeboard |
+
+Notes:
+- `hello_xr -g Vulkan2` reports `Responding = false` to Windows from launch, with or without OpenKneeboard running. It is a property of its Vulkan window, not of closing the app. The scene kept animating, so Vulkan results rely on the headset view.
+- No OpenKneeboard or `hello_xr` crash events (WER) during the run. The one crash was the old installed app above; the one other WER entry was a leak report for SteamVR's `steamtours.exe`.
+
+Result: every v2 observation matched between the C++ and Rust layers.
 
 ### 2026-12-02: Phase 1d, commit `c7162fcd` (RelWithDebInfo)
 
