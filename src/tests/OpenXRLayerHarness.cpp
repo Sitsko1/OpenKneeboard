@@ -1823,10 +1823,12 @@ std::vector<RecordedFrame> RunHarness(
         writer.Detach();
       } else {
         const auto info = writer.BeginFrame();
-        CheckHR(
-          device->mContext->Signal(shared->mFence.get(), info.mFenceOut),
-          "ID3D11DeviceContext4::Signal");
-        device->mContext->Flush();
+        if (step.mSignalFence) {
+          CheckHR(
+            device->mContext->Signal(shared->mFence.get(), info.mFenceOut),
+            "ID3D11DeviceContext4::Signal");
+          device->mContext->Flush();
+        }
         writer.SubmitFrame(
           info,
           step.mConfig,

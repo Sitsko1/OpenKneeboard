@@ -32,6 +32,7 @@ add_executable(
   OpenXRLayerLoad_test.cpp
   OpenXRLayerHarness.cpp
   OpenXRLayerParity_test.cpp
+  OpenXRLayerIsolation_test.cpp
   PluginManifest_test.cpp
   VRSettings_test.cpp
   OpenXRLayerRegistry_test.cpp

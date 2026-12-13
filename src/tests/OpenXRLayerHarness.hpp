@@ -37,6 +37,9 @@ struct HarnessStep {
   // step index + 1, so every step gets a fresh pose.
   std::optional<XrTime> mDisplayTime;
   uint32_t mGameLayerCount {1};
+  // false: publish the frame but never signal its fence, as an app that died
+  // or is late with its GPU work would.
+  bool mSignalFence {true};
 };
 
 struct HarnessScript {
