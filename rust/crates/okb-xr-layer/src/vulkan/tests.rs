@@ -6,10 +6,12 @@
 use std::cell::RefCell;
 use std::ffi::{CString, c_char};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use ash::vk;
+use ash::vk::{self, Handle};
 use okb_shm::wire::{Origin, PixelPoint, PixelRect, PixelSize};
+use openxr_sys as xr;
 use windows::Win32::Foundation::{HMODULE, LUID};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
 use windows::Win32::Graphics::Direct3D11::{
@@ -25,9 +27,12 @@ use super::create_info::{
     SPRITE_BATCH_INSTANCE_EXTENSIONS, merged_extensions,
 };
 use super::sprite_batch::SpriteBatch;
-use super::{MappedFrame, Renderer, ShmClient, SwapchainImage};
+use super::{MappedFrame, Renderer, ShmClient, SwapchainImage, VulkanGraphics};
+use crate::Next;
 use crate::compose::LayerSprite;
 use crate::d3d11::tests::{Shared, frame as shared_frame, shared};
+use crate::graphics::Graphics;
+use crate::test_support::{CALLS, FAKE_INSTANCE, fake_get_instance_proc_addr, setup};
 
 /// Four bytes per texel, in the image's (BGRA) memory order.
 type Texel = [u8; 4];
@@ -1242,4 +1247,83 @@ fn command_buffers_grow_and_are_reused() {
         buffers[..2]
     );
     assert_eq!(renderer.command_buffer_count(), 3);
+}
+
+// --- The session kneeboard's Vulkan graphics on unknown runtime state ---
+
+const SESSION: xr::Session = xr::Session::NULL;
+const SRGB: i64 = vk::Format::B8G8R8A8_SRGB.as_raw() as i64;
+
+/// The layer's Vulkan graphics on the test device, with the fake runtime
+/// listing `formats` and one swapchain image.
+fn graphics(dev: &TestDevice, formats: &[i64]) -> (VulkanGraphics, Next) {
+    let image = dev.swapchain_image().as_raw();
+    CALLS.with_borrow_mut(|c| {
+        c.swapchain_formats = formats.to_vec();
+        c.vk_swapchain_images = vec![image];
+    });
+    let binding = xr::GraphicsBindingVulkanKHR {
+        ty: xr::StructureType::GRAPHICS_BINDING_VULKAN_KHR,
+        next: std::ptr::null(),
+        instance: dev.instance.handle().as_raw() as usize as _,
+        physical_device: dev.physical_device.as_raw() as usize as _,
+        device: dev.device.handle().as_raw() as usize as _,
+        queue_family_index: dev.queue_family_index,
+        queue_index: 0,
+    };
+    let graphics = VulkanGraphics::new(&binding, dev.get_instance_proc_addr, std::ptr::null());
+    // SAFETY: the fake next layer's entry point, for its fake instance.
+    let next = unsafe {
+        Next::load(
+            xr::Instance::from_raw(FAKE_INSTANCE),
+            fake_get_instance_proc_addr,
+        )
+    };
+    (graphics, next)
+}
+
+fn disabled() -> bool {
+    crate::DISABLED.load(Ordering::Relaxed)
+}
+
+#[test]
+fn second_swapchain_forwards_and_disables() {
+    let _g = setup();
+    let Some(dev) = test_device() else {
+        return;
+    };
+    let (mut graphics, next) = graphics(&dev, &[SRGB]);
+    assert!(graphics.create_swapchain(&next, SESSION, TARGET).is_some());
+    assert!(!disabled());
+    assert!(graphics.create_swapchain(&next, SESSION, TARGET).is_none());
+    assert!(disabled());
+}
+
+#[test]
+fn release_inactive_swapchain_forwards_and_disables() {
+    let _g = setup();
+    let Some(dev) = test_device() else {
+        return;
+    };
+    let (mut graphics, _next) = graphics(&dev, &[SRGB]);
+    graphics.release_swapchain_resources();
+    assert!(disabled());
+}
+
+/// The runtime does not list `VK_FORMAT_B8G8R8A8_SRGB`: C++ asks for it
+/// anyway; Rust creates no swapchain.
+#[test]
+fn missing_srgb_format_forwards_and_disables() {
+    let _g = setup();
+    let Some(dev) = test_device() else {
+        return;
+    };
+    let rgba = i64::from(vk::Format::R8G8B8A8_SRGB.as_raw());
+    let (mut graphics, next) = graphics(&dev, &[rgba]);
+    assert!(graphics.create_swapchain(&next, SESSION, TARGET).is_none());
+    assert!(disabled());
+    assert!(
+        !CALLS.with_borrow(|c| c.order.contains(&"xrCreateSwapchain")),
+        "created a swapchain"
+    );
 }

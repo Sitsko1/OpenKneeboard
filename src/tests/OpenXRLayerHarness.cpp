@@ -932,7 +932,21 @@ XRAPI_ATTR XrResult XRAPI_CALL xrEnumerateSwapchainFormats(
   if (capacity < available.size()) {
     return XR_ERROR_SIZE_INSUFFICIENT;
   }
-  std::ranges::copy(available, formats);
+  // A Vulkan session lists the VkFormat for each scripted DXGI format, as a
+  // real runtime lists the formats of the session's graphics API.
+  std::ranges::transform(available, formats, [](int64_t format) -> int64_t {
+    if (!gState->mVulkan) {
+      return format;
+    }
+    switch (format) {
+      case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB:
+        return VK_FORMAT_B8G8R8A8_SRGB;
+      case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:
+        return VK_FORMAT_R8G8B8A8_SRGB;
+      default:
+        return format;
+    }
+  });
   return XR_SUCCESS;
 }
 

@@ -14,25 +14,9 @@ use crate::{Next, failed, log};
 
 /// C++ `OpenXRD3D11Kneeboard::GetDXGIFormats`, shared with D3D12 as C++ does: `(texture, render target view)`.
 pub(crate) fn dxgi_formats(next: &Next, session: xr::Session) -> (DXGI_FORMAT, DXGI_FORMAT) {
-    let enumerate = next
-        .enumerate_swapchain_formats
-        .expect("xrEnumerateSwapchainFormats");
-    let mut count = 0;
-    // SAFETY: valid out-pointer; a zero capacity takes no array.
-    if failed(unsafe { enumerate(session, 0, &mut count, ptr::null_mut()) }) {
-        log("Failed to get swapchain format count");
+    let Some(formats) = swapchain_formats(next, session) else {
         return Default::default();
-    }
-    let mut formats = vec![0i64; count as usize];
-    // SAFETY: `formats` holds `count` elements.
-    if failed(unsafe { enumerate(session, count, &mut count, formats.as_mut_ptr()) }) || count == 0
-    {
-        log("Failed to enumerate swapchain formats");
-        return Default::default();
-    }
-    for format in &formats {
-        log(&format!("Runtime supports swapchain format: {format}"));
-    }
+    };
     // The shared texture is `DXGI_FORMAT_B8G8R8A8_UNORM`.
     for (texture, rtv) in [
         (DXGI_FORMAT_B8G8R8A8_UNORM_SRGB, DXGI_FORMAT_B8G8R8A8_UNORM),
@@ -44,6 +28,31 @@ pub(crate) fn dxgi_formats(next: &Next, session: xr::Session) -> (DXGI_FORMAT, D
     }
     let first = DXGI_FORMAT(formats[0] as i32);
     (first, first)
+}
+
+/// The runtime's swapchain formats, logged; `None` (logged) if it lists
+/// none or the call fails.
+pub(crate) fn swapchain_formats(next: &Next, session: xr::Session) -> Option<Vec<i64>> {
+    let enumerate = next
+        .enumerate_swapchain_formats
+        .expect("xrEnumerateSwapchainFormats");
+    let mut count = 0;
+    // SAFETY: valid out-pointer; a zero capacity takes no array.
+    if failed(unsafe { enumerate(session, 0, &mut count, ptr::null_mut()) }) {
+        log("Failed to get swapchain format count");
+        return None;
+    }
+    let mut formats = vec![0i64; count as usize];
+    // SAFETY: `formats` holds `count` elements.
+    if failed(unsafe { enumerate(session, count, &mut count, formats.as_mut_ptr()) }) || count == 0
+    {
+        log("Failed to enumerate swapchain formats");
+        return None;
+    }
+    for format in &formats {
+        log(&format!("Runtime supports swapchain format: {format}"));
+    }
+    Some(formats)
 }
 
 /// `xrCreateSwapchain` plus the image count. Logs and returns `None` as C++ does;

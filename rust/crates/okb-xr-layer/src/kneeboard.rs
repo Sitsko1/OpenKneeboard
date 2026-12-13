@@ -44,7 +44,18 @@ static HMD_POSE_CACHE: Mutex<(i64, Pose)> = Mutex::new((0, POSE_DEFAULT));
 
 /// C++ `check_xrresult`: `fatal()` on failure.
 fn check(result: xr::Result, what: &str) {
-    assert!(!failed(result), "OpenXR call failed: {what}: {result:?}");
+    if let Err(reason) = checked(result, what) {
+        panic!("{reason}");
+    }
+}
+
+/// [`check`] without the panic, for the frame path (R5).
+fn checked(result: xr::Result, what: &str) -> Result<(), String> {
+    if failed(result) {
+        Err(format!("OpenXR call failed: {what}: {result:?}"))
+    } else {
+        Ok(())
+    }
 }
 
 /// C++ `GetXrPosef`.
@@ -180,11 +191,13 @@ impl<G: Graphics> Kneeboard<G> {
         }
     }
 
-    /// C++ `OpenXRKneeboard::xrEndFrame`.
+    /// C++ `OpenXRKneeboard::xrEndFrame`. Where C++ terminates on a failed
+    /// swapchain or OpenXR call, or an atlas index past its atlas, this
+    /// disables the layer and forwards the game's call unmodified (R5).
     ///
     /// # Panics
-    /// Where C++ terminates: a failed swapchain call, an SHM handle
-    /// duplication failure, an atlas that does not fit, an out-of-range index.
+    /// Where C++ terminates and R5 does not cover it: an SHM handle
+    /// duplication failure, an atlas that does not fit.
     pub(crate) fn end_frame(
         &mut self,
         session: xr::Session,
@@ -194,6 +207,11 @@ impl<G: Graphics> Kneeboard<G> {
         let next_end_frame = self.next.end_frame.expect("xrEndFrame");
         // SAFETY: the caller's arguments, passed through.
         let forward = || unsafe { next_end_frame(session, frame_end_info) };
+        // Unknown runtime state: from here on, forward everything unmodified.
+        let disable_and_forward = |reason: &str| {
+            crate::disable(reason);
+            forward()
+        };
         // SAFETY: the game passes a valid `XrFrameEndInfo`.
         let info = unsafe { *frame_end_info };
         if info.layer_count == 0 {
@@ -254,15 +272,23 @@ impl<G: Graphics> Kneeboard<G> {
             self.swapchain = xr::Swapchain::NULL;
         }
         if self.swapchain == xr::Swapchain::NULL {
-            self.swapchain = self
-                .graphics
-                .create_swapchain(&self.next, session, swapchain_size)
-                .expect("Failed to create swapchain");
+            let Some(swapchain) =
+                self.graphics
+                    .create_swapchain(&self.next, session, swapchain_size)
+            else {
+                return disable_and_forward("Failed to create swapchain");
+            };
+            self.swapchain = swapchain;
             self.swapchain_size = swapchain_size;
             log(&format!(
                 "Created {}x{} swapchain",
                 swapchain_size.width, swapchain_size.height
             ));
+        }
+        // The graphics found unknown state (Vulkan: releasing an inactive
+        // swapchain) and disabled the layer.
+        if crate::DISABLED.load(std::sync::atomic::Ordering::Relaxed) {
+            return forward();
         }
 
         let hmd = self.hmd_pose(info.display_time);
@@ -272,14 +298,21 @@ impl<G: Graphics> Kneeboard<G> {
             active_consumers::set_active_in_game_view_id(&self.names, id);
         }
         let atlas = self.atlas.as_ref().expect("no sprite atlas");
-        let Some((quads, sprites)) = compose(
+        let (quads, sprites) = match compose(
             &frame.config,
             &vr_layers,
             atlas,
             self.max_layer_count,
             info.layer_count,
-        ) else {
-            return forward();
+        ) {
+            Ok(Some(composed)) => composed,
+            Ok(None) => return forward(),
+            Err(e) => {
+                return disable_and_forward(&format!(
+                    "atlas index {} past its atlas: a layer was added without a texture size change",
+                    e.index
+                ));
+            }
         };
 
         // SAFETY: the game passes `layer_count` valid layer pointers.
@@ -321,43 +354,43 @@ impl<G: Graphics> Kneeboard<G> {
 
         let mut index = u32::MAX;
         // SAFETY: our swapchain and a valid out-pointer.
-        check(
-            unsafe {
-                self.next
-                    .acquire_swapchain_image
-                    .expect("xrAcquireSwapchainImage")(
-                    self.swapchain, ptr::null(), &mut index
-                )
-            },
-            "xrAcquireSwapchainImage",
-        );
+        let result = unsafe {
+            self.next
+                .acquire_swapchain_image
+                .expect("xrAcquireSwapchainImage")(
+                self.swapchain, ptr::null(), &mut index
+            )
+        };
+        if let Err(reason) = checked(result, "xrAcquireSwapchainImage") {
+            return disable_and_forward(&reason);
+        }
         let wait_info = xr::SwapchainImageWaitInfo {
             ty: xr::StructureType::SWAPCHAIN_IMAGE_WAIT_INFO,
             next: ptr::null(),
             timeout: xr::Duration::INFINITE,
         };
         // SAFETY: our swapchain and a valid wait info.
-        check(
-            unsafe {
-                self.next
-                    .wait_swapchain_image
-                    .expect("xrWaitSwapchainImage")(self.swapchain, &wait_info)
-            },
-            "xrWaitSwapchainImage",
-        );
+        let result = unsafe {
+            self.next
+                .wait_swapchain_image
+                .expect("xrWaitSwapchainImage")(self.swapchain, &wait_info)
+        };
+        if let Err(reason) = checked(result, "xrWaitSwapchainImage") {
+            return disable_and_forward(&reason);
+        }
 
         self.graphics
             .render_layers(index, self.swapchain_size, &frame, &sprites);
 
         // SAFETY: our swapchain.
-        check(
-            unsafe {
-                self.next
-                    .release_swapchain_image
-                    .expect("xrReleaseSwapchainImage")(self.swapchain, ptr::null())
-            },
-            "xrReleaseSwapchainImage",
-        );
+        let result = unsafe {
+            self.next
+                .release_swapchain_image
+                .expect("xrReleaseSwapchainImage")(self.swapchain, ptr::null())
+        };
+        if let Err(reason) = checked(result, "xrReleaseSwapchainImage") {
+            return disable_and_forward(&reason);
+        }
 
         let mut next_info = info;
         next_info.layers = self.layers.as_ptr();
@@ -455,6 +488,8 @@ mod tests {
     struct Recording {
         reader: Reader<Box<dyn FnMut()>>,
         ready: bool,
+        /// Makes `create_swapchain` return `None`.
+        swapchain_fails: bool,
         redrawable: bool,
         /// The `fence_in` of every frame drawn, to tell which frame it was.
         drawn: Vec<i64>,
@@ -474,7 +509,7 @@ mod tests {
             _: PixelSize,
         ) -> Option<xr::Swapchain> {
             record("create_swapchain");
-            Some(xr::Swapchain::from_raw(0x5c))
+            (!self.swapchain_fails).then(|| xr::Swapchain::from_raw(0x5c))
         }
         fn release_swapchain_resources(&mut self) {
             record("release_swapchain_resources");
@@ -510,6 +545,12 @@ mod tests {
     impl Feeder {
         /// Publishes one VR layer of `side` x `side` pixels.
         fn submit(&mut self, side: u32) {
+            self.submit_layers(side, 1);
+        }
+
+        /// Publishes `count` VR layers of `side` x `side` pixels, on a texture
+        /// of that size.
+        fn submit_layers(&mut self, side: u32, count: u64) {
             let size = PixelSize {
                 width: side,
                 height: side,
@@ -520,21 +561,23 @@ mod tests {
             };
             // Keeps the kneeboard off the real active-consumers SHM.
             config.vr.enable_gaze_input_focus = CBool::FALSE;
-            let layer = LayerConfig {
-                layer_id: 1,
-                vr_enabled: true.into(),
-                vr: VrLayer {
-                    location_on_texture: PixelRect {
-                        size,
-                        ..PixelRect::default()
+            let layers: Vec<_> = (1..=count)
+                .map(|layer_id| LayerConfig {
+                    layer_id,
+                    vr_enabled: true.into(),
+                    vr: VrLayer {
+                        location_on_texture: PixelRect {
+                            size,
+                            ..PixelRect::default()
+                        },
+                        ..VrLayer::default()
                     },
-                    ..VrLayer::default()
-                },
-                ..LayerConfig::default()
-            };
+                    ..LayerConfig::default()
+                })
+                .collect();
             let info = self.writer.begin_frame();
             self.writer
-                .submit_frame(&info, &config, &[layer], self.texture, self.fence);
+                .submit_frame(&info, &config, &layers, self.texture, self.fence);
         }
     }
 
@@ -592,6 +635,7 @@ mod tests {
             || Recording {
                 reader,
                 ready: true,
+                swapchain_fails: false,
                 redrawable: true,
                 drawn: Vec::new(),
             },
@@ -599,7 +643,8 @@ mod tests {
         (kneeboard, feeder)
     }
 
-    fn end_frame(kneeboard: &mut Kneeboard<Recording>) {
+    /// `true` if the game's own frame info was forwarded (unmodified).
+    fn end_frame(kneeboard: &mut Kneeboard<Recording>) -> bool {
         // The fake only forwards the pointer, never dereferences it.
         let game_layer: *const xr::CompositionLayerBaseHeader = ptr::without_provenance(0x10);
         let info = xr::FrameEndInfo {
@@ -612,6 +657,49 @@ mod tests {
         };
         let ret = kneeboard.end_frame(xr::Session::from_raw(1), &info);
         assert_eq!(ret, xr::Result::SUCCESS);
+        CALLS.with_borrow(|c| c.end_frame.last().expect("no xrEndFrame").0 == ptr::from_ref(&info))
+    }
+
+    fn disabled() -> bool {
+        crate::DISABLED.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// The atlas cache key is the texture size only: a frame that adds a layer
+    /// without changing it indexes past the cached atlas (C++ terminates).
+    #[test]
+    fn atlas_overrun_forwards_and_disables() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("atlas-overrun");
+        feeder.submit(64);
+        assert!(!end_frame(&mut kneeboard));
+        assert!(!disabled());
+
+        feeder.submit_layers(64, 2);
+        assert!(end_frame(&mut kneeboard), "not forwarded unmodified");
+        assert!(disabled());
+        assert_eq!(kneeboard.graphics.drawn.len(), 1);
+    }
+
+    #[test]
+    fn failed_swapchain_creation_forwards_and_disables() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("swapchain-fails");
+        kneeboard.graphics.swapchain_fails = true;
+        feeder.submit(64);
+        assert!(end_frame(&mut kneeboard), "not forwarded unmodified");
+        assert!(disabled());
+        assert!(kneeboard.graphics.drawn.is_empty());
+    }
+
+    #[test]
+    fn failed_swapchain_acquire_forwards_and_disables() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("acquire-fails");
+        CALLS.with_borrow_mut(|c| c.acquire_fail = true);
+        feeder.submit(64);
+        assert!(end_frame(&mut kneeboard), "not forwarded unmodified");
+        assert!(disabled());
+        assert!(kneeboard.graphics.drawn.is_empty());
     }
 
     fn take_order() -> Vec<&'static str> {
@@ -771,7 +859,7 @@ mod tests {
         feeder.submit(64);
         end_frame(&mut kneeboard);
         assert_eq!(kneeboard.graphics.drawn.len(), 1);
-        assert!(!crate::DISABLED.load(std::sync::atomic::Ordering::Relaxed));
+        assert!(!disabled());
     }
 
     #[test]

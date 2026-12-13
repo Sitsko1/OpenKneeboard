@@ -48,6 +48,12 @@ pub(crate) struct Calls {
     /// fake's `xrCreateSession`, `xrDestroySession`, `xrDestroyInstance`,
     /// `xrCreateVulkan{Instance,Device}KHR` and `xrGetInstanceProcAddr`.
     pub(crate) forwarded: Vec<(&'static str, usize)>,
+    /// What the fake `xrEnumerateSwapchainFormats` lists.
+    pub(crate) swapchain_formats: Vec<i64>,
+    /// The `VkImage`s the fake `xrEnumerateSwapchainImages` returns.
+    pub(crate) vk_swapchain_images: Vec<u64>,
+    /// Makes the fake `xrAcquireSwapchainImage` fail.
+    pub(crate) acquire_fail: bool,
 }
 
 fn forwarded(function: &'static str, arg: usize) {
@@ -223,8 +229,59 @@ unsafe extern "system" fn fake_acquire_swapchain_image(
     index: *mut u32,
 ) -> xr::Result {
     record("xrAcquireSwapchainImage");
+    if CALLS.with_borrow(|c| c.acquire_fail) {
+        return xr::Result::ERROR_RUNTIME_FAILURE;
+    }
     // SAFETY: the layer passes a valid out-pointer.
     unsafe { *index = 0 };
+    xr::Result::SUCCESS
+}
+
+unsafe extern "system" fn fake_enumerate_swapchain_formats(
+    _: xr::Session,
+    capacity: u32,
+    count: *mut u32,
+    formats: *mut i64,
+) -> xr::Result {
+    let available = CALLS.with_borrow(|c| c.swapchain_formats.clone());
+    // SAFETY: the layer passes a valid count, and `capacity` formats when non-zero.
+    unsafe {
+        *count = available.len() as u32;
+        if capacity as usize >= available.len() {
+            std::ptr::copy_nonoverlapping(available.as_ptr(), formats, available.len());
+        }
+    }
+    xr::Result::SUCCESS
+}
+
+unsafe extern "system" fn fake_create_swapchain(
+    _: xr::Session,
+    _: *const xr::SwapchainCreateInfo,
+    swapchain: *mut xr::Swapchain,
+) -> xr::Result {
+    record("xrCreateSwapchain");
+    // SAFETY: the layer passes a valid out-pointer.
+    unsafe { *swapchain = xr::Swapchain::from_raw(0x5c) };
+    xr::Result::SUCCESS
+}
+
+/// Lists [`Calls::vk_swapchain_images`] as `XrSwapchainImageVulkanKHR`s.
+unsafe extern "system" fn fake_enumerate_swapchain_images(
+    _: xr::Swapchain,
+    capacity: u32,
+    count: *mut u32,
+    images: *mut xr::SwapchainImageBaseHeader,
+) -> xr::Result {
+    let available = CALLS.with_borrow(|c| c.vk_swapchain_images.clone());
+    // SAFETY: the layer passes a valid count, and `capacity` Vulkan image
+    // structs when non-zero.
+    unsafe {
+        *count = available.len() as u32;
+        let images = images.cast::<xr::SwapchainImageVulkanKHR>();
+        for (i, &image) in available.iter().enumerate().take(capacity as usize) {
+            (*images.add(i)).image = image;
+        }
+    }
     xr::Result::SUCCESS
 }
 
@@ -298,6 +355,19 @@ pub(crate) unsafe extern "system" fn fake_get_instance_proc_addr(
             void_fn!(fake_release_swapchain_image, pfn::ReleaseSwapchainImage)
         }
         "xrDestroySwapchain" => void_fn!(fake_destroy_swapchain, pfn::DestroySwapchain),
+        "xrCreateSwapchain" => void_fn!(fake_create_swapchain, pfn::CreateSwapchain),
+        "xrEnumerateSwapchainFormats" => {
+            void_fn!(
+                fake_enumerate_swapchain_formats,
+                pfn::EnumerateSwapchainFormats
+            )
+        }
+        "xrEnumerateSwapchainImages" => {
+            void_fn!(
+                fake_enumerate_swapchain_images,
+                pfn::EnumerateSwapchainImages
+            )
+        }
         "xrLocateSpace" => void_fn!(fake_locate_space, pfn::LocateSpace),
         "xrCreateVulkanInstanceKHR" => {
             void_fn!(fake_create_vulkan_instance, pfn::CreateVulkanInstanceKHR)
