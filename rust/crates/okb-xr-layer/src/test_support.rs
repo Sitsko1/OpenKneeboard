@@ -11,7 +11,7 @@ use ash::vk;
 use openxr_sys as xr;
 use xr::pfn;
 
-use crate::{HAVE_VULKAN_ENABLE2, STATE, VULKAN, VulkanGlobals};
+use crate::{DISABLED, HAVE_VULKAN_ENABLE2, STATE, VULKAN, VulkanGlobals};
 
 pub(crate) const FAKE_INSTANCE: u64 = 0x1234;
 pub(crate) const FAKE_RUNTIME_NAME: &str = "FakeRuntime";
@@ -44,6 +44,14 @@ pub(crate) struct Calls {
     /// The order of the swapchain calls the fake saw, interleaved with what
     /// test `Graphics` implementations record through [`record`].
     pub(crate) order: Vec<&'static str>,
+    /// `(function, its first pointer or handle argument)` for each call to the
+    /// fake's `xrCreateSession`, `xrDestroySession`, `xrDestroyInstance`,
+    /// `xrCreateVulkan{Instance,Device}KHR` and `xrGetInstanceProcAddr`.
+    pub(crate) forwarded: Vec<(&'static str, usize)>,
+}
+
+fn forwarded(function: &'static str, arg: usize) {
+    CALLS.with_borrow_mut(|c| c.forwarded.push((function, arg)));
 }
 
 /// Appends `what` to [`Calls::order`].
@@ -61,10 +69,14 @@ static TEST_LOCK: Mutex<()> = Mutex::new(());
 /// `cargo test`; nextest already isolates tests in processes) and resets it.
 pub(crate) fn setup() -> MutexGuard<'static, ()> {
     let guard = TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    // A test may have poisoned them on purpose.
+    STATE.clear_poison();
+    VULKAN.clear_poison();
     *STATE.lock().unwrap() = None;
     // Tests only: the layer itself never resets this (C++ quirk).
-    *VULKAN.lock().unwrap_or_else(PoisonError::into_inner) = VulkanGlobals::new();
+    *VULKAN.lock().unwrap() = VulkanGlobals::new();
     HAVE_VULKAN_ENABLE2.store(false, Ordering::Relaxed);
+    DISABLED.store(false, Ordering::Relaxed);
     CALLS.with_borrow_mut(|c| *c = Calls::default());
     guard
 }
@@ -86,6 +98,7 @@ unsafe extern "system" fn fake_create_vulkan_instance(
     _: *mut xr::platform::VkInstance,
     _: *mut xr::platform::VkResult,
 ) -> xr::Result {
+    forwarded("xrCreateVulkanInstanceKHR", info as usize);
     // SAFETY: the layer passes a valid create info wrapping a valid
     // `VkInstanceCreateInfo`.
     let names = unsafe {
@@ -111,6 +124,7 @@ unsafe extern "system" fn fake_create_vulkan_device(
     _: *mut xr::platform::VkDevice,
     _: *mut xr::platform::VkResult,
 ) -> xr::Result {
+    forwarded("xrCreateVulkanDeviceKHR", info as usize);
     // SAFETY: the layer passes a valid create info wrapping a valid
     // `VkDeviceCreateInfo` whose `pNext` chain is made of valid structs.
     let (names, chain) = unsafe {
@@ -142,9 +156,10 @@ unsafe extern "system" fn fake_create_vulkan_device(
 
 unsafe extern "system" fn fake_create_session(
     _: xr::Instance,
-    _: *const xr::SessionCreateInfo,
+    info: *const xr::SessionCreateInfo,
     session: *mut xr::Session,
 ) -> xr::Result {
+    forwarded("xrCreateSession", info as usize);
     let n = CALLS.with_borrow_mut(|c| {
         c.create_session += 1;
         c.create_session
@@ -154,12 +169,14 @@ unsafe extern "system" fn fake_create_session(
     xr::Result::SUCCESS
 }
 
-unsafe extern "system" fn fake_destroy_session(_: xr::Session) -> xr::Result {
+unsafe extern "system" fn fake_destroy_session(session: xr::Session) -> xr::Result {
+    forwarded("xrDestroySession", session.into_raw() as usize);
     CALLS.with_borrow_mut(|c| c.destroy_session += 1);
     xr::Result::SUCCESS
 }
 
-unsafe extern "system" fn fake_destroy_instance(_: xr::Instance) -> xr::Result {
+unsafe extern "system" fn fake_destroy_instance(instance: xr::Instance) -> xr::Result {
+    forwarded("xrDestroyInstance", instance.into_raw() as usize);
     CALLS.with_borrow_mut(|c| c.destroy_instance += 1);
     xr::Result::SUCCESS
 }
@@ -168,6 +185,7 @@ unsafe extern "system" fn fake_end_frame(
     _: xr::Session,
     info: *const xr::FrameEndInfo,
 ) -> xr::Result {
+    forwarded("xrEndFrame", info as usize);
     // SAFETY: the test passes a valid `FrameEndInfo`.
     let i = unsafe { &*info };
     CALLS.with_borrow_mut(|c| c.end_frame.push((info, i.layers, i.layer_count)));
@@ -260,6 +278,7 @@ pub(crate) unsafe extern "system" fn fake_get_instance_proc_addr(
     name: *const c_char,
     function: *mut Option<pfn::VoidFunction>,
 ) -> xr::Result {
+    forwarded("xrGetInstanceProcAddr", name as usize);
     // SAFETY: callers pass a NUL-terminated name.
     let name = unsafe { CStr::from_ptr(name) }.to_str().unwrap();
     let f = match name {

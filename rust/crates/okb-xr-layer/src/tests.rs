@@ -291,6 +291,27 @@ fn vulkan_state() -> VulkanXrState {
 
 /// Calls the instance hook's body (not the `guard`ed export) with `extensions`.
 fn create_vulkan_instance_with(extensions: &[&CStr], allocator: *const c_void) -> xr::Result {
+    with_vulkan_instance_info(extensions, allocator, |info| {
+        let (mut vk_instance, mut vk_result) = (ptr::null(), 0);
+        // SAFETY: valid pointers to live locals.
+        unsafe {
+            create_vulkan_instance(
+                xr::Instance::from_raw(FAKE_INSTANCE),
+                info,
+                &mut vk_instance,
+                &mut vk_result,
+                &std::cell::Cell::new(None),
+            )
+        }
+    })
+}
+
+/// Runs `call` with a valid `XrVulkanInstanceCreateInfoKHR` enabling `extensions`.
+fn with_vulkan_instance_info<R>(
+    extensions: &[&CStr],
+    allocator: *const c_void,
+    call: impl FnOnce(*const xr::VulkanInstanceCreateInfoKHR) -> R,
+) -> R {
     let names: Vec<*const c_char> = extensions.iter().map(|e| e.as_ptr()).collect();
     let vk_info = ash::vk::InstanceCreateInfo::default().enabled_extension_names(&names);
     let info = xr::VulkanInstanceCreateInfoKHR {
@@ -302,20 +323,32 @@ fn create_vulkan_instance_with(extensions: &[&CStr], allocator: *const c_void) -
         vulkan_create_info: ptr::from_ref(&vk_info).cast(),
         vulkan_allocator: allocator,
     };
-    let (mut vk_instance, mut vk_result) = (ptr::null(), 0);
-    // SAFETY: valid pointers to live locals.
-    unsafe {
-        create_vulkan_instance(
-            xr::Instance::from_raw(FAKE_INSTANCE),
-            &info,
-            &mut vk_instance,
-            &mut vk_result,
-        )
-    }
+    call(&info)
 }
 
 /// Calls the device hook's body with `extensions` and `p_next`.
 fn create_vulkan_device_with(extensions: &[&CStr], p_next: *const c_void) -> xr::Result {
+    with_vulkan_device_info(extensions, p_next, |info| {
+        let (mut vk_device, mut vk_result) = (ptr::null(), 0);
+        // SAFETY: valid pointers to live locals.
+        unsafe {
+            create_vulkan_device(
+                xr::Instance::from_raw(FAKE_INSTANCE),
+                info,
+                &mut vk_device,
+                &mut vk_result,
+                &std::cell::Cell::new(None),
+            )
+        }
+    })
+}
+
+/// Runs `call` with a valid `XrVulkanDeviceCreateInfoKHR` enabling `extensions`.
+fn with_vulkan_device_info<R>(
+    extensions: &[&CStr],
+    p_next: *const c_void,
+    call: impl FnOnce(*const xr::VulkanDeviceCreateInfoKHR) -> R,
+) -> R {
     let names: Vec<*const c_char> = extensions.iter().map(|e| e.as_ptr()).collect();
     let mut vk_info = ash::vk::DeviceCreateInfo::default().enabled_extension_names(&names);
     vk_info.p_next = p_next;
@@ -329,16 +362,7 @@ fn create_vulkan_device_with(extensions: &[&CStr], p_next: *const c_void) -> xr:
         vulkan_create_info: ptr::from_ref(&vk_info).cast(),
         vulkan_allocator: FAKE_ALLOCATOR,
     };
-    let (mut vk_device, mut vk_result) = (ptr::null(), 0);
-    // SAFETY: valid pointers to live locals.
-    unsafe {
-        create_vulkan_device(
-            xr::Instance::from_raw(FAKE_INSTANCE),
-            &info,
-            &mut vk_device,
-            &mut vk_result,
-        )
-    }
+    call(&info)
 }
 
 #[test]
@@ -612,16 +636,24 @@ fn hooked_functions_resolve_to_the_layer() {
     );
 }
 
-#[test]
-fn second_session_returns_limit_reached() {
-    let _g = setup();
-    let _chain = create_instance().2;
-    let (device, _ctx) = crate::d3d11::tests::warp();
+fn d3d11_binding() -> (
+    xr::GraphicsBindingD3D11KHR,
+    impl Sized, // Keeps the WARP device and context alive.
+) {
+    let (device, ctx) = crate::d3d11::tests::warp();
     let binding = xr::GraphicsBindingD3D11KHR {
         ty: xr::StructureType::GRAPHICS_BINDING_D3D11_KHR,
         next: ptr::null(),
         device: windows::core::Interface::as_raw(&device),
     };
+    (binding, (device, ctx))
+}
+
+#[test]
+fn second_session_returns_limit_reached() {
+    let _g = setup();
+    let _chain = create_instance().2;
+    let (binding, _keep) = d3d11_binding();
     let (ret, session) = create_session(ptr::from_ref(&binding).cast());
     assert_eq!(ret, xr::Result::SUCCESS);
     assert!(has_kneeboard());
@@ -655,4 +687,199 @@ fn shm_names_use_identity() {
             }
         )
     );
+}
+
+fn forwarded() -> Vec<(&'static str, usize)> {
+    CALLS.with_borrow_mut(|c| std::mem::take(&mut c.forwarded))
+}
+
+fn disabled() -> bool {
+    DISABLED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Calls the hooked entry point `name` with valid arguments; returns its
+/// result and the first pointer or handle argument the game passed.
+fn call_hook(name: &str) -> (xr::Result, usize) {
+    let instance = xr::Instance::from_raw(FAKE_INSTANCE);
+    let (mut vk_handle, mut vk_result) = (ptr::null(), 0);
+    match name {
+        "xrCreateSession" => {
+            let info = xr::SessionCreateInfo {
+                ty: xr::StructureType::SESSION_CREATE_INFO,
+                next: ptr::null(),
+                create_flags: xr::SessionCreateFlags::EMPTY,
+                system_id: xr::SystemId::from_raw(1),
+            };
+            let mut session = xr::Session::NULL;
+            // SAFETY: valid pointers to live locals.
+            let ret = unsafe { xr_create_session(instance, &info, &mut session) };
+            (ret, ptr::from_ref(&info) as usize)
+        }
+        "xrDestroySession" => {
+            // SAFETY: plain handle.
+            let ret = unsafe { xr_destroy_session(xr::Session::from_raw(7)) };
+            (ret, 7)
+        }
+        "xrDestroyInstance" => {
+            // SAFETY: plain handle.
+            let ret = unsafe { xr_destroy_instance(instance) };
+            (ret, FAKE_INSTANCE as usize)
+        }
+        "xrEndFrame" => {
+            let info = xr::FrameEndInfo {
+                ty: xr::StructureType::FRAME_END_INFO,
+                next: ptr::null(),
+                display_time: xr::Time::from_nanos(1),
+                environment_blend_mode: xr::EnvironmentBlendMode::OPAQUE,
+                layer_count: 0,
+                layers: ptr::null(),
+            };
+            // SAFETY: valid pointer to a live local.
+            let ret = unsafe { xr_end_frame(xr::Session::from_raw(7), &info) };
+            (ret, ptr::from_ref(&info) as usize)
+        }
+        "xrCreateVulkanInstanceKHR" => with_vulkan_instance_info(&[], ptr::null(), |info| {
+            // SAFETY: valid pointers to live locals.
+            let ret = unsafe {
+                xr_create_vulkan_instance_khr(instance, info, &mut vk_handle, &mut vk_result)
+            };
+            (ret, info as usize)
+        }),
+        "xrCreateVulkanDeviceKHR" => with_vulkan_device_info(&[], ptr::null(), |info| {
+            // SAFETY: valid pointers to live locals.
+            let ret = unsafe {
+                xr_create_vulkan_device_khr(instance, info, &mut vk_handle, &mut vk_result)
+            };
+            (ret, info as usize)
+        }),
+        "xrGetInstanceProcAddr" => {
+            let name = c"xrLocateSpace";
+            let mut f = None;
+            // SAFETY: valid pointers to live locals.
+            let ret = unsafe { xr_get_instance_proc_addr(instance, name.as_ptr(), &mut f) };
+            assert!(f.is_some());
+            (ret, name.as_ptr() as usize)
+        }
+        _ => unreachable!("{name}"),
+    }
+}
+
+/// R2: a panic disables the layer and forwards the game's call exactly once,
+/// with the game's own arguments; the process stays up.
+#[test]
+fn panic_in_each_entry_point_forwards() {
+    for name in [
+        "xrCreateSession",
+        "xrDestroySession",
+        "xrDestroyInstance",
+        "xrEndFrame",
+        "xrCreateVulkanInstanceKHR",
+        "xrCreateVulkanDeviceKHR",
+        "xrGetInstanceProcAddr",
+    ] {
+        let _g = setup();
+        let _chain = create_instance_with(&[c"XR_KHR_vulkan_enable2"]).2;
+        forwarded();
+        crate::fault::inject(name);
+        let (ret, arg) = call_hook(name);
+        assert_eq!(ret, xr::Result::SUCCESS, "{name}");
+        assert_eq!(forwarded(), [(name, arg)], "{name}");
+        assert!(disabled(), "{name}");
+    }
+}
+
+#[test]
+fn disabled_layer_forwards_everything() {
+    let _g = setup();
+    let _chain = create_instance().2;
+    let (binding, _keep) = d3d11_binding();
+    let (ret, session) = create_session(ptr::from_ref(&binding).cast());
+    assert_eq!(ret, xr::Result::SUCCESS);
+    assert!(has_kneeboard());
+
+    crate::fault::inject("xrEndFrame");
+    let game_layer: *const xr::CompositionLayerBaseHeader = ptr::without_provenance(0x10);
+    for _ in 0..3 {
+        CALLS.with_borrow_mut(|c| c.end_frame.clear());
+        end_frame_with_layers(session, &[game_layer]);
+    }
+    assert!(disabled());
+
+    // The hooks now resolve to the next layer's own functions.
+    let (ret, f) = resolve(c"xrEndFrame");
+    assert_eq!(ret, xr::Result::SUCCESS);
+    assert_ne!(f, Some(xr_end_frame as pfn::EndFrame as usize));
+
+    // Destroying the session forwards without touching the kneeboard.
+    forwarded();
+    // SAFETY: plain handle.
+    assert_eq!(unsafe { xr_destroy_session(session) }, xr::Result::SUCCESS);
+    assert_eq!(
+        forwarded(),
+        [("xrDestroySession", session.into_raw() as usize)]
+    );
+    assert_eq!(CALLS.with_borrow(|c| c.destroy_space), 0);
+}
+
+#[test]
+fn new_instance_clears_disabled() {
+    let _g = setup();
+    let _chain = create_instance().2;
+    let (binding, _keep) = d3d11_binding();
+    let (ret, session) = create_session(ptr::from_ref(&binding).cast());
+    assert_eq!(ret, xr::Result::SUCCESS);
+    crate::fault::inject("xrDestroySession");
+    // SAFETY: plain handle.
+    assert_eq!(unsafe { xr_destroy_session(session) }, xr::Result::SUCCESS);
+    assert!(disabled());
+
+    let _chain = create_instance().2;
+    assert!(!disabled());
+    assert_eq!(
+        resolve(c"xrEndFrame"),
+        (
+            xr::Result::SUCCESS,
+            Some(xr_end_frame as pfn::EndFrame as usize)
+        )
+    );
+    // The disabled instance's kneeboard is leaked, not dropped, and does not
+    // block the new instance's session.
+    assert!(!has_kneeboard());
+    assert_eq!(CALLS.with_borrow(|c| c.destroy_space), 0);
+    let (ret, _session) = create_session(ptr::from_ref(&binding).cast());
+    assert_eq!(ret, xr::Result::SUCCESS);
+    assert!(has_kneeboard());
+}
+
+#[test]
+fn poisoned_state_lock_forwards() {
+    let _g = setup();
+    let _chain = create_instance().2;
+    let _ = std::thread::spawn(|| {
+        let _state = STATE.lock().unwrap();
+        panic!("poisons STATE");
+    })
+    .join();
+    assert!(STATE.is_poisoned());
+    end_frame_with_layers(xr::Session::from_raw(1), &[ptr::null(); 2]);
+}
+
+/// A panic in the kneeboard's frame work leaks the kneeboard (no GPU teardown
+/// in an unknown state) and forwards the game's original frame.
+#[test]
+fn panic_in_end_frame_forgets_kneeboard() {
+    let _g = setup();
+    let _chain = create_instance().2;
+    let (binding, _keep) = d3d11_binding();
+    let (ret, session) = create_session(ptr::from_ref(&binding).cast());
+    assert_eq!(ret, xr::Result::SUCCESS);
+    assert!(has_kneeboard());
+
+    crate::fault::inject("Kneeboard::end_frame");
+    let game_layer: *const xr::CompositionLayerBaseHeader = ptr::without_provenance(0x10);
+    end_frame_with_layers(session, &[game_layer]);
+    assert!(disabled());
+    assert!(!has_kneeboard());
+    // `Kneeboard::drop` destroys both spaces: it never ran.
+    assert_eq!(CALLS.with_borrow(|c| c.destroy_space), 0);
 }

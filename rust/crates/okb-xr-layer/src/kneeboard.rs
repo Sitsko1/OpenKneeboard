@@ -190,6 +190,7 @@ impl<G: Graphics> Kneeboard<G> {
         session: xr::Session,
         frame_end_info: *const xr::FrameEndInfo,
     ) -> xr::Result {
+        crate::fault::maybe_panic("Kneeboard::end_frame");
         let next_end_frame = self.next.end_frame.expect("xrEndFrame");
         // SAFETY: the caller's arguments, passed through.
         let forward = || unsafe { next_end_frame(session, frame_end_info) };
