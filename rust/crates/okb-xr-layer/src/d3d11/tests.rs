@@ -447,6 +447,17 @@ fn fence_ready_false_when_fence_cannot_open() {
     let mut f = frame(&a);
     f.fence = 0;
     assert!(!client.fence_ready(&f));
+    assert_eq!(client.fence_log.logged, 1);
+    for _ in 0..3 {
+        assert!(
+            !client.fence_ready(&f),
+            "keeps retrying and returning false"
+        );
+    }
+    assert_eq!(client.fence_log.logged, 1, "repeats are silent");
+    f.fence = u64::MAX;
+    assert!(!client.fence_ready(&f));
+    assert_eq!(client.fence_log.logged, 2, "a new handle logs again");
 }
 
 #[test]

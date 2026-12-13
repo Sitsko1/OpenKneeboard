@@ -4,6 +4,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use crate::fence_log::FenceLog;
 use ash::vk;
 use okb_shm::v2::Reader;
 use okb_shm::wire::{Config, PixelSize};
@@ -47,6 +48,7 @@ pub struct ShmClient {
     external_semaphore: ash::khr::external_semaphore_win32::Device,
     timeline: ash::khr::timeline_semaphore::Device,
     frames: [CachedResources; SWAPCHAIN_LENGTH],
+    pub(super) fence_log: FenceLog,
 }
 
 /// C++ `GetGPULuid`.
@@ -116,6 +118,7 @@ impl ShmClient {
             external_semaphore: ash::khr::external_semaphore_win32::Device::new(instance, device),
             timeline: ash::khr::timeline_semaphore::Device::new(instance, device),
             frames: Default::default(),
+            fence_log: FenceLog::default(),
         })
     }
 
@@ -208,16 +211,28 @@ impl ShmClient {
             }
         }
         if self.frames[index].semaphore.is_none() {
-            self.frames[index].semaphore = self.import_semaphore(frame.fence);
+            match self.import_semaphore(frame.fence) {
+                Ok(semaphore) => self.frames[index].semaphore = Some(semaphore),
+                Err(e) => self
+                    .fence_log
+                    .once("Vulkan", frame, "semaphore import failed", e),
+            }
         }
         let Some(semaphore) = self.frames[index].semaphore else {
             return false;
         };
-        u64::try_from(frame.fence_in).is_ok_and(|v| {
-            // SAFETY: plain query on a live timeline semaphore.
-            unsafe { self.timeline.get_semaphore_counter_value(semaphore) }
-                .is_ok_and(|counter| counter >= v)
-        })
+        let Ok(v) = u64::try_from(frame.fence_in) else {
+            return false;
+        };
+        // SAFETY: plain query on a live timeline semaphore.
+        match unsafe { self.timeline.get_semaphore_counter_value(semaphore) } {
+            Ok(counter) => counter >= v,
+            Err(e) => {
+                self.fence_log
+                    .once("Vulkan", frame, "semaphore counter query failed", e);
+                false
+            }
+        }
     }
 
     /// `true` only if the image and semaphore cached for `frame.index` are
@@ -325,7 +340,7 @@ impl ShmClient {
 
     /// A timeline semaphore over the feeder's D3D11 fence `handle`; `None`
     /// if the import fails.
-    fn import_semaphore(&self, handle: u64) -> Option<vk::Semaphore> {
+    fn import_semaphore(&self, handle: u64) -> Result<vk::Semaphore, vk::Result> {
         let (d, alloc) = (&self.device, self.allocator.as_ref());
         let mut timeline =
             vk::SemaphoreTypeCreateInfo::default().semaphore_type(vk::SemaphoreType::TIMELINE);
@@ -345,11 +360,11 @@ impl ShmClient {
                     .handle_type(vk::ExternalSemaphoreHandleTypeFlags::D3D11_FENCE)
                     .handle(handle as vk::HANDLE),
             );
-            if imported.is_err() {
+            if let Err(e) = imported {
                 d.destroy_semaphore(semaphore, alloc);
-                return None;
+                return Err(e);
             }
-            Some(semaphore)
+            Ok(semaphore)
         }
     }
 

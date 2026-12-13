@@ -1200,6 +1200,19 @@ fn fence_ready_false_when_semaphore_cannot_import() {
     let mut raw = shm_frame(&feeder);
     raw.fence = 0;
     assert!(!client.fence_ready(&raw));
+    assert_eq!(client.fence_log.logged, 1);
+    for _ in 0..3 {
+        assert!(
+            !client.fence_ready(&raw),
+            "keeps retrying and returning false"
+        );
+    }
+    assert_eq!(client.fence_log.logged, 1, "repeats are silent");
+    raw.fence = u64::MAX;
+    assert!(!client.fence_ready(&raw));
+    assert_eq!(client.fence_log.logged, 2, "a new handle logs again");
+    // ponytail: no way to force the counter query to fail on a real device,
+    // so that branch shares the same `FenceLog::once` and is untested.
 }
 
 #[test]

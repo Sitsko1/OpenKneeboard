@@ -19,6 +19,7 @@ pub mod compose;
 pub mod d3d11;
 pub mod d3d12;
 mod fault;
+mod fence_log;
 mod graphics;
 pub mod identity;
 mod kneeboard;

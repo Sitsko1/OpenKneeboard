@@ -4,6 +4,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use crate::fence_log::FenceLog;
 use okb_shm::v2::Reader;
 use okb_shm::wire::{Config, PixelSize};
 use okb_shm::{ConsumerKind, Frame, SWAPCHAIN_LENGTH};
@@ -38,6 +39,7 @@ pub struct ShmClient {
     device: ID3D12Device,
     queue: ID3D12CommandQueue,
     frames: [CachedResources; SWAPCHAIN_LENGTH],
+    pub(super) fence_log: FenceLog,
 }
 
 /// Blocks until `queue` has finished its submitted work (C++ `DropResources`'s wait).
@@ -80,6 +82,7 @@ impl ShmClient {
             device: device.clone(),
             queue: queue.clone(),
             frames: Default::default(),
+            fence_log: FenceLog::default(),
         })
     }
 
@@ -140,9 +143,13 @@ impl ShmClient {
             let opened = unsafe {
                 self.device
                     .OpenSharedHandle(handle(frame.fence), &mut fence)
+            };
+            match opened {
+                Ok(()) => com.fence = fence,
+                Err(e) => self
+                    .fence_log
+                    .once("D3D12", frame, "OpenSharedHandle failed", e),
             }
-            .is_ok();
-            com.fence = fence.filter(|_| opened);
         }
         let Some(fence) = &com.fence else {
             return false;

@@ -4,6 +4,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use crate::fence_log::FenceLog;
 use okb_shm::v2::Reader;
 use okb_shm::wire::Config;
 use okb_shm::{ConsumerKind, Frame, SWAPCHAIN_LENGTH};
@@ -37,6 +38,7 @@ pub struct ShmClient {
     pub(super) session_changed: Rc<Cell<bool>>,
     device: ID3D11Device5,
     frames: [CachedResources; SWAPCHAIN_LENGTH],
+    pub(super) fence_log: FenceLog,
 }
 
 /// The adapter LUID, bit-cast to `u64` as C++ `GetLUID` does.
@@ -70,6 +72,7 @@ impl ShmClient {
             session_changed,
             device: device.cast().expect("ID3D11Device5"),
             frames: Default::default(),
+            fence_log: FenceLog::default(),
         })
     }
 
@@ -132,9 +135,13 @@ impl ShmClient {
             let mut fence = None;
             // SAFETY: the reader owns the handle until the next session change,
             // which also clears this cache; valid out-pointer.
-            let opened =
-                unsafe { self.device.OpenSharedFence(handle(frame.fence), &mut fence) }.is_ok();
-            com.fence = fence.filter(|_| opened);
+            let opened = unsafe { self.device.OpenSharedFence(handle(frame.fence), &mut fence) };
+            match opened {
+                Ok(()) => com.fence = fence,
+                Err(e) => self
+                    .fence_log
+                    .once("D3D11", frame, "OpenSharedFence failed", e),
+            }
         }
         let Some(fence) = &com.fence else {
             return false;
