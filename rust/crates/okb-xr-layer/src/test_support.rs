@@ -11,7 +11,7 @@ use ash::vk;
 use openxr_sys as xr;
 use xr::pfn;
 
-use crate::{DISABLED, HAVE_VULKAN_ENABLE2, STATE, VULKAN, VulkanGlobals};
+use crate::{DISABLED, STATE};
 
 pub(crate) const FAKE_INSTANCE: u64 = 0x1234;
 pub(crate) const FAKE_RUNTIME_NAME: &str = "FakeRuntime";
@@ -71,11 +71,7 @@ pub(crate) fn setup() -> MutexGuard<'static, ()> {
     let guard = TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     // A test may have poisoned them on purpose.
     STATE.clear_poison();
-    VULKAN.clear_poison();
     *STATE.lock().unwrap() = None;
-    // Tests only: the layer itself never resets this (C++ quirk).
-    *VULKAN.lock().unwrap() = VulkanGlobals::new();
-    HAVE_VULKAN_ENABLE2.store(false, Ordering::Relaxed);
     DISABLED.store(false, Ordering::Relaxed);
     CALLS.with_borrow_mut(|c| *c = Calls::default());
     guard

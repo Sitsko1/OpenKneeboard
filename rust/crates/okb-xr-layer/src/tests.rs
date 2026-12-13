@@ -285,8 +285,12 @@ thread_local! {
         std::cell::Cell::new(fake_vk_get_instance_proc_addr);
 }
 
+fn with_vulkan<R>(f: impl FnOnce(&mut VulkanGlobals) -> R) -> R {
+    f(&mut STATE.lock().unwrap().as_mut().unwrap().vulkan)
+}
+
 fn vulkan_state() -> VulkanXrState {
-    VULKAN.lock().unwrap().state
+    with_vulkan(|v| v.state)
 }
 
 /// Calls the instance hook's body (not the `guard`ed export) with `extensions`.
@@ -408,7 +412,7 @@ fn vulkan_session_creates_kneeboard() {
         xr::Result::SUCCESS
     );
     // The device helper records `FAKE_ALLOCATOR`; the real device has none.
-    VULKAN.lock().unwrap().allocator = ptr::null();
+    with_vulkan(|v| v.allocator = ptr::null());
     let binding = xr::GraphicsBindingVulkanKHR {
         ty: xr::StructureType::GRAPHICS_BINDING_VULKAN_KHR,
         next: ptr::null(),
@@ -448,13 +452,14 @@ fn instance_hook_forwards_merged_extensions() {
             "VK_KHR_external_semaphore_capabilities",
         ]
     );
-    let vulkan = VULKAN.lock().unwrap();
-    assert_eq!(vulkan.state, VulkanXrState::VkEnable2Instance);
-    assert_eq!(
-        vulkan.get_instance_proc_addr.map(|f| f as usize),
-        Some(fake_vk_get_instance_proc_addr as xr::platform::VkGetInstanceProcAddr as usize)
-    );
-    assert_eq!(vulkan.allocator.cast(), FAKE_ALLOCATOR);
+    with_vulkan(|vulkan| {
+        assert_eq!(vulkan.state, VulkanXrState::VkEnable2Instance);
+        assert_eq!(
+            vulkan.get_instance_proc_addr.map(|f| f as usize),
+            Some(fake_vk_get_instance_proc_addr as xr::platform::VkGetInstanceProcAddr as usize)
+        );
+        assert_eq!(vulkan.allocator.cast(), FAKE_ALLOCATOR);
+    });
 }
 
 #[test]
@@ -514,9 +519,10 @@ fn device_hook_forwards_merged_extensions_and_features() {
         [vk::TRUE; 5]
     );
     assert_eq!(features2.p_next, ptr::from_mut(&mut vk12).cast());
-    let vulkan = VULKAN.lock().unwrap();
-    assert_eq!(vulkan.state, VulkanXrState::VkEnable2InstanceAndDevice);
-    assert_eq!(vulkan.allocator.cast(), FAKE_ALLOCATOR);
+    with_vulkan(|vulkan| {
+        assert_eq!(vulkan.state, VulkanXrState::VkEnable2InstanceAndDevice);
+        assert_eq!(vulkan.allocator.cast(), FAKE_ALLOCATOR);
+    });
 }
 
 #[test]
@@ -557,26 +563,77 @@ fn device_hook_does_not_transition_on_failure() {
     );
     assert_eq!(vulkan_state(), VulkanXrState::VkEnable2Instance);
     // Nor records the allocator.
-    assert!(VULKAN.lock().unwrap().allocator.is_null());
+    assert!(with_vulkan(|v| v.allocator.is_null()));
 }
 
-fn panic_message(f: impl FnOnce() -> xr::Result) -> String {
-    let payload = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_err();
-    payload.downcast::<String>().map(|s| *s).unwrap()
-}
-
+/// G5: VR re-entry (destroy the XR instance, create another) starts the Vulkan
+/// state over, so the new instance is hooked like the first.
 #[test]
-fn second_vulkan_instance_terminates() {
+fn vulkan_instance_after_destroy_works() {
     let _g = setup();
     let _chain = create_instance_with(&[c"XR_KHR_vulkan_enable2"]).2;
+    assert_eq!(
+        create_vulkan_instance_with(&[], FAKE_ALLOCATOR),
+        xr::Result::SUCCESS
+    );
+    let first = CALLS.with_borrow_mut(|c| std::mem::take(&mut c.vk_instance_extensions));
+    assert!(!first.is_empty());
+    // SAFETY: plain handle.
+    let ret = unsafe { xr_destroy_instance(xr::Instance::from_raw(FAKE_INSTANCE)) };
+    assert_eq!(ret, xr::Result::SUCCESS);
+
+    let _chain = create_instance_with(&[c"XR_KHR_vulkan_enable2"]).2;
+    assert_eq!(vulkan_state(), VulkanXrState::NoVkEnable2);
+    assert!(with_vulkan(|v| v.allocator.is_null()));
     assert_eq!(
         create_vulkan_instance_with(&[], ptr::null()),
         xr::Result::SUCCESS
     );
     assert_eq!(
-        panic_message(|| create_vulkan_instance_with(&[], ptr::null())),
-        "Unexpected state VkEnable2Instance; expected NoVkEnable2 -> VkEnable2Instance"
+        CALLS.with_borrow(|c| c.vk_instance_extensions.clone()),
+        first
     );
+    assert_eq!(vulkan_state(), VulkanXrState::VkEnable2Instance);
+    assert!(!disabled());
+}
+
+/// G5: a second Vulkan instance before the XR instance is destroyed is
+/// forwarded unmodified; the first keeps its hooks, so the layer stays enabled.
+#[test]
+fn overlapping_vulkan_instances_disable_only_the_new_one() {
+    let _g = setup();
+    let _chain = create_instance_with(&[c"XR_KHR_vulkan_enable2"]).2;
+    let (ret, first) = call_hook("xrCreateVulkanInstanceKHR");
+    assert_eq!(ret, xr::Result::SUCCESS);
+    assert_ne!(forwarded(), [("xrCreateVulkanInstanceKHR", first)]);
+
+    let (ret, second) = call_hook("xrCreateVulkanInstanceKHR");
+    assert_eq!(ret, xr::Result::SUCCESS);
+    assert_eq!(forwarded(), [("xrCreateVulkanInstanceKHR", second)]);
+    assert!(CALLS.with_borrow(|c| c.vk_instance_extensions.is_empty()));
+    assert_eq!(vulkan_state(), VulkanXrState::VkEnable2Instance);
+    assert!(!disabled());
+
+    // The first instance's device is still hooked.
+    let (ret, device) = call_hook("xrCreateVulkanDeviceKHR");
+    assert_eq!(ret, xr::Result::SUCCESS);
+    assert_ne!(forwarded(), [("xrCreateVulkanDeviceKHR", device)]);
+    assert_eq!(vulkan_state(), VulkanXrState::VkEnable2InstanceAndDevice);
+}
+
+/// R5: calls the device hook out of sequence; it must forward the game's own
+/// create info and disable the layer, leaving the state as it was.
+fn expect_device_forwarded_unmodified_and_disabled(state: VulkanXrState) {
+    forwarded();
+    CALLS.with_borrow_mut(|c| c.vk_device_extensions.clear());
+    let (ret, info) = call_hook("xrCreateVulkanDeviceKHR");
+    assert_eq!(ret, xr::Result::SUCCESS);
+    assert_eq!(forwarded(), [("xrCreateVulkanDeviceKHR", info)]);
+    assert!(
+        CALLS.with_borrow(|c| c.vk_device_extensions.is_empty() && c.vk_device_chain.is_empty())
+    );
+    assert!(disabled());
+    assert_eq!(vulkan_state(), state);
 }
 
 /// Quirk kept from C++: the instance hook records and transitions even when the
@@ -594,7 +651,7 @@ fn instance_hook_transitions_even_when_next_fails() {
 }
 
 #[test]
-fn second_vulkan_device_terminates() {
+fn second_vulkan_device_forwards_and_disables() {
     let _g = setup();
     let _chain = create_instance_with(&[c"XR_KHR_vulkan_enable2"]).2;
     assert_eq!(
@@ -605,20 +662,14 @@ fn second_vulkan_device_terminates() {
         create_vulkan_device_with(&[], ptr::null()),
         xr::Result::SUCCESS
     );
-    assert_eq!(
-        panic_message(|| create_vulkan_device_with(&[], ptr::null())),
-        "Unexpected state VkEnable2InstanceAndDevice; expected VkEnable2Instance -> VkEnable2InstanceAndDevice"
-    );
+    expect_device_forwarded_unmodified_and_disabled(VulkanXrState::VkEnable2InstanceAndDevice);
 }
 
 #[test]
-fn device_before_instance_terminates() {
+fn device_before_instance_forwards_and_disables() {
     let _g = setup();
     let _chain = create_instance_with(&[c"XR_KHR_vulkan_enable2"]).2;
-    assert_eq!(
-        panic_message(|| create_vulkan_device_with(&[], ptr::null())),
-        "Unexpected state NoVkEnable2; expected VkEnable2Instance -> VkEnable2InstanceAndDevice"
-    );
+    expect_device_forwarded_unmodified_and_disabled(VulkanXrState::NoVkEnable2);
 }
 
 #[test]
