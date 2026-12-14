@@ -25,21 +25,15 @@ macro_rules! check {
 #[test]
 fn layout_matches_manifest() {
     let m: Value = serde_json::from_str(
-        &std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/layout/shm-v1.json"))
-            .expect("manifest readable"),
+        &std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/layout/shm-payload.json"
+        ))
+        .expect("manifest readable"),
     )
     .expect("manifest is JSON");
-    assert_eq!(m["structs"].as_object().unwrap().len(), 13, "struct count");
+    assert_eq!(m["structs"].as_object().unwrap().len(), 11, "struct count");
 
-    check!(m, "SharedData", SharedData, {
-        "mMagic" => magic, "mGPULUID" => gpu_luid, "mFrameNumber" => frame_number,
-        "mSessionID" => session_id, "mFlags" => flags, "mFeederProcessID" => feeder_process_id,
-        "mPadding" => padding, "mFrames" => frames,
-    });
-    check!(m, "Frame", Frame, {
-        "mTexture" => texture, "mFence" => fence, "mReadyReadFenceValue" => ready_read_fence_value,
-        "mConfig" => config, "mLayers" => layers, "mLayerCount" => layer_count,
-    });
     check!(m, "Config", Config, {
         "mGlobalInputLayerID" => global_input_layer_id, "mVR" => vr,
         "mTextureSize" => texture_size, "mTint" => tint,

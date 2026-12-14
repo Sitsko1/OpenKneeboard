@@ -1,7 +1,9 @@
-//! C ABI over `okb-shm` and `okb-vr`, for the C++ test harness.
+//! C ABI over `okb-shm` (wire format v2) and `okb-vr`, for the C++ SHM library and test
+//! harness.
 //!
-//! Handles are opaque and `!Send`: use each one only on the thread that created it. Every
-//! entry point aborts the process if the Rust side panics (C++ `fatal()` parity); no unwind
+//! Handles are opaque and may be used from any thread, but calls on one handle must be
+//! externally serialized, except the `*_frame_count` functions (an atomic load), which may
+//! run concurrently with other calls. Every entry point aborts the process if the Rust side panics (C++ `fatal()` parity); no unwind
 //! crosses the ABI. Null handles are a caller bug and also abort, except in the `_free`
 //! functions, which accept null.
 #![allow(unsafe_code)]
@@ -10,7 +12,7 @@ use std::ffi::{CStr, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use okb_shm::wire::{Config, LayerConfig, PixelRect, PixelSize};
-use okb_shm::{ConsumerKind, FrameError, Names, ReadError, Reader, Version};
+use okb_shm::{ConsumerKind, FrameError, Names, ReadError, Version, v2};
 use okb_vr::{ActiveViewUpdate, Pose, Quat, SpriteAtlas, Vec2, Vec3, VrKneeboard};
 
 /// Capacity of `OkbFrame::layers`. A literal, as cbindgen does not export constants from
@@ -33,41 +35,23 @@ unsafe fn handle<'a, T>(p: *mut T) -> &'a mut T {
 /// SHM object names (`OkbShmNames`).
 pub struct ShmNames(Names);
 
-/// An okb-shm `Writer` plus the lock state of the C++ "Lockable" interface (`OkbShmWriter`).
-pub struct ShmWriter {
-    /// Borrows `*writer`; always dropped before `writer` is freed.
-    guard: Option<okb_shm::WriterGuard<'static>>,
-    /// From `Box::into_raw`; only accessed through `guard` while that is `Some`.
-    writer: *mut okb_shm::Writer,
-}
+/// An okb-shm v2 `Writer` (`OkbShmWriter`).
+pub struct ShmWriter(v2::Writer);
 
-impl ShmWriter {
-    fn guard(&mut self) -> &mut okb_shm::WriterGuard<'static> {
-        self.guard.as_mut().expect("okb-ffi writer is not locked")
-    }
+/// An okb-shm v2 `Reader` (`OkbShmReader`).
+pub struct ShmReader(v2::Reader<Box<dyn FnMut()>>);
 
-    fn set_guard(
-        &mut self,
-        f: impl FnOnce(&'static mut okb_shm::Writer) -> Option<okb_shm::WriterGuard<'static>>,
-    ) -> bool {
-        assert!(self.guard.is_none(), "okb-ffi writer is already locked");
-        // SAFETY: `writer` is live until `Drop`, which drops `guard` first; no other
-        // reference to it exists while `guard` is `None`.
-        self.guard = f(unsafe { &mut *self.writer });
-        self.guard.is_some()
-    }
-}
-
-impl Drop for ShmWriter {
-    fn drop(&mut self) {
-        self.guard = None;
-        // SAFETY: from `Box::into_raw`; the only borrow (`guard`) is gone.
-        drop(unsafe { Box::from_raw(self.writer) });
-    }
-}
-
-/// An okb-shm `Reader` (`OkbShmReader`).
-pub struct ShmReader(Reader<Box<dyn FnMut()>>);
+/// `okb_shm_reader_maybe_get` results (`OkbSHM_READ_*` in C); negative values are
+/// `-(Win32 error)`.
+pub const SHM_READ_OK: i32 = 0;
+/// `Frame::Error::IncorrectGPU`.
+pub const SHM_READ_INCORRECT_GPU: i32 = 1;
+pub const SHM_READ_NO_FEEDER: i32 = 2;
+pub const SHM_READ_NO_LAYERS: i32 = 3;
+pub const SHM_READ_UNUSABLE_HANDLES: i32 = 4;
+/// The frame was being written while it was copied: treat it as no frame this time (a rare
+/// one-frame flicker) and read again next time. Never blocks, never retries.
+pub const SHM_READ_TORN: i32 = 5;
 
 /// C++ `Writer::NextFrameInfo`.
 #[repr(C)]
@@ -89,7 +73,8 @@ pub struct Frame {
     pub index: u8,
 }
 
-/// Returns null if `reverse_domain` is null or not UTF-8. Free with `okb_shm_names_free`.
+/// The v2 names (`Names::v2`). Returns null if `reverse_domain` is null or not UTF-8. Free with
+/// `okb_shm_names_free`.
 ///
 /// # Safety
 /// `reverse_domain` is null or a NUL-terminated string.
@@ -131,7 +116,7 @@ pub unsafe extern "C" fn okb_shm_names_free(names: *mut ShmNames) {
     })
 }
 
-/// Returns null where C++ `Writer::operator bool` is false. Overwrites the SHM header.
+/// Returns null where C++ `Writer::operator bool` is false. Detaches any previous feeder.
 ///
 /// # Safety
 /// `names` is a live `OkbShmNames`; it may be freed once this returns.
@@ -143,17 +128,14 @@ pub unsafe extern "C" fn okb_shm_writer_new(
     ffi(|| {
         // SAFETY: live per the contract.
         let names = unsafe { names.as_ref() }.expect("null okb-ffi handle");
-        match okb_shm::Writer::new(&names.0, gpu_luid) {
-            Some(w) => Box::into_raw(Box::new(ShmWriter {
-                guard: None,
-                writer: Box::into_raw(Box::new(w)),
-            })),
+        match v2::Writer::new(&names.0, gpu_luid) {
+            Some(w) => Box::into_raw(Box::new(ShmWriter(w))),
             None => std::ptr::null_mut(),
         }
     })
 }
 
-/// Releases the lock if held, then detaches (as C++ `~Writer`).
+/// Detaches (as C++ `~Writer`).
 ///
 /// # Safety
 /// `writer` is null or a live `OkbShmWriter` on its creating thread, not used afterward.
@@ -167,48 +149,14 @@ pub unsafe extern "C" fn okb_shm_writer_free(writer: *mut ShmWriter) {
     })
 }
 
-/// Blocks until the SHM mutex is held. Aborts if already locked through this handle.
-///
-/// # Safety
-/// `writer` is a live `OkbShmWriter` on its creating thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn okb_shm_writer_lock(writer: *mut ShmWriter) {
-    // SAFETY: forwarded contract.
-    ffi(|| unsafe { handle(writer) }.set_guard(|w| Some(w.lock())));
-}
-
-/// False if another holder has the SHM mutex. Aborts if already locked through this handle.
-///
-/// # Safety
-/// `writer` is a live `OkbShmWriter` on its creating thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn okb_shm_writer_try_lock(writer: *mut ShmWriter) -> bool {
-    // SAFETY: forwarded contract.
-    ffi(|| unsafe { handle(writer) }.set_guard(|w| w.try_lock()))
-}
-
-/// Aborts if not locked.
-///
-/// # Safety
-/// `writer` is a live `OkbShmWriter` on its creating thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn okb_shm_writer_unlock(writer: *mut ShmWriter) {
-    ffi(|| {
-        // SAFETY: forwarded contract.
-        let w = unsafe { handle(writer) };
-        assert!(w.guard.take().is_some(), "okb-ffi writer is not locked");
-    })
-}
-
-/// Requires the lock (aborts otherwise), as do the writer functions below except
-/// `okb_shm_writer_frame_count`.
+/// A frame with no layers; does not attach the feeder.
 ///
 /// # Safety
 /// `writer` is a live `OkbShmWriter` on its creating thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn okb_shm_writer_submit_empty_frame(writer: *mut ShmWriter) {
     // SAFETY: forwarded contract.
-    ffi(|| unsafe { handle(writer) }.guard().submit_empty_frame());
+    ffi(|| unsafe { handle(writer) }.0.submit_empty_frame());
 }
 
 /// # Safety
@@ -217,7 +165,7 @@ pub unsafe extern "C" fn okb_shm_writer_submit_empty_frame(writer: *mut ShmWrite
 pub unsafe extern "C" fn okb_shm_writer_begin_frame(writer: *mut ShmWriter) -> NextFrameInfo {
     ffi(|| {
         // SAFETY: forwarded contract.
-        let info = unsafe { handle(writer) }.guard().begin_frame();
+        let info = unsafe { handle(writer) }.0.begin_frame();
         NextFrameInfo {
             texture_index: info.texture_index,
             fence_out: info.fence_out,
@@ -261,8 +209,8 @@ pub unsafe extern "C" fn okb_shm_writer_submit_frame(
         };
         // SAFETY: forwarded contract.
         unsafe { handle(writer) }
-            .guard()
-            .submit_frame(info, config, layers, texture, fence);
+            .0
+            .submit_frame(&info, config, layers, texture, fence);
     })
 }
 
@@ -271,30 +219,27 @@ pub unsafe extern "C" fn okb_shm_writer_submit_frame(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn okb_shm_writer_detach(writer: *mut ShmWriter) {
     // SAFETY: forwarded contract.
-    ffi(|| unsafe { handle(writer) }.guard().detach());
+    ffi(|| unsafe { handle(writer) }.0.detach());
 }
 
-/// C++ `Writer::GetFrameCountForMetricsOnly`; works locked or unlocked.
+/// C++ `Writer::GetFrameCountForMetricsOnly`.
 ///
 /// # Safety
-/// `writer` is a live `OkbShmWriter` on its creating thread.
+/// `writer` is a live `OkbShmWriter`; may run concurrently with other calls on it.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn okb_shm_writer_frame_count(writer: *mut ShmWriter) -> u64 {
+pub unsafe extern "C" fn okb_shm_writer_frame_count(writer: *const ShmWriter) -> u64 {
     ffi(|| {
-        // SAFETY: forwarded contract.
-        let w = unsafe { handle(writer) };
-        match &w.guard {
-            Some(g) => g.frame_count(),
-            // SAFETY: unlocked, so nothing else borrows `*writer`; live until `Drop`.
-            None => unsafe { &*w.writer }.frame_count(),
-        }
+        // SAFETY: forwarded contract; `frame_count` is an atomic load through `&self`.
+        unsafe { writer.as_ref() }
+            .expect("null okb-ffi handle")
+            .0
+            .frame_count()
     })
 }
 
 /// `kind` is a C++ `SHM::ConsumerKind` value. Returns null if `kind` is unknown or the SHM is
 /// unavailable. `on_session_changed(ctx)` (nullable) runs on the reader's thread inside
-/// `okb_shm_reader_maybe_get`, with the SHM mutex held; it must not unwind, throw, or call
-/// back into this reader.
+/// `okb_shm_reader_maybe_get`; it must not unwind, throw, or call back into this reader.
 ///
 /// # Safety
 /// `names` is a live `OkbShmNames` (it may be freed once this returns); `ctx` stays valid
@@ -324,7 +269,7 @@ pub unsafe extern "C" fn okb_shm_reader_new(
                 unsafe { f(ctx) }
             }
         });
-        match Reader::new(&names.0, kind, gpu_luid, callback) {
+        match v2::Reader::new(&names.0, kind, gpu_luid, callback) {
             Some(r) => Box::into_raw(Box::new(ShmReader(r))),
             None => std::ptr::null_mut(),
         }
@@ -355,9 +300,9 @@ pub unsafe extern "C" fn okb_shm_reader_has_feeder(reader: *mut ShmReader) -> bo
     ffi(|| unsafe { handle(reader) }.0.has_feeder())
 }
 
-/// C++ `Reader::MaybeGet`. Returns 0 and fills `*out` on success; otherwise leaves `*out`
-/// unchanged and returns `1 + Frame::Error` (1 `IncorrectGPU`, 2 `NoFeeder`, 3 `NoLayers`,
-/// 4 `UnusableHandles`), or `-(Win32 error)` if `DuplicateHandle` failed.
+/// C++ `Reader::MaybeGet`. Returns `SHM_READ_OK` and fills `*out` on success; otherwise leaves
+/// `*out` unchanged and returns another `SHM_READ_*` code, or `-(Win32 error)` if
+/// `DuplicateHandle` failed. Never blocks.
 ///
 /// `out->texture` and `out->fence` are handles owned by the reader: do not close them. They are
 /// closed on the next session change, when that swapchain slot's foreign handle changes, or
@@ -385,16 +330,32 @@ pub unsafe extern "C" fn okb_shm_reader_maybe_get(reader: *mut ShmReader, out: *
                 };
                 // SAFETY: non-null and valid for writes per the contract.
                 unsafe { out.write(frame) };
-                0
+                SHM_READ_OK
             }
             Err(ReadError::Frame(e)) => match e {
-                FrameError::IncorrectGpu => 1,
-                FrameError::NoFeeder => 2,
-                FrameError::NoLayers => 3,
-                FrameError::UnusableHandles => 4,
+                FrameError::IncorrectGpu => SHM_READ_INCORRECT_GPU,
+                FrameError::NoFeeder => SHM_READ_NO_FEEDER,
+                FrameError::NoLayers => SHM_READ_NO_LAYERS,
+                FrameError::UnusableHandles => SHM_READ_UNUSABLE_HANDLES,
+                FrameError::Torn => SHM_READ_TORN,
             },
             Err(ReadError::DuplicateHandle(e)) => -e.raw_os_error().unwrap_or(0).clamp(1, i32::MAX),
         }
+    })
+}
+
+/// C++ `Reader::GetFrameCountForMetricsOnly`.
+///
+/// # Safety
+/// `reader` is a live `OkbShmReader`; may run concurrently with other calls on it.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn okb_shm_reader_frame_count(reader: *const ShmReader) -> u64 {
+    ffi(|| {
+        // SAFETY: forwarded contract; `frame_count` is an atomic load through `&self`.
+        unsafe { reader.as_ref() }
+            .expect("null okb-ffi handle")
+            .0
+            .frame_count()
     })
 }
 
@@ -554,3 +515,6 @@ pub unsafe extern "C" fn okb_sprite_atlas_new(
 pub extern "C" fn okb_scaled_to_fit(size: PixelSize, container: PixelSize) -> PixelSize {
     ffi(|| okb_vr::scaled_to_fit(size, container))
 }
+
+#[cfg(test)]
+mod tests;

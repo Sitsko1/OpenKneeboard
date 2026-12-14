@@ -5,8 +5,9 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use ash::vk;
+use okb_shm::v2::Reader;
 use okb_shm::wire::{Config, PixelSize};
-use okb_shm::{ConsumerKind, Frame, Reader, SWAPCHAIN_LENGTH};
+use okb_shm::{ConsumerKind, Frame, SWAPCHAIN_LENGTH};
 
 use super::sprite_batch::{check, find_memory_type};
 

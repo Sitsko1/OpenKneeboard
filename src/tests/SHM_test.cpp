@@ -6,10 +6,18 @@
 // OpenKneeboard repository.
 #include <OpenKneeboard/SHM.hpp>
 
+#include <OpenKneeboard/config.hpp>
+#include <OpenKneeboard/version.hpp>
+
+#include <wil/resource.h>
+
 #include <gtest/gtest.h>
+
+#include <okb_ffi.h>
 
 #include <chrono>
 #include <future>
+#include <memory>
 #include <mutex>
 
 using namespace OpenKneeboard;
@@ -119,11 +127,10 @@ TEST_F(SHMTest, DetachedWriterMeansNoFeeder) {
   EXPECT_EQ(frame.error(), SHM::Frame::Error::NoFeeder);
 }
 
-TEST_F(SHMTest, ReaderBlocksWhileWriterHoldsLock) {
-  // Writer.lock() on this thread; reader MaybeGet() on another thread does
-  // not return within 200 ms, and returns after unlock(). Pins spec
-  // Section 2.2 item 1 (the INFINITE wait) as current behavior; Phase 2
-  // inverts this test.
+TEST_F(SHMTest, ReaderNeverBlocksWhileWriterStalled) {
+  // Inverts the v1 test that pinned the INFINITE wait (spec Section 2.2 item
+  // 1): with the writer's lock held, a reader on another thread still gets
+  // 1000 answers in well under 50 ms in total.
   SHM::Writer writer(GpuA);
   ASSERT_TRUE(static_cast<bool>(writer));
   SubmitZeroLayerFrame(writer);
@@ -131,14 +138,101 @@ TEST_F(SHMTest, ReaderBlocksWhileWriterHoldsLock) {
 
   writer.lock();
   auto pending = std::async(std::launch::async, [&] {
-    return reader.MaybeGet();
+    const auto start = std::chrono::steady_clock::now();
+    std::expected<SHM::Frame, SHM::Frame::Error> last {
+      std::unexpect, SHM::Frame::Error::NoFeeder};
+    for (int i = 0; i < 1000; ++i) {
+      last = reader.MaybeGet();
+    }
+    return std::pair {std::chrono::steady_clock::now() - start, last.error()};
   });
-  const auto status = pending.wait_for(200ms);
+  const auto status = pending.wait_for(5s);
   writer.unlock();
-  EXPECT_EQ(status, std::future_status::timeout);
+  ASSERT_EQ(status, std::future_status::ready);
+  const auto [elapsed, error] = pending.get();
+  EXPECT_LT(elapsed, 50ms);
+  EXPECT_EQ(error, SHM::Frame::Error::NoLayers);
+}
 
-  ASSERT_EQ(pending.wait_for(5s), std::future_status::ready);
-  const auto frame = pending.get();
-  ASSERT_FALSE(frame.has_value());
-  EXPECT_EQ(frame.error(), SHM::Frame::Error::NoLayers);
+namespace {
+using NamesPtr = std::unique_ptr<OkbShmNames, decltype(&okb_shm_names_free)>;
+
+// The product's v2 names, built by okb-ffi from the same identity as SHM.cpp.
+NamesPtr ProductV2Names() {
+  return {
+    okb_shm_names_new(
+      ProjectReverseDomainA,
+      Version::Major,
+      Version::Minor,
+      Version::Patch,
+      Version::Build),
+    &okb_shm_names_free};
+}
+}// namespace
+
+TEST_F(SHMTest, WriterPublishesV2) {
+  // An okb-ffi v2 reader sees what the C++ writer publishes.
+  SHM::Writer writer(GpuA);
+  ASSERT_TRUE(static_cast<bool>(writer));
+  SubmitZeroLayerFrame(writer);
+
+  const auto names = ProductV2Names();
+  ASSERT_NE(names, nullptr);
+  const auto reader = okb_shm_reader_new(
+    names.get(), static_cast<uint32_t>(SHM::ConsumerKind::Viewer), GpuA, nullptr, nullptr);
+  ASSERT_NE(reader, nullptr);
+  EXPECT_TRUE(okb_shm_reader_has_feeder(reader));
+  OkbFrame out {};
+  EXPECT_EQ(okb_shm_reader_maybe_get(reader, &out), OkbSHM_READ_NO_LAYERS);
+  okb_shm_reader_free(reader);
+}
+
+TEST_F(SHMTest, ReaderReadsV2Frame) {
+  // The C++ reader returns the frame an okb-ffi v2 writer published, field for
+  // field, with handles duplicated into this process.
+  const auto names = ProductV2Names();
+  ASSERT_NE(names, nullptr);
+  const auto writer = okb_shm_writer_new(names.get(), GpuA);
+  ASSERT_NE(writer, nullptr);
+  const wil::unique_event texture {CreateEventW(nullptr, FALSE, FALSE, nullptr)};
+  const wil::unique_event fence {CreateEventW(nullptr, FALSE, FALSE, nullptr)};
+
+  OkbConfig config {};
+  config.global_input_layer_id = 42;
+  config.texture_size = {.width = 64, .height = 32};
+  OkbLayerConfig layers[2] {};
+  layers[0].layer_id = 7;
+  layers[1].layer_id = 9;
+  layers[1].vr_enabled = OkbCBool_TRUE;
+  const auto info = okb_shm_writer_begin_frame(writer);
+  okb_shm_writer_submit_frame(
+    writer,
+    info,
+    &config,
+    layers,
+    std::size(layers),
+    reinterpret_cast<uintptr_t>(texture.get()),
+    reinterpret_cast<uintptr_t>(fence.get()));
+
+  TestReader reader(SHM::ConsumerKind::Viewer, GpuA);
+  ASSERT_TRUE(static_cast<bool>(reader));
+  const auto frame = reader.MaybeGet();
+  ASSERT_TRUE(frame.has_value()) << static_cast<int>(frame.error());
+  EXPECT_EQ(reader.mSessionChanges, 1);
+  EXPECT_EQ(frame->mConfig.mGlobalInputLayerID, 42);
+  EXPECT_EQ(frame->mConfig.mTextureSize, (PixelSize {64, 32}));
+  ASSERT_EQ(frame->mLayers.size(), 2);
+  EXPECT_EQ(frame->mLayers[0].mLayerID, 7);
+  EXPECT_EQ(frame->mLayers[1].mLayerID, 9);
+  EXPECT_TRUE(frame->mLayers[1].mVREnabled);
+  EXPECT_EQ(frame->mFenceIn, info.fence_out);
+  EXPECT_EQ(frame->mIndex, info.texture_index);
+  // Duplicated into this process, so distinct from the writer's handles.
+  EXPECT_NE(frame->mTexture, nullptr);
+  EXPECT_NE(frame->mFence, nullptr);
+  EXPECT_NE(frame->mTexture, texture.get());
+  EXPECT_NE(frame->mFence, fence.get());
+
+  okb_shm_writer_free(writer);
+  EXPECT_FALSE(static_cast<bool>(reader));
 }

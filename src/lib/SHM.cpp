@@ -4,15 +4,10 @@
 //
 // This program is open source; see the LICENSE file in the root of the
 // OpenKneeboard repository.
-#include "SHM/ReaderState.hpp"
 #include "SHM/WriterState.hpp"
 
-#include <OpenKneeboard/LazyOnceValue.hpp>
 #include <OpenKneeboard/SHM.hpp>
-#include <OpenKneeboard/SHM/ActiveConsumers.hpp>
-#include <OpenKneeboard/SHM/Wire.hpp>
 #include <OpenKneeboard/StateMachine.hpp>
-#include <OpenKneeboard/Win32.hpp>
 
 #include <OpenKneeboard/bitflags.hpp>
 #include <OpenKneeboard/config.hpp>
@@ -22,440 +17,110 @@
 
 #include <Windows.h>
 
-#include <wil/resource.h>
-
-#include <felly/numeric_cast.hpp>
+#include <okb_ffi.h>
 
 #include <bit>
-#include <concepts>
-#include <format>
-#include <random>
-#include <utility>
+#include <cstring>
+#include <memory>
+#include <mutex>
 
 #include <processthreadsapi.h>
 
-using namespace felly::numeric_cast_types;
-
 namespace OpenKneeboard::SHM {
 
-namespace {
-using namespace Detail;
+// The C++ structs are the wire payload okb-ffi copies; SHMLayout_test pins the
+// layout of both sides.
+static_assert(sizeof(Config) == sizeof(OkbConfig));
+static_assert(sizeof(LayerConfig) == sizeof(OkbLayerConfig));
+static_assert(MaxViewCount == OkbMAX_VIEW_COUNT);
+
+// Handles cross the SHM as 64 bits: zero-extended to 64 bits, truncated back.
+static uint64_t ToWire(HANDLE h) { return std::bit_cast<uintptr_t>(h); }
+static HANDLE FromWire(uint64_t h) {
+  return std::bit_cast<HANDLE>(static_cast<uintptr_t>(h));
 }
 
-using namespace Wire;
-
-uint64_t Wire::CreateSessionID() {
-  std::random_device randDevice;
-  std::uniform_int_distribution<uint32_t> randDist;
-  return (static_cast<uint64_t>(GetCurrentProcessId()) << 32)
-    | randDist(randDevice);
-}
-
-static std::wstring SHMPath() {
-  static auto sRet = LazyOnceValue<std::wstring> {[] {
-    return std::format(
-      L"{}/{}.{}.{}.{}-s{:x}",
-      ProjectReverseDomainW,
+// The v2 names (frames mapping `-v2`, no mutex), from okb-ffi.
+static std::unique_ptr<OkbShmNames, decltype(&okb_shm_names_free)> V2Names() {
+  return {
+    okb_shm_names_new(
+      ProjectReverseDomainA,
       Version::Major,
       Version::Minor,
       Version::Patch,
-      Version::Build,
-      SHM_SIZE);
-  }};
-  return sRet;
+      Version::Build),
+    &okb_shm_names_free};
 }
 
-static std::wstring MutexPath() {
-  static auto sRet =
-    LazyOnceValue<std::wstring> {[] { return SHMPath() + L".mutex"; }};
-  return sRet;
-}
-
-template <class T>
-concept shm_state_machine = lockable_state_machine<T> && (T::HasFinalState)
-  && (T::FinalState == T::Values::Unlocked);
-
-template <shm_state_machine TStateMachine>
-class Impl {
+// okb-ffi handles are single-threaded by contract. The writer is used from
+// several threads, but the FFI handle is externally serialized by the writer's
+// state machine: a second concurrent `lock()` is a `fatal`, as in v1, so calls
+// never overlap.
+class Writer::Impl {
  public:
-  using State = TStateMachine::Values;
-  winrt::handle mFileHandle;
-  winrt::handle mMutexHandle;
-  std::byte* mMapping = nullptr;
-  SharedData* mHeader = nullptr;
-
-  Impl() {
-    auto fileHandle = Win32::or_default::CreateFileMapping(
-      INVALID_HANDLE_VALUE,
-      NULL,
-      PAGE_READWRITE,
-      0,
-      DWORD {SHM_SIZE},// Perfect forwarding fails with static constexpr
-                       // integer values
-      SHMPath().c_str());
-    if (!fileHandle) {
-      dprint("CreateFileMapping failed: {}", static_cast<int>(GetLastError()));
-      return;
-    }
-
-    auto mutexHandle =
-      Win32::or_default::CreateMutex(nullptr, FALSE, MutexPath().c_str());
-    if (!mutexHandle) {
-      dprint("CreateMutexW failed: {}", static_cast<int>(GetLastError()));
-      return;
-    }
-
-    mMapping = reinterpret_cast<std::byte*>(
-      MapViewOfFile(fileHandle.get(), FILE_MAP_WRITE, 0, 0, SHM_SIZE));
-    if (!mMapping) {
-      dprint(
-        "MapViewOfFile failed: {:#x}", std::bit_cast<uint32_t>(GetLastError()));
-      return;
-    }
-
-    mFileHandle = std::move(fileHandle);
-    mMutexHandle = std::move(mutexHandle);
-    mHeader = reinterpret_cast<SharedData*>(mMapping);
-  }
-
-  ~Impl() { UnmapViewOfFile(mMapping); }
-
-  bool IsValid() const { return mMapping; }
+  std::unique_ptr<OkbShmWriter, decltype(&okb_shm_writer_free)> mWriter {
+    nullptr, &okb_shm_writer_free};
+  // In-process only: v2 has no cross-process lock, and readers never wait.
+  std::mutex mMutex;
+  WriterStateMachine mState;
 
   template <State in, State out>
   void Transition(
     const std::source_location& loc = std::source_location::current()) {
     mState.template Transition<in, out>(loc);
   }
-
-  // "Lockable" C++ named concept: supports std::unique_lock
-
-  void lock() {
-    mState.template Transition<State::Unlocked, State::TryLock>();
-    TraceLoggingThreadActivity<gTraceProvider> activity;
-    TraceLoggingWriteStart(activity, "SHM::Impl::lock()");
-
-    const auto result = WaitForSingleObject(mMutexHandle.get(), INFINITE);
-    switch (result) {
-      case WAIT_OBJECT_0:
-        // success
-        break;
-      case WAIT_ABANDONED:
-        *mHeader = {};
-        break;
-      default:
-        mState.template Transition<State::TryLock, State::Unlocked>();
-        TraceLoggingWriteStop(
-          activity, "SHM::Impl::lock()", TraceLoggingValue(result, "Error"));
-        dprint(
-          "Unexpected result from SHM WaitForSingleObject in lock(): "
-          "{:#016x}",
-          static_cast<uint64_t>(result));
-        OPENKNEEBOARD_BREAK;
-        return;
-    }
-
-    mState.template Transition<State::TryLock, State::Locked>();
-    TraceLoggingWriteStop(
-      activity, "SHM::Impl::lock()", TraceLoggingValue("Success", "Result"));
-  }
-
-  bool try_lock() {
-    mState.template Transition<State::Unlocked, State::TryLock>();
-    TraceLoggingThreadActivity<gTraceProvider> activity;
-    TraceLoggingWriteStart(activity, "SHM::Impl::try_lock()");
-
-    const auto result = WaitForSingleObject(mMutexHandle.get(), 0);
-    switch (result) {
-      case WAIT_OBJECT_0:
-        // success
-        break;
-      case WAIT_ABANDONED:
-        *mHeader = {};
-        break;
-      case WAIT_TIMEOUT:
-        // expected in try_lock()
-        mState.template Transition<State::TryLock, State::Unlocked>();
-        return false;
-      default:
-        mState.template Transition<State::TryLock, State::Unlocked>();
-        TraceLoggingWriteStop(
-          activity,
-          "SHM::Impl::try_lock()",
-          TraceLoggingValue(result, "Error"));
-        dprint(
-          "Unexpected result from SHM WaitForSingleObject in try_lock(): {}",
-          result);
-        OPENKNEEBOARD_BREAK;
-        return false;
-    }
-
-    mState.template Transition<State::TryLock, State::Locked>();
-    TraceLoggingWriteStop(
-      activity,
-      "SHM::Impl::try_lock()",
-      TraceLoggingValue("Success", "Result"));
-    return true;
-  }
-
-  void unlock() {
-    mState.template Transition<State::Locked, State::Unlocked>();
-    OPENKNEEBOARD_TraceLoggingScope("SHM::Impl::unlock()");
-    ReleaseMutex(mMutexHandle.get());
-  }
-
-  Impl(const Impl&) = delete;
-  Impl(Impl&&) = delete;
-  Impl& operator=(const Impl&) = delete;
-  Impl& operator=(Impl&&) = delete;
-
- protected:
-  TStateMachine mState;
-};
-
-class Writer::Impl : public SHM::Impl<WriterStateMachine> {
- public:
-  using SHM::Impl<WriterStateMachine>::Impl;
-
-  DWORD mProcessID = GetCurrentProcessId();
-  uint64_t mGPULUID {};
-  int64_t mReadyReadFenceValue {};
 };
 
 Writer::Writer(uint64_t gpuLUID) {
-  const auto path = SHMPath();
   dprint(L"Initializing SHM writer");
-
-  p = std::make_shared<Impl>();
-  if (!p->IsValid()) {
-    p.reset();
+  const auto names = V2Names();
+  if (!names) {
     return;
   }
-  p->mGPULUID = gpuLUID;
-
-  *p->mHeader = SharedData {};
+  auto impl = std::make_shared<Impl>();
+  impl->mWriter.reset(okb_shm_writer_new(names.get(), gpuLUID));
+  if (!impl->mWriter) {
+    dprint("okb_shm_writer_new failed");
+    return;
+  }
+  p = std::move(impl);
   dprint("Writer initialized.");
 }
 
 void Writer::Detach() {
-  p->Transition<State::Locked, State::Detaching>();
-
-  const auto oldID = p->mHeader->mSessionID;
-  *p->mHeader = {};
-  FlushViewOfFile(p->mMapping, NULL);
-
-  p->Transition<State::Detaching, State::Locked>();
-  dprint(
-    "Writer::Detach(): Session ID {:#018x} replaced with {:#018x}",
-    oldID,
-    p->mHeader->mSessionID);
+  const auto transitions =
+    make_scoped_state_transitions<State::Locked, State::Detaching, State::Locked>(
+      p);
+  okb_shm_writer_detach(p->mWriter.get());
+  dprint("Writer::Detach()");
 }
 
 Writer::~Writer() {
+  if (!p) {
+    return;
+  }
   std::unique_lock lock(*this);
   this->Detach();
 }
 
 void Writer::SubmitEmptyFrame() {
-  using State = WriterState;
   const auto transitions = make_scoped_state_transitions<
     State::Locked,
     State::SubmittingEmptyFrame,
     State::Locked>(p);
-
-  const auto idx = (++p->mHeader->mFrameNumber) % SwapChainLength;
-  p->mHeader->mFrames[idx].mLayerCount = 0;
+  okb_shm_writer_submit_empty_frame(p->mWriter.get());
 }
 
 uint64_t Writer::GetFrameCountForMetricsOnly() const {
-  return p->mHeader->mFrameNumber;
+  return okb_shm_writer_frame_count(p->mWriter.get());
 }
 
 Writer::NextFrameInfo Writer::BeginFrame() noexcept {
-  using State = WriterState;
   p->Transition<State::Locked, State::FrameInProgress>();
-
-  const auto textureIndex =
-    static_cast<uint8_t>((p->mHeader->mFrameNumber + 1) % SHMSwapchainLength);
-
+  const auto info = okb_shm_writer_begin_frame(p->mWriter.get());
   return NextFrameInfo {
-    .mTextureIndex = textureIndex,
-    .mFenceOut = ++p->mReadyReadFenceValue,
-  };
-}
-
-void Writer::lock() { p->lock(); }
-
-void Writer::unlock() { p->unlock(); }
-
-bool Writer::try_lock() { return p->try_lock(); }
-
-class Reader::Impl : public SHM::Impl<ReaderStateMachine> {
- public:
-  struct IPCHandle {
-    HANDLE mForeignHandle {};
-    wil::unique_handle mMyHandle {};
-    void Update(HANDLE sharedFrom, HANDLE sharedHandle);
-
-    operator bool() const noexcept { return static_cast<bool>(mMyHandle); }
-
-    operator HANDLE() const noexcept { return mMyHandle.get(); }
-  };
-  struct FrameHandles {
-    IPCHandle mTexture {};
-    IPCHandle mFence {};
-  };
-  using FrameHandleMap = std::array<FrameHandles, SHMSwapchainLength>;
-  struct SessionResources {
-    wil::unique_process_handle mFeederProcess;
-    FrameHandleMap mFrameHandles;
-  };
-
-  uint64_t mGpuLUID {};
-  ConsumerKind mConsumerKind {};
-
-  uint64_t mSessionID {std::numeric_limits<uint64_t>::max()};
-  SessionResources mSessionResources {};
-
-  void UpdateSession() {
-    OPENKNEEBOARD_TraceLoggingScope("SHM::Reader::Impl::UpdateSession()");
-    const auto& shared = *this->mHeader;
-
-    if (shared.mSessionID != mSessionID) {
-      mSessionResources = {};
-      mSessionID = shared.mSessionID;
-    }
-    if (!mSessionID) {
-      return;
-    }
-
-    auto& [feeder, frames] = mSessionResources;
-    if (!feeder) {
-      feeder.reset(
-        OpenProcess(PROCESS_DUP_HANDLE, FALSE, shared.mFeederProcessID));
-    }
-    if (!feeder) {
-      OPENKNEEBOARD_BREAK;
-      return;
-    }
-    const auto index = shared.mFrameNumber % SHMSwapchainLength;
-    auto& source = shared.mFrames[index];
-    if (source.mLayerCount == 0) {
-      // Nothing to render, and the handles may not be valid
-      return;
-    }
-    auto& [texture, fence] = frames.at(numeric_cast<std::size_t>(index));
-    texture.Update(feeder.get(), source.mTexture);
-    fence.Update(feeder.get(), source.mFence);
-  }
-
- private:
-  // Only valid in the feeder process, but keep track of them to see if they
-  // change
-  HANDLE mForeignTextureHandle {};
-  HANDLE mForeignFenceHandle {};
-};
-
-void Reader::Impl::IPCHandle::Update(
-  const HANDLE sharedFrom,
-  const HANDLE sharedHandle) {
-  if (sharedHandle == mForeignHandle && mMyHandle) {
-    return;
-  }
-
-  mForeignHandle = sharedHandle;
-
-  winrt::check_bool(DuplicateHandle(
-    sharedFrom,
-    sharedHandle,
-    GetCurrentProcess(),
-    std::out_ptr(mMyHandle),
-    NULL,
-    FALSE,
-    DUPLICATE_SAME_ACCESS));
-}
-
-Reader::Reader(const ConsumerKind kind, const uint64_t gpuLUID) {
-  OPENKNEEBOARD_TraceLoggingScope("SHM::Reader::Reader()");
-  const auto path = SHMPath();
-  dprint(L"Initializing SHM reader");
-
-  p = std::make_shared<Impl>();
-  p->mGpuLUID = gpuLUID;
-  p->mConsumerKind = kind;
-
-  if (!p->IsValid()) {
-    p.reset();
-    return;
-  }
-  dprint("Reader initialized.");
-}
-
-Reader::~Reader() { OPENKNEEBOARD_TraceLoggingScope("SHM::Reader::~Reader()"); }
-
-Reader::operator bool() const {
-  return p && p->IsValid() && p->mHeader->HaveFeeder();
-}
-
-Writer::operator bool() const { return (bool)p; }
-
-std::expected<Frame, Frame::Error> Reader::MaybeGet() {
-  OPENKNEEBOARD_TraceLoggingScopedActivity(
-    activity, "SHM::Reader::MaybeGetUncached()");
-
-  // Quick checks so we don't acquire a lock when we absolutely don't need one
-  // This check must be repeated after we acquire the lock, otherwise we would
-  // have a race condition.
-  if (!(p && p->mHeader && p->mHeader->HaveFeeder())) {
-    return std::unexpected {Frame::Error::NoFeeder};
-  }
-
-  const auto lock = std::unique_lock(*p);
-
-  if (!(p && p->mHeader && p->mHeader->HaveFeeder())) {
-    return std::unexpected {Frame::Error::NoFeeder};
-  }
-  const auto previousSession = p->mSessionID;
-  p->UpdateSession();
-  if (p->mSessionID != previousSession) {
-    this->OnSessionChanged();
-  }
-
-  if (p->mHeader->mGPULUID != p->mGpuLUID) {
-    TraceLoggingWriteTagged(
-      activity,
-      "SHM::Reader::MaybeGetUncached/incorrect_gpu",
-      TraceLoggingValue(p->mHeader->mGPULUID, "FeederLUID"),
-      TraceLoggingValue(p->mGpuLUID, "ReaderLUID"));
-    activity.StopWithResult("incorrect_gpu");
-    return std::unexpected {Frame::Error::IncorrectGPU};
-  }
-
-  ActiveConsumers::Set(p->mConsumerKind);
-
-  const auto index = p->mHeader->mFrameNumber % SHMSwapchainLength;
-  const auto& frame = p->mHeader->mFrames[index];
-  if (frame.mLayerCount == 0) {
-    return std::unexpected {Frame::Error::NoLayers};
-  }
-
-  const auto& [texture, fence] = p->mSessionResources.mFrameHandles.at(
-    p->mHeader->mFrameNumber % SHMSwapchainLength);
-  if (!(texture && fence)) {
-    return std::unexpected {Frame::Error::UnusableHandles};
-  }
-
-  return Frame {
-    .mConfig = frame.mConfig,
-    .mLayers =
-      {
-        frame.mLayers,
-        frame.mLayers + frame.mLayerCount,
-      },
-    .mTexture = texture,
-    .mFence = fence,
-    .mFenceIn = frame.mReadyReadFenceValue,
-    .mIndex = static_cast<uint8_t>(index),
+    .mTextureIndex = info.texture_index,
+    .mFenceOut = info.fence_out,
   };
 }
 
@@ -479,35 +144,137 @@ void Writer::SubmitFrame(
       "Asked to publish {} layers, but max is {}", layers.size(), MaxViewCount);
   }
 
-  p->mHeader->mGPULUID = p->mGPULUID;
-  p->mHeader->mFlags |= HeaderFlags::FEEDER_ATTACHED;
-  p->mHeader->mFeederProcessID = p->mProcessID;
-  const auto idx = (++p->mHeader->mFrameNumber) % SwapChainLength;
-  OPENKNEEBOARD_ASSERT(idx == info.mTextureIndex);
-  OPENKNEEBOARD_ASSERT(p->mReadyReadFenceValue == info.mFenceOut);
-  auto& frame = p->mHeader->mFrames[idx];
-
-  frame = {
-    .mTexture = texture,
-    .mFence = fence,
-    .mReadyReadFenceValue = info.mFenceOut,
-    .mConfig = config,
-    .mLayerCount = static_cast<uint8_t>(layers.size()),
-  };
-  memcpy(frame.mLayers, layers.data(), sizeof(LayerConfig) * layers.size());
+  okb_shm_writer_submit_frame(
+    p->mWriter.get(),
+    OkbNextFrameInfo {
+      .texture_index = info.mTextureIndex,
+      .fence_out = info.mFenceOut,
+    },
+    reinterpret_cast<const OkbConfig*>(&config),
+    reinterpret_cast<const OkbLayerConfig*>(layers.data()),
+    layers.size(),
+    ToWire(texture),
+    ToWire(fence));
 }
 
-bool SharedData::HaveFeeder() const {
-  return (mMagic == *reinterpret_cast<const uint64_t*>(Magic.data()))
-    && ((mFlags & HeaderFlags::FEEDER_ATTACHED)
-        == HeaderFlags::FEEDER_ATTACHED);
+void Writer::lock() {
+  p->Transition<State::Unlocked, State::TryLock>();
+  p->mMutex.lock();
+  p->Transition<State::TryLock, State::Locked>();
+}
+
+bool Writer::try_lock() {
+  p->Transition<State::Unlocked, State::TryLock>();
+  if (!p->mMutex.try_lock()) {
+    p->Transition<State::TryLock, State::Unlocked>();
+    return false;
+  }
+  p->Transition<State::TryLock, State::Locked>();
+  return true;
+}
+
+void Writer::unlock() {
+  p->Transition<State::Locked, State::Unlocked>();
+  p->mMutex.unlock();
+}
+
+Writer::operator bool() const { return (bool)p; }
+
+class Reader::Impl {
+ public:
+  std::unique_ptr<OkbShmReader, decltype(&okb_shm_reader_free)> mReader {
+    nullptr, &okb_shm_reader_free};
+  // Set by okb-ffi inside `okb_shm_reader_maybe_get`; `OnSessionChanged()` runs
+  // once that returns, so it may throw.
+  bool mSessionChanged {false};
+
+  static void OnSessionChanged(void* ctx) {
+    static_cast<Impl*>(ctx)->mSessionChanged = true;
+  }
+};
+
+Reader::Reader(const ConsumerKind kind, const uint64_t gpuLUID) {
+  OPENKNEEBOARD_TraceLoggingScope("SHM::Reader::Reader()");
+  dprint(L"Initializing SHM reader");
+  const auto names = V2Names();
+  if (!names) {
+    return;
+  }
+  auto impl = std::make_shared<Impl>();
+  impl->mReader.reset(okb_shm_reader_new(
+    names.get(),
+    static_cast<uint32_t>(kind),
+    gpuLUID,
+    &Impl::OnSessionChanged,
+    impl.get()));
+  if (!impl->mReader) {
+    dprint("okb_shm_reader_new failed");
+    return;
+  }
+  p = std::move(impl);
+  dprint("Reader initialized.");
+}
+
+Reader::~Reader() { OPENKNEEBOARD_TraceLoggingScope("SHM::Reader::~Reader()"); }
+
+Reader::operator bool() const {
+  return p && okb_shm_reader_has_feeder(p->mReader.get());
+}
+
+// Never waits: okb-ffi does a bounded amount of work and returns.
+std::expected<Frame, Frame::Error> Reader::MaybeGet() {
+  OPENKNEEBOARD_TraceLoggingScopedActivity(
+    activity, "SHM::Reader::MaybeGetUncached()");
+  if (!p) {
+    return std::unexpected {Frame::Error::NoFeeder};
+  }
+
+  OkbFrame raw;
+  p->mSessionChanged = false;
+  const auto result = okb_shm_reader_maybe_get(p->mReader.get(), &raw);
+  if (result < 0) {
+    // DuplicateHandle failed; v1 threw from `winrt::check_bool`.
+    winrt::throw_hresult(HRESULT_FROM_WIN32(static_cast<DWORD>(-result)));
+  }
+  if (p->mSessionChanged) {
+    this->OnSessionChanged();
+  }
+
+  switch (result) {
+    case OkbSHM_READ_OK:
+      break;
+    case OkbSHM_READ_INCORRECT_GPU:
+      activity.StopWithResult("incorrect_gpu");
+      return std::unexpected {Frame::Error::IncorrectGPU};
+    case OkbSHM_READ_NO_FEEDER:
+      return std::unexpected {Frame::Error::NoFeeder};
+    case OkbSHM_READ_NO_LAYERS:
+      return std::unexpected {Frame::Error::NoLayers};
+    case OkbSHM_READ_UNUSABLE_HANDLES:
+      return std::unexpected {Frame::Error::UnusableHandles};
+    case OkbSHM_READ_TORN:
+      return std::unexpected {Frame::Error::Torn};
+    default:
+      fatal("Unexpected okb_shm_reader_maybe_get result: {}", result);
+  }
+
+  Frame frame {
+    .mTexture = FromWire(raw.texture),
+    .mFence = FromWire(raw.fence),
+    .mFenceIn = raw.fence_in,
+    .mIndex = raw.index,
+  };
+  std::memcpy(&frame.mConfig, &raw.config, sizeof(Config));
+  const auto layers = reinterpret_cast<const LayerConfig*>(raw.layers);
+  frame.mLayers = {layers, layers + raw.layer_count};
+  return frame;
 }
 
 uint64_t Reader::GetFrameCountForMetricsOnly() const {
-  if (!(p && p->mHeader)) {
+  if (!p) {
     return {};
   }
-  return p->mHeader->mFrameNumber;
+  return okb_shm_reader_frame_count(p->mReader.get());
 }
 
 }// namespace OpenKneeboard::SHM

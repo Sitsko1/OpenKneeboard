@@ -300,6 +300,14 @@ hardening follows as its own step.
 - **Phase 2: Isolation hardening.** Implement R1–R5. Fault-injection tests:
   kill the app mid-frame, hang it while holding old locks, never signal the fence,
   stall SHM. Pass criteria: game frame time within budget; no hang; no crash.
+  Decided by owner (2026-12-02):
+  - **Order:** 2a, the SHM wire format v2 and moving every reader and the writer to it;
+    2b, layer hardening (R1 GPU waits, R2, R5); 2c, the watchdog and frame budget
+    (R3, R4) with the fault-injection tests.
+  - **The C++ layer gets only the v2 reader** (through the shared C++ `SHM::Reader`,
+    which becomes a wrapper over the Rust reader), with no other hardening. The Rust
+    layer gets R1–R5 and becomes the default at the end of Phase 2. The C++ layer is
+    deleted after one release, as planned above.
 - **Phase 3: Plugin host.** wasmtime host, WIT `plugin@1.0`, `v2.json` manifest,
   permissions UI, resource limits, sample third-party plugin, contract docs.
   Tests: a malicious or hung plugin is contained.
