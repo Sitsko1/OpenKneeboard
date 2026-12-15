@@ -119,7 +119,7 @@ Optional:
 
 ## Phase 2c checklist: heartbeat watchdog and frame budget (Rust layer only)
 
-Phase 2c changed the Rust layer and the app's frame timer. The app stamps `heartbeat_ns` on every frame-timer tick. The Rust layer hides the kneeboard while the heartbeat is more than 2 s stale (it forwards the game's frame unmodified, and does not disable itself) and shows it again on the first frame after the heartbeat resumes. The layer also times its own `xrEndFrame` work and logs, and flags, 10 consecutive frames over 0.5 ms; nothing acts on the flag yet. The C++ layer ignores the heartbeat. Use the same dev build and `hello_xr` builds as for Phase 2a, with the Rust layer enabled.
+Phase 2c changed the Rust layer and the app's frame timer. The app stamps `heartbeat_ns` on every frame-timer tick. The Rust layer hides the kneeboard while the heartbeat is more than 2 s stale (it forwards the game's frame unmodified, and does not disable itself) and shows it again on the first frame after the heartbeat resumes. The layer also times its own `xrEndFrame` work and logs, and flags, 10 consecutive frames over 0.5 ms; nothing acts on the flag yet. The C++ layer, the SteamVR overlay and the viewer all ignore the heartbeat, so with the overlay running a hard-killed app still leaves a frozen kneeboard there. Use the same dev build and `hello_xr` builds as for Phase 2a, with the Rust layer enabled.
 
 For each of `hello_xr -g D3D11`, `-g D3D12` and `-g Vulkan2`, with the debug stream captured (`OutputDebugString`, for example with DebugView) for every run:
 

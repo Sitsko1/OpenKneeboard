@@ -428,8 +428,6 @@ impl<G: Graphics> Kneeboard<G> {
         let mut next_info = info;
         next_info.layers = self.layers.as_ptr();
         next_info.layer_count = self.layers.len() as u32;
-        // Must stay the last fallible step: after a caught panic the R2 guard forwards the
-        // game's original frame info, so a panic past this call would forward the frame twice.
         // The layer's own time ends here; the runtime's xrEndFrame is not ours.
         let layer_ns = (self.now_ns)() - start;
         if self.budget.record(layer_ns) {
@@ -437,6 +435,8 @@ impl<G: Graphics> Kneeboard<G> {
                 "over frame budget: {OVER_BUDGET_FRAMES} frames over {FRAME_BUDGET_NS} ns, last {layer_ns} ns"
             ));
         }
+        // Must stay the last fallible step: after a caught panic the R2 guard forwards the
+        // game's original frame info, so a panic past this call would forward the frame twice.
         // SAFETY: `next_info` and the layers it points at live until the call returns.
         let result = unsafe { next_end_frame(session, &next_info) };
         if failed(result) {

@@ -337,6 +337,9 @@ task<void> MainWindow::FrameTick(
   // Including the build number just to make sure it's in every trace
   TraceLoggingWriteStart(
     activity, "FrameTick", TraceLoggingValue(Version::Build, "BuildNumber"));
+  // Runs before the re-entrancy and kneeboard-lock early returns so a busy or
+  // re-entered tick still stamps the heartbeat; moving it below them would make
+  // a busy app look dead to the layer's watchdog.
   if (auto ipc = mKneeboard->GetInterprocessRenderer()) {
     ipc->Heartbeat();
   }
