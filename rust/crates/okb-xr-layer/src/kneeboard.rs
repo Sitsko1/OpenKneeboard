@@ -7,6 +7,7 @@ use std::sync::Mutex;
 
 use crate::compose::{atlas_key, atlas_sizes, compose, is_upscaling_enabled};
 use crate::graphics::Graphics;
+use crate::isolation::heartbeat_stale;
 use crate::{Next, failed, log};
 use okb_shm::wire::PixelSize;
 use okb_shm::{ReadError, active_consumers};
@@ -102,6 +103,11 @@ pub(crate) struct Kneeboard<G: Graphics> {
     /// kept until the next call, as in C++.
     quads: Vec<xr::CompositionLayerQuad>,
     layers: Vec<*const xr::CompositionLayerBaseHeader>,
+
+    /// The clock the heartbeat watchdog reads; tests replace it.
+    pub(crate) now_ns: fn() -> i64,
+    /// The heartbeat is stale and the kneeboard is hidden (R3).
+    stale: bool,
 }
 
 impl<G: Graphics> Kneeboard<G> {
@@ -188,6 +194,8 @@ impl<G: Graphics> Kneeboard<G> {
             last_good: None,
             quads: Vec::new(),
             layers: Vec::new(),
+            now_ns: okb_shm::steady_clock_now_ns,
+            stale: false,
         }
     }
 
@@ -225,6 +233,20 @@ impl<G: Graphics> Kneeboard<G> {
         if !reader.has_feeder() {
             self.last_good = None;
             return forward();
+        }
+        // R3: the app stopped updating its heartbeat, so show nothing until it
+        // resumes. Not a fault: the layer stays enabled.
+        if heartbeat_stale(reader.heartbeat_ns(), (self.now_ns)()) {
+            if !self.stale {
+                log("heartbeat stale: hiding the kneeboard");
+            }
+            self.stale = true;
+            self.last_good = None;
+            return forward();
+        }
+        if self.stale {
+            log("heartbeat resumed");
+            self.stale = false;
         }
         let read = reader.maybe_get();
         // C++ runs `OnSessionChanged` inside `MaybeGet`, whatever it returns, and
@@ -482,7 +504,11 @@ mod tests {
 
     use super::*;
     use crate::compose::LayerSprite;
-    use crate::test_support::{CALLS, FAKE_INSTANCE, fake_get_instance_proc_addr, record, setup};
+    use crate::isolation::STALE_AFTER_NS;
+    use crate::test_support::{
+        CALLS, FAKE_INSTANCE, TEST_NOW_NS, fake_get_instance_proc_addr, logged_containing, record,
+        setup, test_now,
+    };
 
     const LUID: u64 = 1;
 
@@ -642,7 +668,14 @@ mod tests {
                 drawn: Vec::new(),
             },
         );
+        let mut kneeboard = kneeboard;
+        kneeboard.now_ns = test_now;
         (kneeboard, feeder)
+    }
+
+    /// Sets the test clock to `age_ns` past the reader's current heartbeat.
+    fn set_heartbeat_age(kneeboard: &mut Kneeboard<Recording>, age_ns: i64) {
+        TEST_NOW_NS.set(kneeboard.graphics.reader.heartbeat_ns() + age_ns);
     }
 
     /// `true` if the game's own frame info was forwarded (unmodified).
@@ -880,5 +913,88 @@ mod tests {
         assert_eq!(drawn.len(), 3);
         assert_ne!(drawn[1], drawn[0]);
         assert_eq!(drawn[2], drawn[1]);
+    }
+
+    #[test]
+    fn fresh_heartbeat_draws() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("hb-fresh");
+        feeder.submit(64);
+        set_heartbeat_age(&mut kneeboard, 0);
+        assert!(!end_frame(&mut kneeboard));
+        assert_eq!(kneeboard.graphics.drawn.len(), 1);
+    }
+
+    #[test]
+    fn stale_heartbeat_forwards() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("hb-stale");
+        feeder.submit(64);
+        set_heartbeat_age(&mut kneeboard, STALE_AFTER_NS + 1);
+        assert!(end_frame(&mut kneeboard));
+        assert!(kneeboard.graphics.drawn.is_empty());
+        assert!(!disabled());
+    }
+
+    #[test]
+    fn resumed_heartbeat_draws_again() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("hb-resumed");
+        feeder.submit(64);
+        set_heartbeat_age(&mut kneeboard, STALE_AFTER_NS + 1);
+        assert!(end_frame(&mut kneeboard));
+        set_heartbeat_age(&mut kneeboard, 0);
+        assert!(!end_frame(&mut kneeboard));
+        assert_eq!(kneeboard.graphics.drawn.len(), 1);
+    }
+
+    #[test]
+    fn stale_clears_last_good() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("hb-clears-last-good");
+        feeder.submit(64);
+        set_heartbeat_age(&mut kneeboard, 0);
+        end_frame(&mut kneeboard);
+
+        set_heartbeat_age(&mut kneeboard, STALE_AFTER_NS + 1);
+        assert!(end_frame(&mut kneeboard));
+
+        kneeboard.graphics.ready = false;
+        feeder.submit(64);
+        set_heartbeat_age(&mut kneeboard, 0);
+        assert!(end_frame(&mut kneeboard));
+        assert_eq!(kneeboard.graphics.drawn.len(), 1);
+    }
+
+    #[test]
+    fn stale_episode_logs_once() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("hb-logs-once");
+        feeder.submit(64);
+        set_heartbeat_age(&mut kneeboard, STALE_AFTER_NS + 1);
+        for _ in 0..3 {
+            end_frame(&mut kneeboard);
+        }
+        set_heartbeat_age(&mut kneeboard, 0);
+        end_frame(&mut kneeboard);
+        assert_eq!(logged_containing("heartbeat stale"), 1);
+        assert_eq!(logged_containing("heartbeat resumed"), 1);
+    }
+
+    #[test]
+    fn detach_while_stale_then_reattach_draws() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("hb-detach");
+        feeder.submit(64);
+        set_heartbeat_age(&mut kneeboard, STALE_AFTER_NS + 1);
+        assert!(end_frame(&mut kneeboard));
+        feeder.writer.detach();
+        assert!(end_frame(&mut kneeboard));
+
+        feeder.submit(64);
+        set_heartbeat_age(&mut kneeboard, 0);
+        assert!(!end_frame(&mut kneeboard));
+        assert_eq!(kneeboard.graphics.drawn.len(), 1);
+        assert_eq!(logged_containing("heartbeat resumed"), 1);
     }
 }

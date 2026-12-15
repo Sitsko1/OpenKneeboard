@@ -31,6 +31,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <chrono>
 #include <cstring>
 #include <format>
 #include <map>
@@ -40,6 +41,7 @@
 #include <set>
 #include <stdexcept>
 #include <string_view>
+#include <thread>
 #include <utility>
 
 #include <loader_interfaces.h>
@@ -1831,7 +1833,16 @@ std::vector<RecordedFrame> RunHarness(
     state.mStep = &step;
     SHM::ActiveConsumers::SetActiveInGameViewID(
       ActiveInGameViewSentinel(stepIndex));
-    {
+    if (step.mFeederSilence > std::chrono::milliseconds::zero()) {
+      const auto until = std::chrono::steady_clock::now() + step.mFeederSilence;
+      while (std::chrono::steady_clock::now() < until) {
+        if (step.mHeartbeatDuringSilence) {
+          std::unique_lock lock(writer);
+          writer.Heartbeat();
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds {100});
+      }
+    } else {
       std::unique_lock lock(writer);
       if (step.mDetach) {
         writer.Detach();

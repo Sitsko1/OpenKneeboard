@@ -15,6 +15,7 @@
 
 #include <openxr/openxr.h>
 
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -40,6 +41,11 @@ struct HarnessStep {
   // false: publish the frame but never signal its fence, as an app that died
   // or is late with its GPU work would.
   bool mSignalFence {true};
+  // > 0: publish nothing (no frame, no detach), then wait this long before the
+  // game's xrEndFrame, as an app that stopped feeding would.
+  std::chrono::milliseconds mFeederSilence {0};
+  // During the silence, keep the SHM heartbeat alive every 100 ms.
+  bool mHeartbeatDuringSilence {false};
 };
 
 struct HarnessScript {

@@ -173,6 +173,8 @@ pub(crate) static DISABLED: AtomicBool = AtomicBool::new(false);
 
 #[allow(unsafe_code)]
 fn log(message: &str) {
+    #[cfg(test)]
+    test_support::LOGGED.with_borrow_mut(|l| l.push(message.to_owned()));
     let wide: Vec<u16> = format!("OpenKneeboard-OpenXR-Rust: {message}\n")
         .encode_utf16()
         .chain([0])
