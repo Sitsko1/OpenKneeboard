@@ -22,6 +22,7 @@ mod fault;
 mod fence_log;
 mod graphics;
 pub mod identity;
+mod isolation;
 mod kneeboard;
 mod next;
 mod sprite_batch_layout;
