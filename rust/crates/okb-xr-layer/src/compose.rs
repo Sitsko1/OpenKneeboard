@@ -21,7 +21,16 @@ pub struct QuadSpec {
     pub image_rect: PixelRect,
 }
 
-/// `None` means forward the game's frame unchanged (C++ "No active layers").
+/// The cached atlas has no sprite for VR layer `index`: C++ `.at()` terminates.
+#[derive(Debug, PartialEq)]
+pub struct AtlasOverrun {
+    pub index: usize,
+}
+
+/// The quads to append and the sprites to draw for them.
+pub type Composed = (Vec<QuadSpec>, Vec<LayerSprite>);
+
+/// `Ok(None)` means forward the game's frame unchanged (C++ "No active layers").
 ///
 /// Panics if `game_layer_count` exceeds `max_layer_count` while the layers do
 /// not fit: C++ underflows an unsigned subtraction and then crashes.
@@ -31,7 +40,7 @@ pub fn compose(
     atlas: &SpriteAtlas,
     max_layer_count: u32,
     game_layer_count: u32,
-) -> Option<(Vec<QuadSpec>, Vec<LayerSprite>)> {
+) -> Result<Option<Composed>, AtlasOverrun> {
     let (vr, game, max) = (
         vr_layers.len(),
         game_layer_count as usize,
@@ -44,7 +53,7 @@ pub fn compose(
             .expect("game layer count exceeds the runtime's maximum")
     };
     if count == 0 {
-        return None;
+        return Ok(None);
     }
 
     let mut top_most = count - 1;
@@ -53,7 +62,7 @@ pub fn compose(
     for (i, layer) in vr_layers[..count].iter().enumerate() {
         // Quirk kept from C++: the atlas is indexed by VR layer index, while
         // its sprites came from all frame layers.
-        let dest_rect = atlas.rect(i);
+        let dest_rect = atlas.get(i).ok_or(AtlasOverrun { index: i })?;
         sprites.push(LayerSprite {
             source_rect: layer.config.vr.location_on_texture,
             dest_rect,
@@ -69,7 +78,7 @@ pub fn compose(
         });
     }
     quads.swap(top_most, count - 1);
-    Some((quads, sprites))
+    Ok(Some((quads, sprites)))
 }
 
 /// C++ `GetSpriteAtlas` cache key: the texture size, inverted when not upscaling.
@@ -172,18 +181,25 @@ mod tests {
     #[test]
     fn truncates_to_runtime_max_minus_game_layers() {
         let cfgs = [layer(1, 10, 10), layer(2, 10, 10), layer(3, 10, 10)];
-        let (quads, sprites) = compose(&Config::default(), &vr(&cfgs), &atlas(3), 4, 2).unwrap();
+        let (quads, sprites) = compose(&Config::default(), &vr(&cfgs), &atlas(3), 4, 2)
+            .unwrap()
+            .unwrap();
         assert_eq!((quads.len(), sprites.len()), (2, 2));
         // All fit: no truncation.
-        let (quads, _) = compose(&Config::default(), &vr(&cfgs), &atlas(3), 8, 2).unwrap();
+        let (quads, _) = compose(&Config::default(), &vr(&cfgs), &atlas(3), 8, 2)
+            .unwrap()
+            .unwrap();
         assert_eq!(quads.len(), 3);
     }
 
     #[test]
     fn zero_room_returns_none() {
         let cfgs = [layer(1, 10, 10)];
-        assert!(compose(&Config::default(), &vr(&cfgs), &atlas(1), 2, 2).is_none());
-        assert!(compose(&Config::default(), &[], &atlas(1), 4, 0).is_none());
+        assert_eq!(
+            compose(&Config::default(), &vr(&cfgs), &atlas(1), 2, 2),
+            Ok(None)
+        );
+        assert_eq!(compose(&Config::default(), &[], &atlas(1), 4, 0), Ok(None));
     }
 
     #[test]
@@ -194,7 +210,7 @@ mod tests {
             ..Default::default()
         };
         let a = atlas(3);
-        let (quads, sprites) = compose(&config, &vr(&cfgs), &a, 8, 0).unwrap();
+        let (quads, sprites) = compose(&config, &vr(&cfgs), &a, 8, 0).unwrap().unwrap();
         assert_eq!(quads[0].image_rect, a.rect(2));
         assert_eq!(quads[0].size.x, 3.0);
         assert_eq!(quads[2].image_rect, a.rect(0));
@@ -213,7 +229,9 @@ mod tests {
         let all = [layer(1, 10, 10), layer(2, 20, 20)];
         let a = SpriteAtlas::new(&atlas_sizes(&all, false)).unwrap();
         let vr_only = [all[1]];
-        let (quads, sprites) = compose(&Config::default(), &vr(&vr_only), &a, 4, 0).unwrap();
+        let (quads, sprites) = compose(&Config::default(), &vr(&vr_only), &a, 4, 0)
+            .unwrap()
+            .unwrap();
         assert_eq!(sprites[0].dest_rect, a.rect(0));
         assert_eq!(quads[0].image_rect, a.rect(0));
         assert_eq!(sprites[0].source_rect.size, sz(20, 20));
@@ -250,10 +268,21 @@ mod tests {
         assert!(!is_upscaling_enabled(&config, "Varjo OpenXR Runtime"));
     }
 
+    /// The atlas cache key ignores the layer count, so a cached atlas can hold
+    /// fewer sprites than the frame has VR layers.
+    #[test]
+    fn atlas_overrun_is_an_error() {
+        let cfgs = [layer(1, 10, 10), layer(2, 10, 10)];
+        assert_eq!(
+            compose(&Config::default(), &vr(&cfgs), &atlas(1), 8, 0),
+            Err(AtlasOverrun { index: 1 })
+        );
+    }
+
     #[test]
     #[should_panic(expected = "exceeds")]
     fn game_layers_above_max_panics() {
         let cfgs = [layer(1, 10, 10)];
-        compose(&Config::default(), &vr(&cfgs), &atlas(1), 2, 3);
+        let _ = compose(&Config::default(), &vr(&cfgs), &atlas(1), 2, 3);
     }
 }

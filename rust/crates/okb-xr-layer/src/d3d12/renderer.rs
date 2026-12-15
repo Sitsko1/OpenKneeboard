@@ -72,6 +72,11 @@ impl SwapchainImage {
 
 impl Drop for SwapchainImage {
     fn drop(&mut self) {
+        // A panic while unwinding aborts the process: skip the work that can
+        // panic, leaking or freeing early rather than taking the game down.
+        if std::thread::panicking() {
+            return;
+        }
         // SAFETY: live fence; `event` is a valid auto-reset event that outlives the wait.
         unsafe {
             if self.fence_value != 0 && self.fence.GetCompletedValue() < self.fence_value {
@@ -145,7 +150,6 @@ impl Renderer {
                     .Reset(&image.allocator, None)
                     .expect("Reset(list)");
             }
-            self.queue.Wait(frame.fence, frame.fence_in).expect("Wait");
         }
         // ponytail: C++ first binds `frame.mShaderResourceViewHeap` (the SHM reader's
         // SRV heap); the sprite batch binds its own heap, so neither is ported.
@@ -183,6 +187,11 @@ impl Drop for Renderer {
     /// Idles the queue before the upload ring frees its buffer. C++ DirectXTK
     /// `GraphicsMemory` defers that release until the GPU finishes instead.
     fn drop(&mut self) {
+        // A panic while unwinding aborts the process: skip the work that can
+        // panic, leaking or freeing early rather than taking the game down.
+        if std::thread::panicking() {
+            return;
+        }
         wait_for_queue(&self.device, &self.queue);
     }
 }

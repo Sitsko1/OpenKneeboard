@@ -4,6 +4,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use crate::fence_log::FenceLog;
 use okb_shm::v2::Reader;
 use okb_shm::wire::Config;
 use okb_shm::{ConsumerKind, Frame, SWAPCHAIN_LENGTH};
@@ -18,8 +19,6 @@ use windows::core::Interface;
 pub struct MappedFrame<'a> {
     pub config: &'a Config,
     pub srv: &'a ID3D11ShaderResourceView,
-    pub fence: &'a ID3D11Fence,
-    pub fence_in: u64,
 }
 
 /// C++ `FrameD3D11Resources`.
@@ -39,6 +38,7 @@ pub struct ShmClient {
     pub(super) session_changed: Rc<Cell<bool>>,
     device: ID3D11Device5,
     frames: [CachedResources; SWAPCHAIN_LENGTH],
+    pub(super) fence_log: FenceLog,
 }
 
 /// The adapter LUID, bit-cast to `u64` as C++ `GetLUID` does.
@@ -72,6 +72,7 @@ impl ShmClient {
             session_changed,
             device: device.cast().expect("ID3D11Device5"),
             frames: Default::default(),
+            fence_log: FenceLog::default(),
         })
     }
 
@@ -100,13 +101,9 @@ impl ShmClient {
             com.texture = None;
             com.srv = None;
         }
-        if com.fence_handle != frame.fence {
-            com.fence_handle = frame.fence;
-            com.fence = None;
-        }
 
         let device = &self.device;
-        let (texture_handle, fence_handle) = (handle(com.texture_handle), handle(com.fence_handle));
+        let texture_handle = handle(com.texture_handle);
         let texture = com.texture.get_or_insert_with(|| {
             // SAFETY: the reader owns the handle until the next session change,
             // which also clears this cache before it is used again.
@@ -119,19 +116,48 @@ impl ShmClient {
                 .expect("CreateShaderResourceView");
             srv.expect("CreateShaderResourceView returned null")
         });
-        let fence = com.fence.get_or_insert_with(|| {
-            let mut fence = None;
-            // SAFETY: as for the texture handle; valid out-pointer.
-            unsafe { device.OpenSharedFence(fence_handle, &mut fence) }.expect("OpenSharedFence");
-            fence.expect("OpenSharedFence returned null")
-        });
-
         MappedFrame {
             config: &frame.config,
             srv,
-            fence,
-            fence_in: frame.fence_in as u64,
         }
+    }
+
+    /// Opens and caches the frame's fence and polls it; never waits. `false`
+    /// if the fence can't be opened or `fence_in` is negative.
+    pub fn fence_ready(&mut self, frame: &Frame) -> bool {
+        self.drop_if_session_changed();
+        let com = &mut self.frames[usize::from(frame.index)];
+        if com.fence_handle != frame.fence {
+            com.fence_handle = frame.fence;
+            com.fence = None;
+        }
+        if com.fence.is_none() {
+            let mut fence = None;
+            // SAFETY: the reader owns the handle until the next session change,
+            // which also clears this cache; valid out-pointer.
+            let opened = unsafe { self.device.OpenSharedFence(handle(frame.fence), &mut fence) };
+            match opened {
+                Ok(()) => com.fence = fence,
+                Err(e) => self
+                    .fence_log
+                    .once("D3D11", frame, "OpenSharedFence failed", e),
+            }
+        }
+        let Some(fence) = &com.fence else {
+            return false;
+        };
+        // SAFETY: plain COM call on a live fence.
+        u64::try_from(frame.fence_in).is_ok_and(|v| unsafe { fence.GetCompletedValue() } >= v)
+    }
+
+    /// `true` only if the texture and fence cached for `frame.index` are still
+    /// the ones `frame` names, so it can be drawn again.
+    pub fn can_redraw(&self, frame: &Frame) -> bool {
+        let com = &self.frames[usize::from(frame.index)];
+        com.texture.is_some()
+            && com.texture_handle == frame.texture
+            && com.fence.is_some()
+            && com.fence_handle == frame.fence
     }
 }
 

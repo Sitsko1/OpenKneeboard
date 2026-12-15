@@ -31,6 +31,13 @@ pub(crate) trait Graphics {
     fn release_on_drop(&mut self) {
         self.release_swapchain_resources();
     }
+    /// Opens and caches the frame's per-index fence and polls it; never waits.
+    /// `true` once the feeder's GPU work for `frame` has completed.
+    fn frame_ready(&mut self, frame: &okb_shm::Frame) -> bool;
+    /// `true` only if the cached texture and fence for `frame.index` still have
+    /// `frame.texture` and `frame.fence` as their handles, so `frame` can be
+    /// drawn again.
+    fn can_redraw(&self, frame: &okb_shm::Frame) -> bool;
     /// C++ `RenderLayers` with `RenderMode::ClearAndRender`.
     fn render_layers(
         &mut self,

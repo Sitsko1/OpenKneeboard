@@ -69,22 +69,40 @@ Characterization tests found these behaviors. They may look wrong, but Phase 1 k
 - `VRKneeboard.FirstFrameDoesNotRecenter`: no recenter happens until `mRecenterCount` changes from 0. Before the first recenter, kneeboards are placed relative to the tracking-space origin, with eye height taken from the first headset pose ever seen.
 - `SHM::Writer` (observed in code): constructing a writer unconditionally resets the whole shared header, even if another writer is live.
 - `ActiveConsumers::Set(OpenXR_D3D12)` sets `mOpenXR_D3D11`, not `mOpenXR_D3D12`, so D3D12 consumers are reported as D3D11 and `mOpenXR_D3D12` is never set. Pinned by Rust test `d3d12_consumer_sets_d3d11_timestamp_quirk` and, until Phase 2a, by `SHMParity.ActiveConsumers`.
-- OpenXR layer sprite atlas: atlas sizes are computed from all frame layers but indexed by VR-layer index. The atlas cache key is the texture size only; it ignores the layer count and layer sizes. A frame that adds a layer without changing the texture size therefore indexes past its cached atlas and terminates the game (both layers). Not exercised by the harness: the `AtlasResize` script avoids it by changing the texture size whenever it adds a layer.
 - OpenXR layer HMD pose cache: it is process-static and keyed on `displayTime`. A `displayTime` of 0 returns the default pose without locating.
-- OpenXR layer, Vulkan: the Vulkan state is process-wide and never resets. A second `xrCreateVulkanInstanceKHR` or `xrCreateVulkanDeviceKHR` in one process terminates the game (both layers), so a game that creates a new OpenXR Vulkan instance per VR entry crashes on the second one. Pinned by Rust tests `second_vulkan_instance_terminates` and `device_before_instance_terminates`.
-- OpenXR layer, Vulkan: the swapchain format is never negotiated. The layer always asks for `VK_FORMAT_B8G8R8A8_SRGB`, even when the runtime does not list it. Pinned by `RustLayerParity.FormatFallback/Vulkan`.
 - OpenXR layer, Vulkan device creation: `timelineSemaphore` (and the sprite batch's descriptor-indexing and dynamic-rendering features) are set to `VK_TRUE` in place in the game's own feature structs when the chain has them; a struct is prepended only when none is present.
 - OpenXR layer, Vulkan sprite batch: one vertex buffer, one uniform buffer and one descriptor set are rewritten on every `End()`, even while an earlier frame's commands may still be executing. Sources are de-duplicated by image view, and each source's clamp rect comes from the first sprite using it, so every layer is clamped to the first layer's source rect. An empty `End()` returns without recording (D3D11 and D3D12 terminate instead).
 - OpenXR layer, Vulkan: no layout transitions. The imported SHM image is created `UNDEFINED` and sampled as `SHADER_READ_ONLY_OPTIMAL`; the swapchain image is assumed to be `COLOR_ATTACHMENT_OPTIMAL`. The SHM image size is the frame's `Config::mTextureSize`, not queried from the handle.
-- OpenXR layer, Vulkan swapchains: a second `CreateSwapchain` while one is active, or releasing an inactive swapchain's resources, terminates.
 
-## Changes deferred to Phase 2
+## Fixed in Phase 2b (Rust layer only)
 
-Phase 1 must **not** fix these; each is pinned by a test or listed in the spec, and Phase 2 changes it on purpose (spec Section 2.2 and rules R1–R5):
+The C++ layer is unchanged and keeps the old behavior of each item below. The Rust layer now does this (spec: `docs/superpowers/specs/2026-12-12-phase2b-layer-hardening-design.md`):
 
-- **The blocking `INFINITE` wait:** `SHM::Reader::MaybeGet()` blocks on the cross-process mutex for as long as the writer holds it. Pinned by `SHMTest.ReaderBlocksWhileWriterHoldsLock`; Phase 2 inverts that test (lock-free reads, R1).
-- **Unbounded GPU fence waits** queued in the game's D3D11/D3D12/Vulkan queues on values the app has not yet signaled (R1).
-- **Crashes that cross into the game:** `fatal()`, `OPENKNEEBOARD_ASSERT`, and throwing `check_hresult` calls in code that runs in-game, both in the injectables and in the in-game `src/lib` code (`SHM*`, `D3D11/`, `D3D12/`, `Vulkan/`) (R2).
-- **No watchdog:** a stale app keeps its last frame on screen indefinitely (R3).
-- **No per-frame time budget** (R4), and pass-through for unknown runtime state (R5).
-- **The lock-free v2 SHM wire format:** replaced the mutex-based v1 layout above, which has been deleted. The contract's byte-layout rules for `SharedData` applied to v1 only.
+- **No GPU wait on the app's fence or semaphore (R1):** on D3D11, D3D12 and Vulkan the layer CPU-polls the fence (`completed >= fence_in`; a negative value is never ready) and never queues a wait in the game's queue. When the newest frame is not ready, it redraws the last completed frame (`last_good`) if its texture and fence handles are still valid, and otherwise forwards the game's call unmodified. A hard-killed app therefore freezes the kneeboard on its last frame; it never stalls the game.
+- **A panic or poisoned lock disables the layer (R2):** the process-wide `DISABLED` flag is set (cleared by the next `xrCreateApiLayerInstance`), one debug-stream line `disabled: <reason>` is logged, and the game's call is forwarded unmodified exactly once. The release profile stays `panic=unwind`. After a panic in `xrEndFrame` the kneeboard is leaked, not dropped, and `Drop` impls skip their GPU waits while unwinding (no double-panic abort).
+- **Unknown runtime state forwards unmodified and disables the layer (R5):** this covers the items below.
+- **Vulkan state is per OpenXR instance (G5):** it is reset at `xrCreateApiLayerInstance`, so a game that destroys its OpenXR instance and creates another on each VR entry keeps the kneeboard (`vulkan_instance_after_destroy_works`). An overlapping second Vulkan instance (created before the first is destroyed) is forwarded unmodified and the first keeps working (`overlapping_vulkan_instance_forwards_unmodified`).
+- **Forward unmodified and disable the layer, instead of terminating:**
+  - a Vulkan device created before the instance (`device_before_instance_forwards_and_disables`) or a second Vulkan device (`second_vulkan_device_forwards_and_disables`);
+  - a second Vulkan swapchain, or releasing an inactive one (`second_swapchain_forwards_and_disables`, `release_inactive_swapchain_forwards_and_disables`);
+  - an unavailable `VK_FORMAT_B8G8R8A8_SRGB`, including a format-enumeration failure (`missing_srgb_format_forwards_and_disables`; the C++ layer still asks for BGRA anyway, as `RustLayerParity.FormatFallback/Vulkan` records);
+  - a sprite atlas index past its cached atlas (`atlas_overrun_forwards_and_disables`);
+  - failed swapchain creation, acquire, wait or release calls. Only creation and acquire failures are pinned by tests (`failed_swapchain_creation_forwards_and_disables`, `failed_swapchain_acquire_forwards_and_disables`); the wait and release failure paths share the same code path but are untested.
+
+Known limits: `DISABLED` is process-wide, so two simultaneous OpenXR instances in one process share it. With overlapping Vulkan instances, a device or session built on the unmodified second `VkInstance` is still merged and hooked using the first instance's recorded state. A game that keeps its `XrInstance` but creates a new `VkInstance` or `VkDevice` on each VR entry has the layer disabled by the device hook for the rest of the process (no crash); per-instance Vulkan state only helps a game that creates a new `XrInstance` per entry.
+
+### Still panics (guard-caught, not converted)
+
+These still panic in the Rust layer. The R2 guard catches them, so the visible outcome is forward-and-disable, but the kneeboard is leaked and the logged reason is a panic message rather than a deliberate one:
+
+- game layers above the runtime's maximum (`compose.rs`);
+- `SpriteAtlas::new` "Can not fit";
+- the `Kneeboard::new` checks;
+- a `DuplicateHandle` failure;
+- the other `expect`s inside the kneeboard's GPU work.
+
+## Changes deferred to later phases
+
+- **No watchdog:** a stale app keeps its last frame on screen indefinitely (R3, Phase 2c).
+- **No per-frame time budget** (R4).
+- **The C++ layer is unchanged:** its unbounded fence waits, `fatal()` and assert crashes, and the Vulkan quirks fixed above for the Rust layer (process-wide state, a second instance or device terminating, an atlas overrun, no format negotiation) all still apply to it.

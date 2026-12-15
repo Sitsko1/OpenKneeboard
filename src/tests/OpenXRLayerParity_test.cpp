@@ -519,8 +519,10 @@ TEST_P(RustLayerParity, AtlasResize) {
   script.mSteps.push_back({.mConfig = config, .mLayers = layers});
   script.mSteps.push_back({.mConfig = config, .mLayers = layers});
   // The atlas is keyed by the config's texture size only: with an unchanged
-  // key, a new layer indexes past the cached atlas (C++ `.at()` terminates),
-  // so the feeder's texture size changes along with the layer count.
+  // key, a new layer indexes past the cached atlas (C++ `.at()` terminates;
+  // the Rust layer forwards and disables itself, pinned by the Rust test
+  // `atlas_overrun_forwards_and_disables`), so the feeder's texture size
+  // changes along with the layer count.
   layers.push_back(MakeLayer(2, {{300, 0}, {400, 200}}));
   config.mTextureSize = {1024, 1000};
   script.mSteps.push_back({.mConfig = config, .mLayers = layers});
@@ -566,14 +568,25 @@ TEST_P(RustLayerParity, FormatFallback) {
     .mConfig = MakeConfig(script),
     .mLayers = {MakeLayer(1, {{0, 0}, {512, 512}})},
   });
-  const auto cpp = ExpectParity(script);
+  if (GetParam() != HarnessGraphicsApi::Vulkan) {
+    const auto cpp = ExpectParity(script);
+    ASSERT_EQ(cpp.size(), 1);
+    EXPECT_EQ(
+      cpp[0].mSwapchainFormat, int64_t {DXGI_FORMAT_R8G8B8A8_UNORM_SRGB});
+    return;
+  }
+  // The fake Vulkan runtime lists only VK_FORMAT_R8G8B8A8_SRGB. The C++ layer
+  // never negotiates the format: it asks for BGRA anyway. The Rust layer
+  // forwards the game's frame unmodified and disables itself (R5).
+  const auto cpp = RunHarness(CppLayer, script);
   ASSERT_EQ(cpp.size(), 1);
-  // The C++ Vulkan path never negotiates the format: it always asks for BGRA.
-  EXPECT_EQ(
-    cpp[0].mSwapchainFormat,
-    GetParam() == HarnessGraphicsApi::Vulkan
-      ? int64_t {VK_FORMAT_B8G8R8A8_SRGB}
-      : int64_t {DXGI_FORMAT_R8G8B8A8_UNORM_SRGB});
+  EXPECT_EQ(cpp[0].mSwapchainFormat, int64_t {VK_FORMAT_B8G8R8A8_SRGB});
+  const auto rust = RunHarness(RustLayer, script);
+  ASSERT_EQ(rust.size(), 1);
+  EXPECT_TRUE(rust[0].mGameLayersPointerForwarded);
+  EXPECT_EQ(rust[0].mLayerCount, 1);
+  EXPECT_TRUE(rust[0].mQuads.empty());
+  EXPECT_EQ(rust[0].mSwapchainFormat, 0);
 }
 
 TEST_P(RustLayerParity, SameDisplayTimeUsesCachedPose) {

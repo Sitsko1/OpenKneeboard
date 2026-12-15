@@ -11,7 +11,7 @@ use ash::vk;
 use openxr_sys as xr;
 use xr::pfn;
 
-use crate::{HAVE_VULKAN_ENABLE2, STATE, VULKAN, VulkanGlobals};
+use crate::{DISABLED, STATE};
 
 pub(crate) const FAKE_INSTANCE: u64 = 0x1234;
 pub(crate) const FAKE_RUNTIME_NAME: &str = "FakeRuntime";
@@ -44,6 +44,20 @@ pub(crate) struct Calls {
     /// The order of the swapchain calls the fake saw, interleaved with what
     /// test `Graphics` implementations record through [`record`].
     pub(crate) order: Vec<&'static str>,
+    /// `(function, its first pointer or handle argument)` for each call to the
+    /// fake's `xrCreateSession`, `xrDestroySession`, `xrDestroyInstance`,
+    /// `xrCreateVulkan{Instance,Device}KHR` and `xrGetInstanceProcAddr`.
+    pub(crate) forwarded: Vec<(&'static str, usize)>,
+    /// What the fake `xrEnumerateSwapchainFormats` lists.
+    pub(crate) swapchain_formats: Vec<i64>,
+    /// The `VkImage`s the fake `xrEnumerateSwapchainImages` returns.
+    pub(crate) vk_swapchain_images: Vec<u64>,
+    /// Makes the fake `xrAcquireSwapchainImage` fail.
+    pub(crate) acquire_fail: bool,
+}
+
+fn forwarded(function: &'static str, arg: usize) {
+    CALLS.with_borrow_mut(|c| c.forwarded.push((function, arg)));
 }
 
 /// Appends `what` to [`Calls::order`].
@@ -61,10 +75,10 @@ static TEST_LOCK: Mutex<()> = Mutex::new(());
 /// `cargo test`; nextest already isolates tests in processes) and resets it.
 pub(crate) fn setup() -> MutexGuard<'static, ()> {
     let guard = TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    // A test may have poisoned them on purpose.
+    STATE.clear_poison();
     *STATE.lock().unwrap() = None;
-    // Tests only: the layer itself never resets this (C++ quirk).
-    *VULKAN.lock().unwrap_or_else(PoisonError::into_inner) = VulkanGlobals::new();
-    HAVE_VULKAN_ENABLE2.store(false, Ordering::Relaxed);
+    DISABLED.store(false, Ordering::Relaxed);
     CALLS.with_borrow_mut(|c| *c = Calls::default());
     guard
 }
@@ -86,6 +100,7 @@ unsafe extern "system" fn fake_create_vulkan_instance(
     _: *mut xr::platform::VkInstance,
     _: *mut xr::platform::VkResult,
 ) -> xr::Result {
+    forwarded("xrCreateVulkanInstanceKHR", info as usize);
     // SAFETY: the layer passes a valid create info wrapping a valid
     // `VkInstanceCreateInfo`.
     let names = unsafe {
@@ -111,6 +126,7 @@ unsafe extern "system" fn fake_create_vulkan_device(
     _: *mut xr::platform::VkDevice,
     _: *mut xr::platform::VkResult,
 ) -> xr::Result {
+    forwarded("xrCreateVulkanDeviceKHR", info as usize);
     // SAFETY: the layer passes a valid create info wrapping a valid
     // `VkDeviceCreateInfo` whose `pNext` chain is made of valid structs.
     let (names, chain) = unsafe {
@@ -142,9 +158,10 @@ unsafe extern "system" fn fake_create_vulkan_device(
 
 unsafe extern "system" fn fake_create_session(
     _: xr::Instance,
-    _: *const xr::SessionCreateInfo,
+    info: *const xr::SessionCreateInfo,
     session: *mut xr::Session,
 ) -> xr::Result {
+    forwarded("xrCreateSession", info as usize);
     let n = CALLS.with_borrow_mut(|c| {
         c.create_session += 1;
         c.create_session
@@ -154,12 +171,14 @@ unsafe extern "system" fn fake_create_session(
     xr::Result::SUCCESS
 }
 
-unsafe extern "system" fn fake_destroy_session(_: xr::Session) -> xr::Result {
+unsafe extern "system" fn fake_destroy_session(session: xr::Session) -> xr::Result {
+    forwarded("xrDestroySession", session.into_raw() as usize);
     CALLS.with_borrow_mut(|c| c.destroy_session += 1);
     xr::Result::SUCCESS
 }
 
-unsafe extern "system" fn fake_destroy_instance(_: xr::Instance) -> xr::Result {
+unsafe extern "system" fn fake_destroy_instance(instance: xr::Instance) -> xr::Result {
+    forwarded("xrDestroyInstance", instance.into_raw() as usize);
     CALLS.with_borrow_mut(|c| c.destroy_instance += 1);
     xr::Result::SUCCESS
 }
@@ -168,6 +187,7 @@ unsafe extern "system" fn fake_end_frame(
     _: xr::Session,
     info: *const xr::FrameEndInfo,
 ) -> xr::Result {
+    forwarded("xrEndFrame", info as usize);
     // SAFETY: the test passes a valid `FrameEndInfo`.
     let i = unsafe { &*info };
     CALLS.with_borrow_mut(|c| c.end_frame.push((info, i.layers, i.layer_count)));
@@ -209,8 +229,59 @@ unsafe extern "system" fn fake_acquire_swapchain_image(
     index: *mut u32,
 ) -> xr::Result {
     record("xrAcquireSwapchainImage");
+    if CALLS.with_borrow(|c| c.acquire_fail) {
+        return xr::Result::ERROR_RUNTIME_FAILURE;
+    }
     // SAFETY: the layer passes a valid out-pointer.
     unsafe { *index = 0 };
+    xr::Result::SUCCESS
+}
+
+unsafe extern "system" fn fake_enumerate_swapchain_formats(
+    _: xr::Session,
+    capacity: u32,
+    count: *mut u32,
+    formats: *mut i64,
+) -> xr::Result {
+    let available = CALLS.with_borrow(|c| c.swapchain_formats.clone());
+    // SAFETY: the layer passes a valid count, and `capacity` formats when non-zero.
+    unsafe {
+        *count = available.len() as u32;
+        if capacity as usize >= available.len() {
+            std::ptr::copy_nonoverlapping(available.as_ptr(), formats, available.len());
+        }
+    }
+    xr::Result::SUCCESS
+}
+
+unsafe extern "system" fn fake_create_swapchain(
+    _: xr::Session,
+    _: *const xr::SwapchainCreateInfo,
+    swapchain: *mut xr::Swapchain,
+) -> xr::Result {
+    record("xrCreateSwapchain");
+    // SAFETY: the layer passes a valid out-pointer.
+    unsafe { *swapchain = xr::Swapchain::from_raw(0x5c) };
+    xr::Result::SUCCESS
+}
+
+/// Lists [`Calls::vk_swapchain_images`] as `XrSwapchainImageVulkanKHR`s.
+unsafe extern "system" fn fake_enumerate_swapchain_images(
+    _: xr::Swapchain,
+    capacity: u32,
+    count: *mut u32,
+    images: *mut xr::SwapchainImageBaseHeader,
+) -> xr::Result {
+    let available = CALLS.with_borrow(|c| c.vk_swapchain_images.clone());
+    // SAFETY: the layer passes a valid count, and `capacity` Vulkan image
+    // structs when non-zero.
+    unsafe {
+        *count = available.len() as u32;
+        let images = images.cast::<xr::SwapchainImageVulkanKHR>();
+        for (i, &image) in available.iter().enumerate().take(capacity as usize) {
+            (*images.add(i)).image = image;
+        }
+    }
     xr::Result::SUCCESS
 }
 
@@ -260,6 +331,7 @@ pub(crate) unsafe extern "system" fn fake_get_instance_proc_addr(
     name: *const c_char,
     function: *mut Option<pfn::VoidFunction>,
 ) -> xr::Result {
+    forwarded("xrGetInstanceProcAddr", name as usize);
     // SAFETY: callers pass a NUL-terminated name.
     let name = unsafe { CStr::from_ptr(name) }.to_str().unwrap();
     let f = match name {
@@ -283,6 +355,19 @@ pub(crate) unsafe extern "system" fn fake_get_instance_proc_addr(
             void_fn!(fake_release_swapchain_image, pfn::ReleaseSwapchainImage)
         }
         "xrDestroySwapchain" => void_fn!(fake_destroy_swapchain, pfn::DestroySwapchain),
+        "xrCreateSwapchain" => void_fn!(fake_create_swapchain, pfn::CreateSwapchain),
+        "xrEnumerateSwapchainFormats" => {
+            void_fn!(
+                fake_enumerate_swapchain_formats,
+                pfn::EnumerateSwapchainFormats
+            )
+        }
+        "xrEnumerateSwapchainImages" => {
+            void_fn!(
+                fake_enumerate_swapchain_images,
+                pfn::EnumerateSwapchainImages
+            )
+        }
         "xrLocateSpace" => void_fn!(fake_locate_space, pfn::LocateSpace),
         "xrCreateVulkanInstanceKHR" => {
             void_fn!(fake_create_vulkan_instance, pfn::CreateVulkanInstanceKHR)

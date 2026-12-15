@@ -4,6 +4,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use crate::fence_log::FenceLog;
 use okb_shm::v2::Reader;
 use okb_shm::wire::{Config, PixelSize};
 use okb_shm::{ConsumerKind, Frame, SWAPCHAIN_LENGTH};
@@ -19,8 +20,6 @@ pub struct MappedFrame<'a> {
     pub config: &'a Config,
     pub texture: &'a ID3D12Resource,
     pub texture_size: PixelSize,
-    pub fence: &'a ID3D12Fence,
-    pub fence_in: u64,
 }
 
 /// C++ `FrameD3D12Resources`.
@@ -40,6 +39,7 @@ pub struct ShmClient {
     device: ID3D12Device,
     queue: ID3D12CommandQueue,
     frames: [CachedResources; SWAPCHAIN_LENGTH],
+    pub(super) fence_log: FenceLog,
 }
 
 /// Blocks until `queue` has finished its submitted work (C++ `DropResources`'s wait).
@@ -82,6 +82,7 @@ impl ShmClient {
             device: device.clone(),
             queue: queue.clone(),
             frames: Default::default(),
+            fence_log: FenceLog::default(),
         })
     }
 
@@ -101,13 +102,9 @@ impl ShmClient {
             com.texture_handle = frame.texture;
             com.texture = None;
         }
-        if com.fence_handle != frame.fence {
-            com.fence_handle = frame.fence;
-            com.fence = None;
-        }
 
         let device = &self.device;
-        let (texture_handle, fence_handle) = (handle(com.texture_handle), handle(com.fence_handle));
+        let texture_handle = handle(com.texture_handle);
         let (texture, texture_size) = com.texture.get_or_insert_with(|| {
             let mut texture: Option<ID3D12Resource> = None;
             // SAFETY: the reader owns the handle until the next session change,
@@ -123,21 +120,52 @@ impl ShmClient {
             };
             (texture, size)
         });
-        let fence = com.fence.get_or_insert_with(|| {
-            let mut fence: Option<ID3D12Fence> = None;
-            // SAFETY: as for the texture handle; valid out-pointer.
-            unsafe { device.OpenSharedHandle(fence_handle, &mut fence) }
-                .expect("OpenSharedHandle(fence)");
-            fence.expect("OpenSharedHandle returned null")
-        });
-
         MappedFrame {
             config: &frame.config,
             texture,
             texture_size: *texture_size,
-            fence,
-            fence_in: frame.fence_in as u64,
         }
+    }
+
+    /// Opens and caches the frame's fence and polls it; never waits. `false`
+    /// if the fence can't be opened or `fence_in` is negative.
+    pub fn fence_ready(&mut self, frame: &Frame) -> bool {
+        self.drop_if_session_changed();
+        let com = &mut self.frames[usize::from(frame.index)];
+        if com.fence_handle != frame.fence {
+            com.fence_handle = frame.fence;
+            com.fence = None;
+        }
+        if com.fence.is_none() {
+            let mut fence: Option<ID3D12Fence> = None;
+            // SAFETY: the reader owns the handle until the next session change,
+            // which also clears this cache; valid out-pointer.
+            let opened = unsafe {
+                self.device
+                    .OpenSharedHandle(handle(frame.fence), &mut fence)
+            };
+            match opened {
+                Ok(()) => com.fence = fence,
+                Err(e) => self
+                    .fence_log
+                    .once("D3D12", frame, "OpenSharedHandle failed", e),
+            }
+        }
+        let Some(fence) = &com.fence else {
+            return false;
+        };
+        // SAFETY: plain COM call on a live fence.
+        u64::try_from(frame.fence_in).is_ok_and(|v| unsafe { fence.GetCompletedValue() } >= v)
+    }
+
+    /// `true` only if the texture and fence cached for `frame.index` are still
+    /// the ones `frame` names, so it can be drawn again.
+    pub fn can_redraw(&self, frame: &Frame) -> bool {
+        let com = &self.frames[usize::from(frame.index)];
+        com.texture.is_some()
+            && com.texture_handle == frame.texture
+            && com.fence.is_some()
+            && com.fence_handle == frame.fence
     }
 
     /// C++ `OnSessionChanged`: `DropResources` if the reader saw a new SHM
@@ -159,6 +187,11 @@ impl ShmClient {
 
 impl Drop for ShmClient {
     fn drop(&mut self) {
+        // A panic while unwinding aborts the process: skip the work that can
+        // panic, leaking or freeing early rather than taking the game down.
+        if std::thread::panicking() {
+            return;
+        }
         self.drop_resources();
     }
 }
