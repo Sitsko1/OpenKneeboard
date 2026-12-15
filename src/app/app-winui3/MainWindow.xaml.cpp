@@ -337,6 +337,9 @@ task<void> MainWindow::FrameTick(
   // Including the build number just to make sure it's in every trace
   TraceLoggingWriteStart(
     activity, "FrameTick", TraceLoggingValue(Version::Build, "BuildNumber"));
+  if (auto ipc = mKneeboard->GetInterprocessRenderer()) {
+    ipc->Heartbeat();
+  }
   // Some Microsoft components have a habit of re-entering the Windows message
   // loop from unreasonable places, e.g.:
   // - Webp Image Extensions re-enters the loop from
