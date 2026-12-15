@@ -1,7 +1,6 @@
 //! Pure decisions for Phase 2c isolation: heartbeat staleness (R3) and the
 //! frame-time budget (R4). No I/O, no FFI.
 #![forbid(unsafe_code)]
-#![cfg_attr(not(test), expect(dead_code, reason = "used by Phase 2c Task 3/4"))]
 
 /// A heartbeat older than this (QPC ns) means the app is not updating it.
 pub(crate) const STALE_AFTER_NS: i64 = 2_000_000_000;

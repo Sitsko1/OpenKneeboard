@@ -7,7 +7,7 @@ use std::sync::Mutex;
 
 use crate::compose::{atlas_key, atlas_sizes, compose, is_upscaling_enabled};
 use crate::graphics::Graphics;
-use crate::isolation::heartbeat_stale;
+use crate::isolation::{Budget, FRAME_BUDGET_NS, OVER_BUDGET_FRAMES, heartbeat_stale};
 use crate::{Next, failed, log};
 use okb_shm::wire::PixelSize;
 use okb_shm::{ReadError, active_consumers};
@@ -108,6 +108,8 @@ pub(crate) struct Kneeboard<G: Graphics> {
     pub(crate) now_ns: fn() -> i64,
     /// The heartbeat is stale and the kneeboard is hidden (R3).
     stale: bool,
+    /// The layer's own per-frame time against its budget (R4).
+    budget: Budget,
 }
 
 impl<G: Graphics> Kneeboard<G> {
@@ -196,7 +198,15 @@ impl<G: Graphics> Kneeboard<G> {
             layers: Vec::new(),
             now_ns: okb_shm::steady_clock_now_ns,
             stale: false,
+            budget: Budget::default(),
         }
+    }
+
+    /// The layer's work has run over its frame budget for a sustained run of
+    /// frames (R4). Nothing acts on it yet.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by Phase 4"))]
+    pub(crate) fn over_budget(&self) -> bool {
+        self.budget.over_budget()
     }
 
     /// C++ `OpenXRKneeboard::xrEndFrame`. Where C++ terminates on a failed
@@ -212,6 +222,7 @@ impl<G: Graphics> Kneeboard<G> {
         frame_end_info: *const xr::FrameEndInfo,
     ) -> xr::Result {
         crate::fault::maybe_panic("Kneeboard::end_frame");
+        let start = (self.now_ns)();
         let next_end_frame = self.next.end_frame.expect("xrEndFrame");
         // SAFETY: the caller's arguments, passed through.
         let forward = || unsafe { next_end_frame(session, frame_end_info) };
@@ -419,6 +430,13 @@ impl<G: Graphics> Kneeboard<G> {
         next_info.layer_count = self.layers.len() as u32;
         // Must stay the last fallible step: after a caught panic the R2 guard forwards the
         // game's original frame info, so a panic past this call would forward the frame twice.
+        // The layer's own time ends here; the runtime's xrEndFrame is not ours.
+        let layer_ns = (self.now_ns)() - start;
+        if self.budget.record(layer_ns) {
+            log(&format!(
+                "over frame budget: {OVER_BUDGET_FRAMES} frames over {FRAME_BUDGET_NS} ns, last {layer_ns} ns"
+            ));
+        }
         // SAFETY: `next_info` and the layers it points at live until the call returns.
         let result = unsafe { next_end_frame(session, &next_info) };
         if failed(result) {
@@ -506,8 +524,8 @@ mod tests {
     use crate::compose::LayerSprite;
     use crate::isolation::STALE_AFTER_NS;
     use crate::test_support::{
-        CALLS, FAKE_INSTANCE, TEST_NOW_NS, fake_get_instance_proc_addr, logged_containing, record,
-        setup, test_now,
+        CALLS, FAKE_INSTANCE, RUNTIME_END_FRAME_NS, TEST_NOW_NS, fake_get_instance_proc_addr,
+        logged_containing, record, setup, test_now,
     };
 
     const LUID: u64 = 1;
@@ -521,6 +539,8 @@ mod tests {
         redrawable: bool,
         /// The `fence_in` of every frame drawn, to tell which frame it was.
         drawn: Vec<i64>,
+        /// How long `render_layers` takes on [`TEST_NOW_NS`].
+        render_ns: i64,
     }
 
     impl Graphics for Recording {
@@ -554,6 +574,7 @@ mod tests {
         ) {
             record("render_layers");
             self.drawn.push(frame.fence_in);
+            TEST_NOW_NS.set(TEST_NOW_NS.get() + self.render_ns);
         }
         fn frame_ready(&mut self, _: &okb_shm::Frame) -> bool {
             self.ready
@@ -666,6 +687,7 @@ mod tests {
                 swapchain_fails: false,
                 redrawable: true,
                 drawn: Vec::new(),
+                render_ns: 0,
             },
         );
         let mut kneeboard = kneeboard;
@@ -996,5 +1018,68 @@ mod tests {
         assert!(!end_frame(&mut kneeboard));
         assert_eq!(kneeboard.graphics.drawn.len(), 1);
         assert_eq!(logged_containing("heartbeat resumed"), 1);
+    }
+
+    /// One fresh worked frame.
+    fn worked_frame(kneeboard: &mut Kneeboard<Recording>, feeder: &mut Feeder) {
+        feeder.submit(64);
+        set_heartbeat_age(kneeboard, 0);
+        assert!(!end_frame(kneeboard));
+    }
+
+    #[test]
+    fn slow_frames_set_over_budget() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("budget-slow");
+        kneeboard.graphics.render_ns = 1_000_000;
+        for _ in 0..9 {
+            worked_frame(&mut kneeboard, &mut feeder);
+        }
+        assert!(!kneeboard.over_budget());
+        worked_frame(&mut kneeboard, &mut feeder);
+        assert!(kneeboard.over_budget());
+        assert_eq!(logged_containing("over frame budget"), 1);
+    }
+
+    #[test]
+    fn fast_frame_clears_over_budget() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("budget-clears");
+        kneeboard.graphics.render_ns = 1_000_000;
+        for _ in 0..10 {
+            worked_frame(&mut kneeboard, &mut feeder);
+        }
+        assert!(kneeboard.over_budget());
+        kneeboard.graphics.render_ns = 0;
+        worked_frame(&mut kneeboard, &mut feeder);
+        assert!(!kneeboard.over_budget());
+    }
+
+    #[test]
+    fn forwarded_time_is_excluded() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("budget-forwarded");
+        RUNTIME_END_FRAME_NS.set(10_000_000);
+        for _ in 0..20 {
+            worked_frame(&mut kneeboard, &mut feeder);
+        }
+        assert!(!kneeboard.over_budget());
+    }
+
+    #[test]
+    fn early_forward_frames_do_not_count() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("budget-early");
+        kneeboard.graphics.render_ns = 1_000_000;
+        for _ in 0..9 {
+            worked_frame(&mut kneeboard, &mut feeder);
+        }
+        for _ in 0..3 {
+            feeder.submit(64);
+            set_heartbeat_age(&mut kneeboard, STALE_AFTER_NS + 1);
+            assert!(end_frame(&mut kneeboard));
+        }
+        worked_frame(&mut kneeboard, &mut feeder);
+        assert!(kneeboard.over_budget());
     }
 }
