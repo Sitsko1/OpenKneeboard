@@ -101,8 +101,13 @@ These still panic in the Rust layer. The R2 guard catches them, so the visible o
 - a `DuplicateHandle` failure;
 - the other `expect`s inside the kneeboard's GPU work.
 
+## Changed in Phase 2c (Rust layer only)
+
+The C++ layer is unchanged: it ignores `heartbeat_ns` and has no time budget. The Rust layer now does this (spec: `docs/superpowers/specs/2026-12-14-phase2c-watchdog-budget-design.md`):
+
+- **Heartbeat watchdog (R3):** the app stamps `heartbeat_ns` on every frame-timer tick. The kneeboard hides after more than 2 s without a heartbeat and returns on the first frame after the heartbeat resumes. A heartbeat of 0, or one in the future, is never stale. While stale the layer forwards the game's frame unmodified. It is not a disable: nothing is torn down and `DISABLED` is not set. The debug stream (prefix `OpenKneeboard-OpenXR-Rust: `) gets one `heartbeat stale: hiding the kneeboard` line when it goes stale and one `heartbeat resumed` line when it resumes.
+- **Frame budget (R4):** the layer times its own `xrEndFrame` work. It logs `over frame budget: 10 frames over 500000 ns, last <n> ns` (at most once per kneeboard instance) and sets an `over_budget()` flag after 10 consecutive frames over 0.5 ms. Nothing acts on the flag until Phase 4. The measurement runs from the start of the layer's `xrEndFrame` hook to just before its final call to the runtime's `xrEndFrame`. It includes the runtime's swapchain-image acquire and wait (cost the layer's work imposes on the game thread) and excludes the runtime's own `xrEndFrame`. Phase 4 must account for the acquire and wait when it acts on the flag. Only frames where the layer drew count; early forwards neither count nor reset the run.
+
 ## Changes deferred to later phases
 
-- **No watchdog:** a stale app keeps its last frame on screen indefinitely (R3, Phase 2c).
-- **No per-frame time budget** (R4).
 - **The C++ layer is unchanged:** its unbounded fence waits, `fatal()` and assert crashes, and the Vulkan quirks fixed above for the Rust layer (process-wide state, a second instance or device terminating, an atlas overrun, no format negotiation) all still apply to it.

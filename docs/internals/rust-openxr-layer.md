@@ -68,7 +68,7 @@ Result:
 
 Phase 2a replaced the mutex-based SHM frame transport with the lock-free v2 format ([shm-v2.md](shm-v2.md)), implemented once in Rust (`okb-shm`). The app writes it, and every consumer reads it: the C++ OpenXR layer, the SteamVR overlay and the viewer tools through `okb-ffi`, and the Rust OpenXR layer directly. The v1 format is deleted.
 
-What a tester should see: the kneeboard behaves exactly as before, with both layers, on all three APIs. Closing the app makes the kneeboard disappear. Killing it hard leaves the kneeboard frozen on its last frame (nothing clears the feeder flag, and readers ignore `heartbeat_ns` until Phase 2c); in both cases the game keeps running (before, a hung app could hang the game). Restarting the app brings it back.
+What a tester should see: the kneeboard behaves exactly as before, with both layers, on all three APIs. Closing the app makes the kneeboard disappear. Killing it hard leaves the C++ layer's kneeboard frozen on its last frame (nothing clears the feeder flag, and the C++ layer ignores `heartbeat_ns`); the Rust layer hides it after about 2 s (Phase 2c). In both cases the game keeps running (before, a hung app could hang the game). Restarting the app brings it back.
 
 Setup: the app and both layers must come from the same dev build (all v2). An older installed OpenKneeboard release uses v1, which has a different mapping name, so a mismatched pair (old app with new layer, or new app with old layer) shows no kneeboard. It must not crash.
 
@@ -79,7 +79,7 @@ For each of `hello_xr -g D3D11`, `-g D3D12` and `-g Vulkan2`:
 - [x] hello_xr starts and renders in the headset with no crash, and the kneeboard is visible, with the same position and size as before Phase 2a.
 - [x] Page turns and gaze zoom work.
 - [x] Closing OpenKneeboard gracefully (exit from the app) makes the kneeboard disappear while hello_xr keeps running, with no hang.
-- [x] Killing OpenKneeboard hard (Task Manager, end task): hello_xr keeps running with no hang, and the kneeboard freezes on its last frame (disappearing is Phase 2c's watchdog).
+- [x] Killing OpenKneeboard hard (Task Manager, end task): hello_xr keeps running with no hang, and the kneeboard freezes on its last frame (Phase 2c's watchdog later made the Rust layer hide it).
 - [x] Restarting OpenKneeboard brings the kneeboard back without restarting hello_xr.
 
 Other readers (if available):
@@ -116,6 +116,19 @@ One 64-bit Vulkan OpenXR game (X-Plane 12 is installed):
 Optional:
 
 - [ ] Suspend OpenKneeboard right after it publishes a frame (for example, with a debugger or Process Explorer): the game keeps running, with the last frame on screen.
+
+## Phase 2c checklist: heartbeat watchdog and frame budget (Rust layer only)
+
+Phase 2c changed the Rust layer and the app's frame timer. The app stamps `heartbeat_ns` on every frame-timer tick. The Rust layer hides the kneeboard while the heartbeat is more than 2 s stale (it forwards the game's frame unmodified, and does not disable itself) and shows it again on the first frame after the heartbeat resumes. The layer also times its own `xrEndFrame` work and logs, and flags, 10 consecutive frames over 0.5 ms; nothing acts on the flag yet. The C++ layer ignores the heartbeat. Use the same dev build and `hello_xr` builds as for Phase 2a, with the Rust layer enabled.
+
+For each of `hello_xr -g D3D11`, `-g D3D12` and `-g Vulkan2`, with the debug stream captured (`OutputDebugString`, for example with DebugView) for every run:
+
+- [ ] Hard-kill the app: the kneeboard disappears within about 2 to 3 seconds and `hello_xr` keeps running.
+- [ ] Restart the app: the kneeboard returns without restarting `hello_xr`.
+- [ ] Leave the app idle with no input for 1 minute: the kneeboard stays.
+- [ ] Suspend the app: the kneeboard disappears. Resume it: the kneeboard returns.
+- [ ] Open a large PDF and switch profiles: the kneeboard does not blink out.
+- [ ] The debug stream shows one `heartbeat stale: hiding the kneeboard` and one `heartbeat resumed` line per episode. Record any `over frame budget: 10 frames over 500000 ns, last <n> ns` line and its numbers.
 
 ## Results
 
