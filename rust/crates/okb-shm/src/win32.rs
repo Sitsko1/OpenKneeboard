@@ -212,7 +212,7 @@ fn qpc() -> (i64, i64) {
 }
 
 /// Matches MSVC `std::chrono::steady_clock::now()` in nanoseconds.
-pub(crate) fn steady_clock_now_ns() -> i64 {
+pub fn steady_clock_now_ns() -> i64 {
     let (c, f) = qpc();
     qpc_to_ns(c, f)
 }

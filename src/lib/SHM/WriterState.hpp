@@ -19,6 +19,7 @@ namespace OpenKneeboard::SHM {
   IT(FrameInProgress) \
   IT(SubmittingFrame) \
   IT(SubmittingEmptyFrame) \
+  IT(Heartbeating) \
   IT(Detaching)
 
 enum class WriterState {
@@ -38,6 +39,8 @@ using WriterStateMachine = StateMachine<
       Transition {WriterState::SubmittingFrame, WriterState::Locked},
       Transition {WriterState::Locked, WriterState::SubmittingEmptyFrame},
       Transition {WriterState::SubmittingEmptyFrame, WriterState::Locked},
+      Transition {WriterState::Locked, WriterState::Heartbeating},
+      Transition {WriterState::Heartbeating, WriterState::Locked},
       Transition {WriterState::Locked, WriterState::Detaching},
       Transition {WriterState::Detaching, WriterState::Locked},
     }),

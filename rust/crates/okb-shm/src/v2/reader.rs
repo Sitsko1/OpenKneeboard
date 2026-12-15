@@ -104,6 +104,11 @@ impl<F: FnMut()> Reader<F> {
         self.shm.header().frame_number.load(Ordering::Acquire)
     }
 
+    /// The writer's last heartbeat stamp (`steady_clock_now_ns`); 0 if it has never stamped.
+    pub fn heartbeat_ns(&self) -> i64 {
+        self.shm.header().heartbeat_ns.load(Ordering::Acquire)
+    }
+
     /// The seqlock read protocol; `Torn` instead of any retry.
     fn read(&self) -> Result<SlotData, FrameError> {
         let h = self.shm.header();

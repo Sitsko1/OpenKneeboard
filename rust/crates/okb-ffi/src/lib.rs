@@ -159,6 +159,16 @@ pub unsafe extern "C" fn okb_shm_writer_submit_empty_frame(writer: *mut ShmWrite
     ffi(|| unsafe { handle(writer) }.0.submit_empty_frame());
 }
 
+/// Stamps the heartbeat only; publishes no frame.
+///
+/// # Safety
+/// `writer` is a live `OkbShmWriter` on its creating thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn okb_shm_writer_heartbeat(writer: *mut ShmWriter) {
+    // SAFETY: forwarded contract.
+    ffi(|| unsafe { handle(writer) }.0.heartbeat());
+}
+
 /// # Safety
 /// `writer` is a live `OkbShmWriter` on its creating thread.
 #[unsafe(no_mangle)]

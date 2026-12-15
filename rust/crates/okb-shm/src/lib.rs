@@ -20,3 +20,4 @@ pub mod wire;
 pub use active_consumers::ConsumerKind;
 pub use frame::{Frame, FrameError, NextFrameInfo, ReadError};
 pub use names::{Names, Version};
+pub use win32::steady_clock_now_ns;
