@@ -332,6 +332,14 @@ void okb_shm_writer_free(struct OkbShmWriter *writer);
 void okb_shm_writer_submit_empty_frame(struct OkbShmWriter *writer);
 
 /**
+ * Stamps the heartbeat only; publishes no frame.
+ *
+ * # Safety
+ * `writer` is a live `OkbShmWriter` on its creating thread.
+ */
+void okb_shm_writer_heartbeat(struct OkbShmWriter *writer);
+
+/**
  * # Safety
  * `writer` is a live `OkbShmWriter` on its creating thread.
  */

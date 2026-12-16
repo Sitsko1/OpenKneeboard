@@ -114,6 +114,14 @@ uint64_t InterprocessRenderer::GetFrameCountForMetricsOnly() const {
   return mSHM.GetFrameCountForMetricsOnly();
 }
 
+void InterprocessRenderer::Heartbeat() noexcept {
+  if (!mSHM) {
+    return;
+  }
+  const std::unique_lock lock(mSHM);
+  mSHM.Heartbeat();
+}
+
 void InterprocessRenderer::InitializeCanvas(const PixelSize& size) {
   if (mCanvasSize == size) {
     return;

@@ -2,7 +2,7 @@
 //! forwards so the tests can check it passed calls through untouched.
 #![allow(unsafe_code)]
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ffi::{CStr, CString, c_char};
 use std::sync::atomic::Ordering;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -69,6 +69,25 @@ thread_local! {
     pub(crate) static CALLS: RefCell<Calls> = RefCell::default();
 }
 
+thread_local! {
+    /// The clock tests give [`Kneeboard::now_ns`](crate::kneeboard::Kneeboard).
+    /// 0 puts every real heartbeat stamp in the future, so never stale.
+    pub(crate) static TEST_NOW_NS: Cell<i64> = const { Cell::new(0) };
+    /// Every message [`crate::log`] was given.
+    pub(crate) static LOGGED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// How long the fake runtime's `xrEndFrame` takes on [`TEST_NOW_NS`].
+    pub(crate) static RUNTIME_END_FRAME_NS: Cell<i64> = const { Cell::new(0) };
+}
+
+pub(crate) fn test_now() -> i64 {
+    TEST_NOW_NS.get()
+}
+
+/// How many logged lines contain `needle`.
+pub(crate) fn logged_containing(needle: &str) -> usize {
+    LOGGED.with_borrow(|l| l.iter().filter(|m| m.contains(needle)).count())
+}
+
 static TEST_LOCK: Mutex<()> = Mutex::new(());
 
 /// Serializes tests that touch the global layer state (needed under
@@ -80,6 +99,9 @@ pub(crate) fn setup() -> MutexGuard<'static, ()> {
     *STATE.lock().unwrap() = None;
     DISABLED.store(false, Ordering::Relaxed);
     CALLS.with_borrow_mut(|c| *c = Calls::default());
+    TEST_NOW_NS.set(0);
+    RUNTIME_END_FRAME_NS.set(0);
+    LOGGED.with_borrow_mut(Vec::clear);
     guard
 }
 
@@ -191,6 +213,7 @@ unsafe extern "system" fn fake_end_frame(
     // SAFETY: the test passes a valid `FrameEndInfo`.
     let i = unsafe { &*info };
     CALLS.with_borrow_mut(|c| c.end_frame.push((info, i.layers, i.layer_count)));
+    TEST_NOW_NS.set(TEST_NOW_NS.get() + RUNTIME_END_FRAME_NS.get());
     xr::Result::SUCCESS
 }
 

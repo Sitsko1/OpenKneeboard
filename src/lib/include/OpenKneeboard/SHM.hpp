@@ -100,6 +100,9 @@ class Writer final {
 
   void SubmitEmptyFrame();
 
+  // Stamps the heartbeat without publishing a frame. The lock must be held.
+  void Heartbeat();
+
   [[nodiscard]]
   uint64_t GetFrameCountForMetricsOnly() const;
 

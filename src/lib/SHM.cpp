@@ -111,6 +111,14 @@ void Writer::SubmitEmptyFrame() {
   okb_shm_writer_submit_empty_frame(p->mWriter.get());
 }
 
+void Writer::Heartbeat() {
+  const auto transitions = make_scoped_state_transitions<
+    State::Locked,
+    State::Heartbeating,
+    State::Locked>(p);
+  okb_shm_writer_heartbeat(p->mWriter.get());
+}
+
 uint64_t Writer::GetFrameCountForMetricsOnly() const {
   return okb_shm_writer_frame_count(p->mWriter.get());
 }

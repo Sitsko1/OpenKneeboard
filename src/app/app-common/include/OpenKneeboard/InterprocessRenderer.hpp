@@ -57,6 +57,10 @@ class InterprocessRenderer final
   [[nodiscard]]
   uint64_t GetFrameCountForMetricsOnly() const;
 
+  /** Stamp the SHM heartbeat. Called every frame tick, even when nothing
+   * repaints, so clients never mistake an idle app for a dead one. */
+  void Heartbeat() noexcept;
+
  private:
   InterprocessRenderer() = delete;
   explicit InterprocessRenderer(const audited_ptr<DXResources>&);

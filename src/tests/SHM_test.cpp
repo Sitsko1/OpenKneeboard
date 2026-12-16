@@ -90,6 +90,19 @@ TEST_F(SHMTest, EmptyFrameCharacterization) {
   EXPECT_EQ(frame.error(), SHM::Frame::Error::NoFeeder);
 }
 
+TEST_F(SHMTest, HeartbeatUnderLock) {
+  SHM::Writer writer(GpuA);
+  ASSERT_TRUE(static_cast<bool>(writer));
+  SubmitZeroLayerFrame(writer);
+  const auto count = writer.GetFrameCountForMetricsOnly();
+  {
+    std::unique_lock lock(writer);
+    writer.Heartbeat();
+    writer.Heartbeat();
+  }
+  EXPECT_EQ(writer.GetFrameCountForMetricsOnly(), count);
+}
+
 TEST_F(SHMTest, GpuMismatchCharacterization) {
   // Writer(luid 1) submits a zero-layer frame (feeder flag set);
   // Reader(Viewer, luid 2).MaybeGet() -> IncorrectGPU. The same reader on

@@ -162,3 +162,36 @@ TEST_P(RustLayerIsolation, UnsignaledFirstFrameForwards) {
   EXPECT_TRUE(frames[0].mGameLayersForwardedUnchanged);
   EXPECT_TRUE(frames[0].mQuads.empty());
 }
+
+TEST_P(RustLayerIsolation, StaleHeartbeatForwards) {
+  REQUIRE_ISOLATION_HARNESS(GetParam());
+  HarnessScript script {.mGraphicsApi = GetParam()};
+  script.mSteps = {
+    GoodStep(script),
+    {.mFeederSilence = std::chrono::milliseconds {2500}},
+    GoodStep(script)};
+
+  const auto frames =
+    RunHarnessWithWatchdog(RustLayer, script, std::chrono::seconds {15});
+  ASSERT_EQ(frames.size(), 3u);
+  EXPECT_EQ(frames[0].mQuads.size(), 1u);
+  // The app stopped feeding: the game's frame goes through unchanged.
+  EXPECT_TRUE(frames[1].mGameLayersForwardedUnchanged);
+  EXPECT_TRUE(frames[1].mQuads.empty());
+  // The feeder is back.
+  EXPECT_EQ(frames[2].mQuads.size(), 1u);
+}
+
+TEST_P(RustLayerIsolation, HeartbeatKeepsKneeboard) {
+  REQUIRE_ISOLATION_HARNESS(GetParam());
+  HarnessScript script {.mGraphicsApi = GetParam()};
+  script.mSteps = {
+    GoodStep(script),
+    {.mFeederSilence = std::chrono::milliseconds {2500},
+     .mHeartbeatDuringSilence = true}};
+
+  const auto frames =
+    RunHarnessWithWatchdog(RustLayer, script, std::chrono::seconds {15});
+  ASSERT_EQ(frames.size(), 2u);
+  EXPECT_EQ(frames[1].mQuads.size(), 1u);
+}
