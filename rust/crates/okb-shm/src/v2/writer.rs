@@ -83,6 +83,14 @@ impl Writer {
         self.publish(&Frame::default());
     }
 
+    /// Stamps `heartbeat_ns` and nothing else: no frame is published.
+    pub fn heartbeat(&self) {
+        self.shm
+            .header()
+            .heartbeat_ns
+            .store(steady_clock_now_ns(), Ordering::Release);
+    }
+
     /// Readers see no feeder until the next `submit_frame`, which starts a new session.
     pub fn detach(&mut self) {
         let h = self.shm.header();

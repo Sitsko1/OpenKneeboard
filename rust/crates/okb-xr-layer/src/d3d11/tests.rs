@@ -158,7 +158,6 @@ fn render(source: &[Rgba; 16], sprites: &[LayerSprite]) -> Vec<Rgba> {
         Some(source),
     );
     let srv = srv(&device, &src);
-    let fence = fence(&device, D3D11_FENCE_FLAG_NONE);
     let config = Config {
         tint: [1.0; 4],
         ..Config::default()
@@ -166,8 +165,6 @@ fn render(source: &[Rgba; 16], sprites: &[LayerSprite]) -> Vec<Rgba> {
     let frame = MappedFrame {
         config: &config,
         srv: &srv,
-        fence: &fence,
-        fence_in: 0,
     };
     let dest = target(&device);
     // Pre-fill, so the test proves the renderer clears.
@@ -385,7 +382,7 @@ fn context_state_is_restored() {
             D3D11_RESOURCE_MISC_FLAG(0),
             None,
         );
-        let (srv, fence) = (srv(&device, &src), fence(&device, D3D11_FENCE_FLAG_NONE));
+        let srv = srv(&device, &src);
         let config = Config::default();
         Renderer::new(&device).render_layers(
             &target(&device),
@@ -396,8 +393,6 @@ fn context_state_is_restored() {
             &MappedFrame {
                 config: &config,
                 srv: &srv,
-                fence: &fence,
-                fence_in: 0,
             },
             &[LayerSprite {
                 source_rect: rect(0, 0, 4, 4),
@@ -411,4 +406,102 @@ fn context_state_is_restored() {
     // SAFETY: valid out-pointer.
     unsafe { ctx.VSGetShader(&mut bound, None, None) };
     assert_eq!(bound.as_ref(), Some(&vs));
+}
+
+/// Signals `fence` to `value` from the GPU and waits (on the CPU) until it lands.
+pub(crate) fn signal(device: &ID3D11Device, fence: &ID3D11Fence, value: u64) {
+    let ctx: ID3D11DeviceContext4 = {
+        // SAFETY: plain COM call on a live device.
+        let ctx = unsafe { device.GetImmediateContext() }.expect("ctx");
+        ctx.cast().expect("ID3D11DeviceContext4")
+    };
+    // SAFETY: live fence and context.
+    unsafe {
+        ctx.Signal(fence, value).expect("Signal");
+        ctx.Flush();
+    }
+    // SAFETY: plain COM call.
+    while unsafe { fence.GetCompletedValue() } < value {
+        std::thread::yield_now();
+    }
+}
+
+#[test]
+fn fence_ready_rejects_negative() {
+    let (device, _ctx) = warp();
+    let mut client = ShmClient::new(&device).expect("SHM reader");
+    let a = shared(&device);
+    signal(&device, &a.fence_object, 5);
+    let mut f = frame(&a);
+    for (fence_in, ready) in [(-1, false), (5, true), (6, false), (0, true)] {
+        f.fence_in = fence_in;
+        assert_eq!(client.fence_ready(&f), ready, "fence_in {fence_in}");
+    }
+}
+
+#[test]
+fn fence_ready_false_when_fence_cannot_open() {
+    let (device, _ctx) = warp();
+    let mut client = ShmClient::new(&device).expect("SHM reader");
+    let a = shared(&device);
+    let mut f = frame(&a);
+    f.fence = 0;
+    assert!(!client.fence_ready(&f));
+    assert_eq!(client.fence_log.logged, 1);
+    for _ in 0..3 {
+        assert!(
+            !client.fence_ready(&f),
+            "keeps retrying and returning false"
+        );
+    }
+    assert_eq!(client.fence_log.logged, 1, "repeats are silent");
+    f.fence = u64::MAX;
+    assert!(!client.fence_ready(&f));
+    assert_eq!(client.fence_log.logged, 2, "a new handle logs again");
+}
+
+#[test]
+fn can_redraw_false_after_session_change() {
+    let (device, _ctx) = warp();
+    let mut client = ShmClient::new(&device).expect("SHM reader");
+    let a = shared(&device);
+    let f = frame(&a);
+    assert!(!client.can_redraw(&f), "nothing cached yet");
+    client.fence_ready(&f);
+    client.map(&f);
+    assert!(client.can_redraw(&f));
+    let mut other = frame(&a);
+    other.texture += 4;
+    assert!(!client.can_redraw(&other), "different texture handle");
+    client.session_changed.set(true);
+    client.drop_if_session_changed();
+    assert!(!client.can_redraw(&f));
+}
+
+/// A frame whose fence never signals still renders: the renderer holds no
+/// fence, so it cannot queue a GPU wait on it. A queued wait would stall the
+/// readback forever.
+#[test]
+fn renderer_queues_no_fence_wait() {
+    let (device, ctx) = warp();
+    let mut client = ShmClient::new(&device).expect("SHM reader");
+    let a = shared(&device);
+    let mut f = frame(&a);
+    f.fence_in = 1; // never signaled
+    assert!(!client.fence_ready(&f));
+    let dest = target(&device);
+    let mut renderer = Renderer::new(&device);
+    let mapped = client.map(&f);
+    renderer.render_layers(
+        &dest,
+        PixelSize {
+            width: 8,
+            height: 8,
+        },
+        &mapped,
+        &[],
+    );
+    assert_eq!(readback(&device, &ctx, &dest.texture)[0], [0; 4]);
+    // SAFETY: plain COM call.
+    assert_eq!(unsafe { a.fence_object.GetCompletedValue() }, 0);
 }

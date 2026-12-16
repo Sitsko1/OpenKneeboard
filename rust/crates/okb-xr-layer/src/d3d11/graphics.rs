@@ -56,6 +56,12 @@ impl D3d11Graphics {
 }
 
 impl Graphics for D3d11Graphics {
+    fn frame_ready(&mut self, frame: &okb_shm::Frame) -> bool {
+        self.shm.as_mut().is_some_and(|shm| shm.fence_ready(frame))
+    }
+    fn can_redraw(&self, frame: &okb_shm::Frame) -> bool {
+        self.shm.as_ref().is_some_and(|shm| shm.can_redraw(frame))
+    }
     fn shm_reader(&mut self) -> Option<&mut okb_shm::v2::Reader<Box<dyn FnMut()>>> {
         self.shm.as_mut().map(ShmClient::reader)
     }

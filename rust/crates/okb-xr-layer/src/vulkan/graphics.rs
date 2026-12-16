@@ -10,7 +10,7 @@ use openxr_sys as xr;
 use super::{Renderer, ShmClient, SwapchainImage};
 use crate::compose::LayerSprite;
 use crate::graphics::Graphics;
-use crate::swapchain::create_xr_swapchain;
+use crate::swapchain::{create_xr_swapchain, swapchain_formats};
 use crate::{Next, failed, log};
 
 /// Fields in reverse C++ member order, so they drop in C++ order.
@@ -92,11 +92,22 @@ impl Drop for VulkanGraphics {
     /// C++ `~OpenXRVulkanKneeboard`: the renderer and images then drop with no
     /// further wait.
     fn drop(&mut self) {
+        // A panic while unwinding aborts the process: skip the work that can
+        // panic, leaking or freeing early rather than taking the game down.
+        if std::thread::panicking() {
+            return;
+        }
         self.wait_for_all_fences();
     }
 }
 
 impl Graphics for VulkanGraphics {
+    fn frame_ready(&mut self, frame: &okb_shm::Frame) -> bool {
+        self.shm.as_mut().is_some_and(|shm| shm.fence_ready(frame))
+    }
+    fn can_redraw(&self, frame: &okb_shm::Frame) -> bool {
+        self.shm.as_ref().is_some_and(|shm| shm.can_redraw(frame))
+    }
     fn shm_reader(&mut self) -> Option<&mut okb_shm::v2::Reader<Box<dyn FnMut()>>> {
         self.shm.as_mut().map(ShmClient::reader)
     }
@@ -108,25 +119,33 @@ impl Graphics for VulkanGraphics {
     }
 
     /// C++ `OpenXRVulkanKneeboard::CreateSwapchain`; `None` is C++ `nullptr`.
+    /// Where C++ terminates (a swapchain is already active) or asks for a
+    /// format the runtime does not list, disables the layer and returns `None`
+    /// (R5).
     ///
     /// # Panics
-    /// If a swapchain is already active (C++ `fatal`), or on `VkResult` failure.
+    /// On `VkResult` failure.
     fn create_swapchain(
         &mut self,
         next: &Next,
         session: xr::Session,
         size: PixelSize,
     ) -> Option<xr::Swapchain> {
-        assert!(
-            self.swapchain.is_none(),
-            "Asked to create a second swapchain"
-        );
+        if self.swapchain.is_some() {
+            crate::disable("Asked to create a second Vulkan swapchain");
+            return None;
+        }
         // The views are `B8G8R8A8_UNORM`, the SHM texture's format.
+        let format = i64::from(vk::Format::B8G8R8A8_SRGB.as_raw());
+        if !swapchain_formats(next, session).is_some_and(|f| f.contains(&format)) {
+            crate::disable("The runtime does not list VK_FORMAT_B8G8R8A8_SRGB");
+            return None;
+        }
         let (swapchain, mut count) = create_xr_swapchain(
             next,
             session,
             size,
-            i64::from(vk::Format::B8G8R8A8_SRGB.as_raw()),
+            format,
             xr::SwapchainUsageFlags::COLOR_ATTACHMENT
                 | xr::SwapchainUsageFlags::TRANSFER_DST
                 | xr::SwapchainUsageFlags::MUTABLE_FORMAT,
@@ -174,15 +193,16 @@ impl Graphics for VulkanGraphics {
         Some(swapchain)
     }
 
-    /// C++ `OpenXRVulkanKneeboard::ReleaseSwapchainResources`.
+    /// C++ `OpenXRVulkanKneeboard::ReleaseSwapchainResources`. With no
+    /// swapchain active (C++ `fatal`), disables the layer instead (R5).
     ///
     /// # Panics
-    /// If no swapchain is active (C++ `fatal`), or on `VkResult` failure.
+    /// On `VkResult` failure.
     fn release_swapchain_resources(&mut self) {
-        assert!(
-            self.swapchain.is_some(),
-            "Asked to destroy an inactive swapchain"
-        );
+        if self.swapchain.is_none() {
+            crate::disable("Asked to release an inactive Vulkan swapchain");
+            return;
+        }
         self.wait_for_all_fences();
         self.swapchain = None;
     }

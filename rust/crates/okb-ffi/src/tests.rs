@@ -170,3 +170,26 @@ fn ffi_session_callback_invoked() {
         okb_shm_writer_free(w);
     }
 }
+
+#[test]
+fn writer_heartbeat_stamps() {
+    let names = names("heartbeat");
+    let file = handle_source();
+    let handle = file.as_raw_handle() as usize as u64;
+    // SAFETY: `names` and `w` are live, used on this thread, and freed once.
+    unsafe {
+        let w = okb_shm_writer_new(names, LUID);
+        let reader = v2::Reader::new(&(*names).0, ConsumerKind::OpenXrD3d11, LUID, || {}).unwrap();
+        okb_shm_names_free(names);
+        submit(w, 3, handle);
+        let hb = reader.heartbeat_ns();
+        assert_ne!(hb, 0);
+        let start = okb_shm::steady_clock_now_ns();
+        while okb_shm::steady_clock_now_ns() == start {
+            std::hint::spin_loop();
+        }
+        okb_shm_writer_heartbeat(w);
+        assert!(reader.heartbeat_ns() > hb);
+        okb_shm_writer_free(w);
+    }
+}

@@ -7,6 +7,7 @@ use std::sync::Mutex;
 
 use crate::compose::{atlas_key, atlas_sizes, compose, is_upscaling_enabled};
 use crate::graphics::Graphics;
+use crate::isolation::{Budget, FRAME_BUDGET_NS, OVER_BUDGET_FRAMES, heartbeat_stale};
 use crate::{Next, failed, log};
 use okb_shm::wire::PixelSize;
 use okb_shm::{ReadError, active_consumers};
@@ -44,7 +45,18 @@ static HMD_POSE_CACHE: Mutex<(i64, Pose)> = Mutex::new((0, POSE_DEFAULT));
 
 /// C++ `check_xrresult`: `fatal()` on failure.
 fn check(result: xr::Result, what: &str) {
-    assert!(!failed(result), "OpenXR call failed: {what}: {result:?}");
+    if let Err(reason) = checked(result, what) {
+        panic!("{reason}");
+    }
+}
+
+/// [`check`] without the panic, for the frame path (R5).
+fn checked(result: xr::Result, what: &str) -> Result<(), String> {
+    if failed(result) {
+        Err(format!("OpenXR call failed: {what}: {result:?}"))
+    } else {
+        Ok(())
+    }
 }
 
 /// C++ `GetXrPosef`.
@@ -83,10 +95,21 @@ pub(crate) struct Kneeboard<G: Graphics> {
 
     graphics: G,
 
+    /// The newest frame that finished on the GPU, drawn again while a later one
+    /// is still pending.
+    last_good: Option<okb_shm::Frame>,
+
     /// The quads appended to the game's layers, and the forwarded layer list;
     /// kept until the next call, as in C++.
     quads: Vec<xr::CompositionLayerQuad>,
     layers: Vec<*const xr::CompositionLayerBaseHeader>,
+
+    /// The clock the heartbeat watchdog reads; tests replace it.
+    pub(crate) now_ns: fn() -> i64,
+    /// The heartbeat is stale and the kneeboard is hidden (R3).
+    stale: bool,
+    /// The layer's own per-frame time against its budget (R4).
+    budget: Budget,
 }
 
 impl<G: Graphics> Kneeboard<G> {
@@ -170,24 +193,44 @@ impl<G: Graphics> Kneeboard<G> {
             vr: VrKneeboard::new(),
             names: crate::identity::shm_names(),
             graphics,
+            last_good: None,
             quads: Vec::new(),
             layers: Vec::new(),
+            now_ns: okb_shm::steady_clock_now_ns,
+            stale: false,
+            budget: Budget::default(),
         }
     }
 
-    /// C++ `OpenXRKneeboard::xrEndFrame`.
+    /// The layer's work has run over its frame budget for a sustained run of
+    /// frames (R4). Nothing acts on it yet.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by Phase 4"))]
+    pub(crate) fn over_budget(&self) -> bool {
+        self.budget.over_budget()
+    }
+
+    /// C++ `OpenXRKneeboard::xrEndFrame`. Where C++ terminates on a failed
+    /// swapchain or OpenXR call, or an atlas index past its atlas, this
+    /// disables the layer and forwards the game's call unmodified (R5).
     ///
     /// # Panics
-    /// Where C++ terminates: a failed swapchain call, an SHM handle
-    /// duplication failure, an atlas that does not fit, an out-of-range index.
+    /// Where C++ terminates and R5 does not cover it: an SHM handle
+    /// duplication failure, an atlas that does not fit.
     pub(crate) fn end_frame(
         &mut self,
         session: xr::Session,
         frame_end_info: *const xr::FrameEndInfo,
     ) -> xr::Result {
+        crate::fault::maybe_panic("Kneeboard::end_frame");
+        let start = (self.now_ns)();
         let next_end_frame = self.next.end_frame.expect("xrEndFrame");
         // SAFETY: the caller's arguments, passed through.
         let forward = || unsafe { next_end_frame(session, frame_end_info) };
+        // Unknown runtime state: from here on, forward everything unmodified.
+        let disable_and_forward = |reason: &str| {
+            crate::disable(reason);
+            forward()
+        };
         // SAFETY: the game passes a valid `XrFrameEndInfo`.
         let info = unsafe { *frame_end_info };
         if info.layer_count == 0 {
@@ -199,7 +242,22 @@ impl<G: Graphics> Kneeboard<G> {
             return forward();
         };
         if !reader.has_feeder() {
+            self.last_good = None;
             return forward();
+        }
+        // R3: the app stopped updating its heartbeat, so show nothing until it
+        // resumes. Not a fault: the layer stays enabled.
+        if heartbeat_stale(reader.heartbeat_ns(), (self.now_ns)()) {
+            if !self.stale {
+                log("heartbeat stale: hiding the kneeboard");
+            }
+            self.stale = true;
+            self.last_good = None;
+            return forward();
+        }
+        if self.stale {
+            log("heartbeat resumed");
+            self.stale = false;
         }
         let read = reader.maybe_get();
         // C++ runs `OnSessionChanged` inside `MaybeGet`, whatever it returns, and
@@ -214,6 +272,19 @@ impl<G: Graphics> Kneeboard<G> {
         if frame.layers.is_empty() {
             return forward();
         }
+        // Never wait on the GPU: a pending frame draws the last completed one.
+        let frame = if self.graphics.frame_ready(&frame) {
+            self.last_good = Some(frame.clone());
+            frame
+        } else {
+            match self.last_good.take() {
+                Some(good) if self.graphics.can_redraw(&good) => {
+                    self.last_good = Some(good.clone());
+                    good
+                }
+                _ => return forward(),
+            }
+        };
 
         // C++ `GetSpriteAtlas`.
         let upscale = is_upscaling_enabled(&frame.config, &self.runtime_name);
@@ -234,15 +305,23 @@ impl<G: Graphics> Kneeboard<G> {
             self.swapchain = xr::Swapchain::NULL;
         }
         if self.swapchain == xr::Swapchain::NULL {
-            self.swapchain = self
-                .graphics
-                .create_swapchain(&self.next, session, swapchain_size)
-                .expect("Failed to create swapchain");
+            let Some(swapchain) =
+                self.graphics
+                    .create_swapchain(&self.next, session, swapchain_size)
+            else {
+                return disable_and_forward("Failed to create swapchain");
+            };
+            self.swapchain = swapchain;
             self.swapchain_size = swapchain_size;
             log(&format!(
                 "Created {}x{} swapchain",
                 swapchain_size.width, swapchain_size.height
             ));
+        }
+        // The graphics found unknown state (Vulkan: releasing an inactive
+        // swapchain) and disabled the layer.
+        if crate::DISABLED.load(std::sync::atomic::Ordering::Relaxed) {
+            return forward();
         }
 
         let hmd = self.hmd_pose(info.display_time);
@@ -252,14 +331,21 @@ impl<G: Graphics> Kneeboard<G> {
             active_consumers::set_active_in_game_view_id(&self.names, id);
         }
         let atlas = self.atlas.as_ref().expect("no sprite atlas");
-        let Some((quads, sprites)) = compose(
+        let (quads, sprites) = match compose(
             &frame.config,
             &vr_layers,
             atlas,
             self.max_layer_count,
             info.layer_count,
-        ) else {
-            return forward();
+        ) {
+            Ok(Some(composed)) => composed,
+            Ok(None) => return forward(),
+            Err(e) => {
+                return disable_and_forward(&format!(
+                    "atlas index {} past its atlas: a layer was added without a texture size change",
+                    e.index
+                ));
+            }
         };
 
         // SAFETY: the game passes `layer_count` valid layer pointers.
@@ -301,47 +387,56 @@ impl<G: Graphics> Kneeboard<G> {
 
         let mut index = u32::MAX;
         // SAFETY: our swapchain and a valid out-pointer.
-        check(
-            unsafe {
-                self.next
-                    .acquire_swapchain_image
-                    .expect("xrAcquireSwapchainImage")(
-                    self.swapchain, ptr::null(), &mut index
-                )
-            },
-            "xrAcquireSwapchainImage",
-        );
+        let result = unsafe {
+            self.next
+                .acquire_swapchain_image
+                .expect("xrAcquireSwapchainImage")(
+                self.swapchain, ptr::null(), &mut index
+            )
+        };
+        if let Err(reason) = checked(result, "xrAcquireSwapchainImage") {
+            return disable_and_forward(&reason);
+        }
         let wait_info = xr::SwapchainImageWaitInfo {
             ty: xr::StructureType::SWAPCHAIN_IMAGE_WAIT_INFO,
             next: ptr::null(),
             timeout: xr::Duration::INFINITE,
         };
         // SAFETY: our swapchain and a valid wait info.
-        check(
-            unsafe {
-                self.next
-                    .wait_swapchain_image
-                    .expect("xrWaitSwapchainImage")(self.swapchain, &wait_info)
-            },
-            "xrWaitSwapchainImage",
-        );
+        let result = unsafe {
+            self.next
+                .wait_swapchain_image
+                .expect("xrWaitSwapchainImage")(self.swapchain, &wait_info)
+        };
+        if let Err(reason) = checked(result, "xrWaitSwapchainImage") {
+            return disable_and_forward(&reason);
+        }
 
         self.graphics
             .render_layers(index, self.swapchain_size, &frame, &sprites);
 
         // SAFETY: our swapchain.
-        check(
-            unsafe {
-                self.next
-                    .release_swapchain_image
-                    .expect("xrReleaseSwapchainImage")(self.swapchain, ptr::null())
-            },
-            "xrReleaseSwapchainImage",
-        );
+        let result = unsafe {
+            self.next
+                .release_swapchain_image
+                .expect("xrReleaseSwapchainImage")(self.swapchain, ptr::null())
+        };
+        if let Err(reason) = checked(result, "xrReleaseSwapchainImage") {
+            return disable_and_forward(&reason);
+        }
 
         let mut next_info = info;
         next_info.layers = self.layers.as_ptr();
         next_info.layer_count = self.layers.len() as u32;
+        // The layer's own time ends here; the runtime's xrEndFrame is not ours.
+        let layer_ns = (self.now_ns)() - start;
+        if self.budget.record(layer_ns) {
+            log(&format!(
+                "over frame budget: {OVER_BUDGET_FRAMES} frames over {FRAME_BUDGET_NS} ns, last {layer_ns} ns"
+            ));
+        }
+        // Must stay the last fallible step: after a caught panic the R2 guard forwards the
+        // game's original frame info, so a panic past this call would forward the frame twice.
         // SAFETY: `next_info` and the layers it points at live until the call returns.
         let result = unsafe { next_end_frame(session, &next_info) };
         if failed(result) {
@@ -352,7 +447,7 @@ impl<G: Graphics> Kneeboard<G> {
 
     /// C++ `GetHMDPose`.
     fn hmd_pose(&self, display_time: xr::Time) -> Pose {
-        let mut cache = HMD_POSE_CACHE.lock().unwrap();
+        let mut cache = crate::lock(&HMD_POSE_CACHE);
         if display_time.as_nanos() == cache.0 {
             return cache.1;
         }
@@ -397,6 +492,11 @@ impl<G: Graphics> Drop for Kneeboard<G> {
     /// members; `~OpenXRVulkanKneeboard` waits on its fences) before
     /// `~OpenXRKneeboard` destroys the spaces and swapchain.
     fn drop(&mut self) {
+        // A panic while unwinding aborts the process: skip the work that can
+        // panic, leaking or freeing early rather than taking the game down.
+        if std::thread::panicking() {
+            return;
+        }
         self.graphics.release_on_drop();
         // SAFETY: our handles; results are ignored, as in C++.
         unsafe {
@@ -422,13 +522,25 @@ mod tests {
 
     use super::*;
     use crate::compose::LayerSprite;
-    use crate::test_support::{CALLS, FAKE_INSTANCE, fake_get_instance_proc_addr, record, setup};
+    use crate::isolation::STALE_AFTER_NS;
+    use crate::test_support::{
+        CALLS, FAKE_INSTANCE, RUNTIME_END_FRAME_NS, TEST_NOW_NS, fake_get_instance_proc_addr,
+        logged_containing, record, setup, test_now,
+    };
 
     const LUID: u64 = 1;
 
     /// Records the frame logic's calls into [`CALLS`]; owns a real SHM reader.
     struct Recording {
         reader: Reader<Box<dyn FnMut()>>,
+        ready: bool,
+        /// Makes `create_swapchain` return `None`.
+        swapchain_fails: bool,
+        redrawable: bool,
+        /// The `fence_in` of every frame drawn, to tell which frame it was.
+        drawn: Vec<i64>,
+        /// How long `render_layers` takes on [`TEST_NOW_NS`].
+        render_ns: i64,
     }
 
     impl Graphics for Recording {
@@ -445,7 +557,7 @@ mod tests {
             _: PixelSize,
         ) -> Option<xr::Swapchain> {
             record("create_swapchain");
-            Some(xr::Swapchain::from_raw(0x5c))
+            (!self.swapchain_fails).then(|| xr::Swapchain::from_raw(0x5c))
         }
         fn release_swapchain_resources(&mut self) {
             record("release_swapchain_resources");
@@ -453,8 +565,22 @@ mod tests {
         fn release_on_drop(&mut self) {
             record("release_on_drop");
         }
-        fn render_layers(&mut self, _: u32, _: PixelSize, _: &okb_shm::Frame, _: &[LayerSprite]) {
+        fn render_layers(
+            &mut self,
+            _: u32,
+            _: PixelSize,
+            frame: &okb_shm::Frame,
+            _: &[LayerSprite],
+        ) {
             record("render_layers");
+            self.drawn.push(frame.fence_in);
+            TEST_NOW_NS.set(TEST_NOW_NS.get() + self.render_ns);
+        }
+        fn frame_ready(&mut self, _: &okb_shm::Frame) -> bool {
+            self.ready
+        }
+        fn can_redraw(&self, _: &okb_shm::Frame) -> bool {
+            self.redrawable
         }
     }
 
@@ -468,6 +594,12 @@ mod tests {
     impl Feeder {
         /// Publishes one VR layer of `side` x `side` pixels.
         fn submit(&mut self, side: u32) {
+            self.submit_layers(side, 1);
+        }
+
+        /// Publishes `count` VR layers of `side` x `side` pixels, on a texture
+        /// of that size.
+        fn submit_layers(&mut self, side: u32, count: u64) {
             let size = PixelSize {
                 width: side,
                 height: side,
@@ -478,21 +610,23 @@ mod tests {
             };
             // Keeps the kneeboard off the real active-consumers SHM.
             config.vr.enable_gaze_input_focus = CBool::FALSE;
-            let layer = LayerConfig {
-                layer_id: 1,
-                vr_enabled: true.into(),
-                vr: VrLayer {
-                    location_on_texture: PixelRect {
-                        size,
-                        ..PixelRect::default()
+            let layers: Vec<_> = (1..=count)
+                .map(|layer_id| LayerConfig {
+                    layer_id,
+                    vr_enabled: true.into(),
+                    vr: VrLayer {
+                        location_on_texture: PixelRect {
+                            size,
+                            ..PixelRect::default()
+                        },
+                        ..VrLayer::default()
                     },
-                    ..VrLayer::default()
-                },
-                ..LayerConfig::default()
-            };
+                    ..LayerConfig::default()
+                })
+                .collect();
             let info = self.writer.begin_frame();
             self.writer
-                .submit_frame(&info, &config, &[layer], self.texture, self.fence);
+                .submit_frame(&info, &config, &layers, self.texture, self.fence);
         }
     }
 
@@ -504,8 +638,8 @@ mod tests {
             .0 as usize as u64
     }
 
-    fn kneeboard(test: &str) -> (Kneeboard<Recording>, Feeder) {
-        let names = Names::new(
+    fn test_names(test: &str) -> Names {
+        Names::new(
             &format!("okb-test.xr-layer.{test}.{}", std::process::id()),
             Version {
                 major: 1,
@@ -513,12 +647,20 @@ mod tests {
                 patch: 0,
                 build: 0,
             },
-        );
-        let feeder = Feeder {
-            writer: Writer::new(&names, LUID).expect("SHM writer"),
+        )
+    }
+
+    fn feeder(names: &Names) -> Feeder {
+        Feeder {
+            writer: Writer::new(names, LUID).expect("SHM writer"),
             texture: event(),
             fence: event(),
-        };
+        }
+    }
+
+    fn kneeboard(test: &str) -> (Kneeboard<Recording>, Feeder) {
+        let names = test_names(test);
+        let feeder = feeder(&names);
         let reader = Reader::new(
             &names,
             ConsumerKind::OpenXrVulkan2,
@@ -539,12 +681,27 @@ mod tests {
             xr::SystemId::from_raw(1),
             xr::Session::from_raw(1),
             "FakeRuntime",
-            || Recording { reader },
+            || Recording {
+                reader,
+                ready: true,
+                swapchain_fails: false,
+                redrawable: true,
+                drawn: Vec::new(),
+                render_ns: 0,
+            },
         );
+        let mut kneeboard = kneeboard;
+        kneeboard.now_ns = test_now;
         (kneeboard, feeder)
     }
 
-    fn end_frame(kneeboard: &mut Kneeboard<Recording>) {
+    /// Sets the test clock to `age_ns` past the reader's current heartbeat.
+    fn set_heartbeat_age(kneeboard: &mut Kneeboard<Recording>, age_ns: i64) {
+        TEST_NOW_NS.set(kneeboard.graphics.reader.heartbeat_ns() + age_ns);
+    }
+
+    /// `true` if the game's own frame info was forwarded (unmodified).
+    fn end_frame(kneeboard: &mut Kneeboard<Recording>) -> bool {
         // The fake only forwards the pointer, never dereferences it.
         let game_layer: *const xr::CompositionLayerBaseHeader = ptr::without_provenance(0x10);
         let info = xr::FrameEndInfo {
@@ -557,6 +714,49 @@ mod tests {
         };
         let ret = kneeboard.end_frame(xr::Session::from_raw(1), &info);
         assert_eq!(ret, xr::Result::SUCCESS);
+        CALLS.with_borrow(|c| c.end_frame.last().expect("no xrEndFrame").0 == ptr::from_ref(&info))
+    }
+
+    fn disabled() -> bool {
+        crate::DISABLED.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// The atlas cache key is the texture size only: a frame that adds a layer
+    /// without changing it indexes past the cached atlas (C++ terminates).
+    #[test]
+    fn atlas_overrun_forwards_and_disables() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("atlas-overrun");
+        feeder.submit(64);
+        assert!(!end_frame(&mut kneeboard));
+        assert!(!disabled());
+
+        feeder.submit_layers(64, 2);
+        assert!(end_frame(&mut kneeboard), "not forwarded unmodified");
+        assert!(disabled());
+        assert_eq!(kneeboard.graphics.drawn.len(), 1);
+    }
+
+    #[test]
+    fn failed_swapchain_creation_forwards_and_disables() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("swapchain-fails");
+        kneeboard.graphics.swapchain_fails = true;
+        feeder.submit(64);
+        assert!(end_frame(&mut kneeboard), "not forwarded unmodified");
+        assert!(disabled());
+        assert!(kneeboard.graphics.drawn.is_empty());
+    }
+
+    #[test]
+    fn failed_swapchain_acquire_forwards_and_disables() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("acquire-fails");
+        CALLS.with_borrow_mut(|c| c.acquire_fail = true);
+        feeder.submit(64);
+        assert!(end_frame(&mut kneeboard), "not forwarded unmodified");
+        assert!(disabled());
+        assert!(kneeboard.graphics.drawn.is_empty());
     }
 
     fn take_order() -> Vec<&'static str> {
@@ -638,5 +838,248 @@ mod tests {
 
         drop(kneeboard);
         assert_eq!(take_order(), ["release_on_drop", "xrDestroySwapchain"]);
+    }
+
+    #[test]
+    fn late_frame_draws_last_good() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("late-draws-last-good");
+        feeder.submit(64);
+        end_frame(&mut kneeboard);
+        take_order();
+
+        kneeboard.graphics.ready = false;
+        feeder.submit(64);
+        end_frame(&mut kneeboard);
+        let drawn = &kneeboard.graphics.drawn;
+        assert_eq!(drawn.len(), 2);
+        assert_eq!(drawn[1], drawn[0]);
+    }
+
+    #[test]
+    fn pending_first_frame_forwards_unmodified() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("pending-first");
+        kneeboard.graphics.ready = false;
+        feeder.submit(64);
+        end_frame(&mut kneeboard);
+        assert_eq!(take_order(), ["session_changed", "on_shm_read"]);
+        assert!(kneeboard.graphics.drawn.is_empty());
+    }
+
+    #[test]
+    fn pending_after_handle_change_draws_nothing() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("pending-handle-change");
+        feeder.submit(64);
+        end_frame(&mut kneeboard);
+
+        kneeboard.graphics.ready = false;
+        kneeboard.graphics.redrawable = false;
+        feeder.submit(64);
+        end_frame(&mut kneeboard);
+        assert_eq!(kneeboard.graphics.drawn.len(), 1);
+    }
+
+    #[test]
+    fn session_change_clears_redraw() {
+        let _g = setup();
+        let test = "session-change";
+        let (mut kneeboard, feeder0) = kneeboard(test);
+        let mut feeder0 = feeder0;
+        feeder0.submit(64);
+        end_frame(&mut kneeboard);
+
+        // The feeder goes away, then a new one starts a new session.
+        drop(feeder0);
+        end_frame(&mut kneeboard);
+        let mut feeder1 = feeder(&test_names(test));
+        kneeboard.graphics.ready = false;
+        feeder1.submit(64);
+        end_frame(&mut kneeboard);
+        assert_eq!(kneeboard.graphics.drawn.len(), 1);
+    }
+
+    /// A panic while the HMD pose cache is held poisons it. A later frame must
+    /// still render, not panic (and so disable the layer) again.
+    #[test]
+    fn poisoned_hmd_pose_cache_still_renders() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("poisoned-hmd-pose-cache");
+        let _ = std::thread::spawn(|| {
+            let _cache = HMD_POSE_CACHE.lock();
+            panic!("poisons HMD_POSE_CACHE");
+        })
+        .join();
+        assert!(HMD_POSE_CACHE.is_poisoned());
+
+        feeder.submit(64);
+        end_frame(&mut kneeboard);
+        assert_eq!(kneeboard.graphics.drawn.len(), 1);
+        assert!(!disabled());
+    }
+
+    #[test]
+    fn ready_frame_replaces_last_good() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("ready-replaces");
+        feeder.submit(64);
+        end_frame(&mut kneeboard);
+        feeder.submit(64);
+        end_frame(&mut kneeboard);
+
+        kneeboard.graphics.ready = false;
+        feeder.submit(64);
+        end_frame(&mut kneeboard);
+        let drawn = &kneeboard.graphics.drawn;
+        assert_eq!(drawn.len(), 3);
+        assert_ne!(drawn[1], drawn[0]);
+        assert_eq!(drawn[2], drawn[1]);
+    }
+
+    #[test]
+    fn fresh_heartbeat_draws() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("hb-fresh");
+        feeder.submit(64);
+        set_heartbeat_age(&mut kneeboard, 0);
+        assert!(!end_frame(&mut kneeboard));
+        assert_eq!(kneeboard.graphics.drawn.len(), 1);
+    }
+
+    #[test]
+    fn stale_heartbeat_forwards() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("hb-stale");
+        feeder.submit(64);
+        set_heartbeat_age(&mut kneeboard, STALE_AFTER_NS + 1);
+        assert!(end_frame(&mut kneeboard));
+        assert!(kneeboard.graphics.drawn.is_empty());
+        assert!(!disabled());
+    }
+
+    #[test]
+    fn resumed_heartbeat_draws_again() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("hb-resumed");
+        feeder.submit(64);
+        set_heartbeat_age(&mut kneeboard, STALE_AFTER_NS + 1);
+        assert!(end_frame(&mut kneeboard));
+        set_heartbeat_age(&mut kneeboard, 0);
+        assert!(!end_frame(&mut kneeboard));
+        assert_eq!(kneeboard.graphics.drawn.len(), 1);
+    }
+
+    #[test]
+    fn stale_clears_last_good() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("hb-clears-last-good");
+        feeder.submit(64);
+        set_heartbeat_age(&mut kneeboard, 0);
+        end_frame(&mut kneeboard);
+
+        set_heartbeat_age(&mut kneeboard, STALE_AFTER_NS + 1);
+        assert!(end_frame(&mut kneeboard));
+
+        kneeboard.graphics.ready = false;
+        feeder.submit(64);
+        set_heartbeat_age(&mut kneeboard, 0);
+        assert!(end_frame(&mut kneeboard));
+        assert_eq!(kneeboard.graphics.drawn.len(), 1);
+    }
+
+    #[test]
+    fn stale_episode_logs_once() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("hb-logs-once");
+        feeder.submit(64);
+        set_heartbeat_age(&mut kneeboard, STALE_AFTER_NS + 1);
+        for _ in 0..3 {
+            end_frame(&mut kneeboard);
+        }
+        set_heartbeat_age(&mut kneeboard, 0);
+        end_frame(&mut kneeboard);
+        assert_eq!(logged_containing("heartbeat stale"), 1);
+        assert_eq!(logged_containing("heartbeat resumed"), 1);
+    }
+
+    #[test]
+    fn detach_while_stale_then_reattach_draws() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("hb-detach");
+        feeder.submit(64);
+        set_heartbeat_age(&mut kneeboard, STALE_AFTER_NS + 1);
+        assert!(end_frame(&mut kneeboard));
+        feeder.writer.detach();
+        assert!(end_frame(&mut kneeboard));
+
+        feeder.submit(64);
+        set_heartbeat_age(&mut kneeboard, 0);
+        assert!(!end_frame(&mut kneeboard));
+        assert_eq!(kneeboard.graphics.drawn.len(), 1);
+        assert_eq!(logged_containing("heartbeat resumed"), 1);
+    }
+
+    /// One fresh worked frame.
+    fn worked_frame(kneeboard: &mut Kneeboard<Recording>, feeder: &mut Feeder) {
+        feeder.submit(64);
+        set_heartbeat_age(kneeboard, 0);
+        assert!(!end_frame(kneeboard));
+    }
+
+    #[test]
+    fn slow_frames_set_over_budget() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("budget-slow");
+        kneeboard.graphics.render_ns = 1_000_000;
+        for _ in 0..9 {
+            worked_frame(&mut kneeboard, &mut feeder);
+        }
+        assert!(!kneeboard.over_budget());
+        worked_frame(&mut kneeboard, &mut feeder);
+        assert!(kneeboard.over_budget());
+        assert_eq!(logged_containing("over frame budget"), 1);
+    }
+
+    #[test]
+    fn fast_frame_clears_over_budget() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("budget-clears");
+        kneeboard.graphics.render_ns = 1_000_000;
+        for _ in 0..10 {
+            worked_frame(&mut kneeboard, &mut feeder);
+        }
+        assert!(kneeboard.over_budget());
+        kneeboard.graphics.render_ns = 0;
+        worked_frame(&mut kneeboard, &mut feeder);
+        assert!(!kneeboard.over_budget());
+    }
+
+    #[test]
+    fn forwarded_time_is_excluded() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("budget-forwarded");
+        RUNTIME_END_FRAME_NS.set(10_000_000);
+        for _ in 0..20 {
+            worked_frame(&mut kneeboard, &mut feeder);
+        }
+        assert!(!kneeboard.over_budget());
+    }
+
+    #[test]
+    fn early_forward_frames_do_not_count() {
+        let _g = setup();
+        let (mut kneeboard, mut feeder) = kneeboard("budget-early");
+        kneeboard.graphics.render_ns = 1_000_000;
+        for _ in 0..9 {
+            worked_frame(&mut kneeboard, &mut feeder);
+        }
+        for _ in 0..3 {
+            feeder.submit(64);
+            set_heartbeat_age(&mut kneeboard, STALE_AFTER_NS + 1);
+            assert!(end_frame(&mut kneeboard));
+        }
+        worked_frame(&mut kneeboard, &mut feeder);
+        assert!(kneeboard.over_budget());
     }
 }

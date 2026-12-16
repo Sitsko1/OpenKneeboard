@@ -31,6 +31,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <chrono>
 #include <cstring>
 #include <format>
 #include <map>
@@ -40,6 +41,7 @@
 #include <set>
 #include <stdexcept>
 #include <string_view>
+#include <thread>
 #include <utility>
 
 #include <loader_interfaces.h>
@@ -932,7 +934,21 @@ XRAPI_ATTR XrResult XRAPI_CALL xrEnumerateSwapchainFormats(
   if (capacity < available.size()) {
     return XR_ERROR_SIZE_INSUFFICIENT;
   }
-  std::ranges::copy(available, formats);
+  // A Vulkan session lists the VkFormat for each scripted DXGI format, as a
+  // real runtime lists the formats of the session's graphics API.
+  std::ranges::transform(available, formats, [](int64_t format) -> int64_t {
+    if (!gState->mVulkan) {
+      return format;
+    }
+    switch (format) {
+      case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB:
+        return VK_FORMAT_B8G8R8A8_SRGB;
+      case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:
+        return VK_FORMAT_R8G8B8A8_SRGB;
+      default:
+        return format;
+    }
+  });
   return XR_SUCCESS;
 }
 
@@ -1817,16 +1833,32 @@ std::vector<RecordedFrame> RunHarness(
     state.mStep = &step;
     SHM::ActiveConsumers::SetActiveInGameViewID(
       ActiveInGameViewSentinel(stepIndex));
-    {
+    if (step.mFeederSilence > std::chrono::milliseconds::zero()) {
+      const auto until = std::chrono::steady_clock::now() + step.mFeederSilence;
+      while (std::chrono::steady_clock::now() < until) {
+        if (step.mHeartbeatDuringSilence) {
+          std::unique_lock lock(writer);
+          writer.Heartbeat();
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds {100});
+      }
+    } else {
       std::unique_lock lock(writer);
       if (step.mDetach) {
         writer.Detach();
       } else {
         const auto info = writer.BeginFrame();
-        CheckHR(
-          device->mContext->Signal(shared->mFence.get(), info.mFenceOut),
-          "ID3D11DeviceContext4::Signal");
-        device->mContext->Flush();
+        if (step.mSignalFence) {
+          CheckHR(
+            device->mContext->Signal(shared->mFence.get(), info.mFenceOut),
+            "ID3D11DeviceContext4::Signal");
+          device->mContext->Flush();
+          // The layer polls the fence and never waits, so the signal must have
+          // landed before the frame is submitted, or a parity run is a race.
+          CheckHR(
+            shared->mFence->SetEventOnCompletion(info.mFenceOut, nullptr),
+            "ID3D11Fence::SetEventOnCompletion");
+        }
         writer.SubmitFrame(
           info,
           step.mConfig,

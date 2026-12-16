@@ -6,10 +6,12 @@
 use std::cell::RefCell;
 use std::ffi::{CString, c_char};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use ash::vk;
+use ash::vk::{self, Handle};
 use okb_shm::wire::{Origin, PixelPoint, PixelRect, PixelSize};
+use openxr_sys as xr;
 use windows::Win32::Foundation::{HMODULE, LUID};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
 use windows::Win32::Graphics::Direct3D11::{
@@ -25,9 +27,12 @@ use super::create_info::{
     SPRITE_BATCH_INSTANCE_EXTENSIONS, merged_extensions,
 };
 use super::sprite_batch::SpriteBatch;
-use super::{MappedFrame, Renderer, ShmClient, SwapchainImage};
+use super::{MappedFrame, Renderer, ShmClient, SwapchainImage, VulkanGraphics};
+use crate::Next;
 use crate::compose::LayerSprite;
 use crate::d3d11::tests::{Shared, frame as shared_frame, shared};
+use crate::graphics::Graphics;
+use crate::test_support::{CALLS, FAKE_INSTANCE, fake_get_instance_proc_addr, setup};
 
 /// Four bytes per texel, in the image's (BGRA) memory order.
 type Texel = [u8; 4];
@@ -988,20 +993,17 @@ impl TestDevice {
 }
 
 #[test]
-fn map_imports_d3d11_texture_and_fence() {
+fn map_imports_d3d11_texture() {
     let Some(dev) = test_device() else {
         return;
     };
     let (d11, _ctx) = d3d11_on(&dev);
     let feeder = shared(&d11);
     let mut client = shm_client(&dev);
-    let mut raw = shm_frame(&feeder);
-    raw.fence_in = 5;
+    let raw = shm_frame(&feeder);
     let mapped = client.map(&raw);
     assert_ne!(mapped.image_view, vk::ImageView::null());
-    assert_ne!(mapped.semaphore, vk::Semaphore::null());
     assert_eq!(mapped.size, SOURCE_SIZE);
-    assert_eq!(mapped.semaphore_in, 5);
     assert_eq!(mapped.config.tint, [1.0; 4]);
 }
 
@@ -1047,29 +1049,22 @@ fn map_reuses_resources_until_handle_changes() {
     let images = renderer.images_for(&[dev.swapchain_image()]);
 
     let raw_a = shm_frame(&a);
-    let (view, semaphore) = {
-        let mapped = client.map(&raw_a);
-        (mapped.image_view, mapped.semaphore)
-    };
+    let view = client.map(&raw_a).image_view;
     // Quirk kept from C++: the size is cached with the image, so a new
     // `texture_size` for the same handle is ignored.
     let mut resized = shm_frame(&a);
     resized.config.texture_size = TARGET;
     let mapped = client.map(&resized);
-    assert_eq!(
-        (mapped.image_view, mapped.semaphore, mapped.size),
-        (view, semaphore, SOURCE_SIZE)
-    );
+    assert_eq!((mapped.image_view, mapped.size), (view, SOURCE_SIZE));
     assert_eq!(
         render_once(&dev, &mut renderer, &images, &mapped)[2 * 8 + 2],
         RED
     );
 
-    // A new texture handle with the same fence: a new image, the same semaphore.
-    let mut other = shm_frame(&b);
-    other.fence = raw_a.fence;
+    // A new texture handle: a new image.
+    let other = shm_frame(&b);
     let mapped = client.map(&other);
-    assert_eq!(mapped.semaphore, semaphore);
+    assert_ne!(mapped.image_view, view);
     assert_eq!(
         render_once(&dev, &mut renderer, &images, &mapped)[2 * 8 + 2],
         GREEN
@@ -1124,8 +1119,11 @@ fn drop_if_session_changed_waits_for_queue_and_clears_cache() {
     }
 }
 
+/// A frame whose app fence never signals still renders: `MappedFrame` carries
+/// no semaphore, so the submit can't wait on it. A queued wait would stall the
+/// image fence forever; the bounded wait turns that hang into a failure.
 #[test]
-fn render_waits_on_gpu_for_feeder_semaphore() {
+fn submit_has_no_app_semaphore_wait() {
     let Some(dev) = test_device() else {
         return;
     };
@@ -1136,20 +1134,21 @@ fn render_waits_on_gpu_for_feeder_semaphore() {
     let mut renderer = renderer(&dev);
     let images = renderer.images_for(&[dev.swapchain_image()]);
     let mut raw = shm_frame(&feeder);
-    raw.fence_in = 1;
+    raw.fence_in = 1; // never signaled
+    assert!(!client.fence_ready(&raw));
     let mapped = client.map(&raw);
 
-    let start = Instant::now();
     renderer.render_layers(&images[0], TARGET, &mapped, &[SPRITE]);
-    let elapsed = start.elapsed();
-    std::thread::sleep(Duration::from_millis(100));
-    let early = dev.signaled(images[0].fence);
-    // Unblock the queue before asserting, so a failure can't hang the drops.
-    signal(&ctx, &feeder, 1);
-    assert!(elapsed < Duration::from_secs(1), "CPU wait: {elapsed:?}");
-    assert!(!early, "rendered before the feeder fence was signaled");
-
-    renderer.wait_for_all(&images);
+    // SAFETY: live fence.
+    let finished = unsafe {
+        dev.device
+            .wait_for_fences(&[images[0].fence], true, 5_000_000_000)
+    }
+    .is_ok();
+    assert!(
+        finished,
+        "render never finished: the queue waits on the app semaphore"
+    );
     let out = dev.read(images[0].image);
     for y in 0..8 {
         for x in 0..8 {
@@ -1161,6 +1160,80 @@ fn render_waits_on_gpu_for_feeder_semaphore() {
             assert_eq!(out[y * 8 + x], expected, "at ({x}, {y})");
         }
     }
+    // SAFETY: plain query on a live fence.
+    assert_eq!(unsafe { feeder.fence_object.GetCompletedValue() }, 0);
+}
+
+#[test]
+fn fence_ready_rejects_negative() {
+    let Some(dev) = test_device() else {
+        return;
+    };
+    let (d11, ctx) = d3d11_on(&dev);
+    let feeder = shared(&d11);
+    signal(&ctx, &feeder, 5);
+    let start = Instant::now();
+    // SAFETY: plain query on a live fence.
+    while unsafe { feeder.fence_object.GetCompletedValue() } < 5 {
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "signal never landed"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let mut client = shm_client(&dev);
+    let mut raw = shm_frame(&feeder);
+    for (fence_in, ready) in [(-1, false), (5, true), (6, false), (0, true)] {
+        raw.fence_in = fence_in;
+        assert_eq!(client.fence_ready(&raw), ready, "fence_in {fence_in}");
+    }
+}
+
+#[test]
+fn fence_ready_false_when_semaphore_cannot_import() {
+    let Some(dev) = test_device() else {
+        return;
+    };
+    let (d11, _ctx) = d3d11_on(&dev);
+    let feeder = shared(&d11);
+    let mut client = shm_client(&dev);
+    let mut raw = shm_frame(&feeder);
+    raw.fence = 0;
+    assert!(!client.fence_ready(&raw));
+    assert_eq!(client.fence_log.logged, 1);
+    for _ in 0..3 {
+        assert!(
+            !client.fence_ready(&raw),
+            "keeps retrying and returning false"
+        );
+    }
+    assert_eq!(client.fence_log.logged, 1, "repeats are silent");
+    raw.fence = u64::MAX;
+    assert!(!client.fence_ready(&raw));
+    assert_eq!(client.fence_log.logged, 2, "a new handle logs again");
+    // ponytail: no way to force the counter query to fail on a real device,
+    // so that branch shares the same `FenceLog::once` and is untested.
+}
+
+#[test]
+fn can_redraw_false_after_session_change() {
+    let Some(dev) = test_device() else {
+        return;
+    };
+    let (d11, _ctx) = d3d11_on(&dev);
+    let feeder = shared(&d11);
+    let mut client = shm_client(&dev);
+    let f = shm_frame(&feeder);
+    assert!(!client.can_redraw(&f), "nothing cached yet");
+    client.fence_ready(&f);
+    client.map(&f);
+    assert!(client.can_redraw(&f));
+    let mut other = shm_frame(&feeder);
+    other.texture += 4;
+    assert!(!client.can_redraw(&other), "different texture handle");
+    client.session_changed.set(true);
+    client.drop_if_session_changed();
+    assert!(!client.can_redraw(&f));
 }
 
 /// Quirk kept from C++: command buffers grow with the swapchain and never shrink.
@@ -1187,4 +1260,83 @@ fn command_buffers_grow_and_are_reused() {
         buffers[..2]
     );
     assert_eq!(renderer.command_buffer_count(), 3);
+}
+
+// --- The session kneeboard's Vulkan graphics on unknown runtime state ---
+
+const SESSION: xr::Session = xr::Session::NULL;
+const SRGB: i64 = vk::Format::B8G8R8A8_SRGB.as_raw() as i64;
+
+/// The layer's Vulkan graphics on the test device, with the fake runtime
+/// listing `formats` and one swapchain image.
+fn graphics(dev: &TestDevice, formats: &[i64]) -> (VulkanGraphics, Next) {
+    let image = dev.swapchain_image().as_raw();
+    CALLS.with_borrow_mut(|c| {
+        c.swapchain_formats = formats.to_vec();
+        c.vk_swapchain_images = vec![image];
+    });
+    let binding = xr::GraphicsBindingVulkanKHR {
+        ty: xr::StructureType::GRAPHICS_BINDING_VULKAN_KHR,
+        next: std::ptr::null(),
+        instance: dev.instance.handle().as_raw() as usize as _,
+        physical_device: dev.physical_device.as_raw() as usize as _,
+        device: dev.device.handle().as_raw() as usize as _,
+        queue_family_index: dev.queue_family_index,
+        queue_index: 0,
+    };
+    let graphics = VulkanGraphics::new(&binding, dev.get_instance_proc_addr, std::ptr::null());
+    // SAFETY: the fake next layer's entry point, for its fake instance.
+    let next = unsafe {
+        Next::load(
+            xr::Instance::from_raw(FAKE_INSTANCE),
+            fake_get_instance_proc_addr,
+        )
+    };
+    (graphics, next)
+}
+
+fn disabled() -> bool {
+    crate::DISABLED.load(Ordering::Relaxed)
+}
+
+#[test]
+fn second_swapchain_forwards_and_disables() {
+    let _g = setup();
+    let Some(dev) = test_device() else {
+        return;
+    };
+    let (mut graphics, next) = graphics(&dev, &[SRGB]);
+    assert!(graphics.create_swapchain(&next, SESSION, TARGET).is_some());
+    assert!(!disabled());
+    assert!(graphics.create_swapchain(&next, SESSION, TARGET).is_none());
+    assert!(disabled());
+}
+
+#[test]
+fn release_inactive_swapchain_forwards_and_disables() {
+    let _g = setup();
+    let Some(dev) = test_device() else {
+        return;
+    };
+    let (mut graphics, _next) = graphics(&dev, &[SRGB]);
+    graphics.release_swapchain_resources();
+    assert!(disabled());
+}
+
+/// The runtime does not list `VK_FORMAT_B8G8R8A8_SRGB`: C++ asks for it
+/// anyway; Rust creates no swapchain.
+#[test]
+fn missing_srgb_format_forwards_and_disables() {
+    let _g = setup();
+    let Some(dev) = test_device() else {
+        return;
+    };
+    let rgba = i64::from(vk::Format::R8G8B8A8_SRGB.as_raw());
+    let (mut graphics, next) = graphics(&dev, &[rgba]);
+    assert!(graphics.create_swapchain(&next, SESSION, TARGET).is_none());
+    assert!(disabled());
+    assert!(
+        !CALLS.with_borrow(|c| c.order.contains(&"xrCreateSwapchain")),
+        "created a swapchain"
+    );
 }

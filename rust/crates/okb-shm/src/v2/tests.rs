@@ -372,3 +372,22 @@ fn concurrent_stress_never_yields_mixed_frame() {
     println!("accepted {accepted}, torn {torn}");
     assert!(accepted >= 1000, "only {accepted} frames accepted");
 }
+
+#[test]
+fn heartbeat_stamps_without_publishing() {
+    let names = names("heartbeat");
+    let mut w = Writer::new(&names, 7).unwrap();
+    submit(&mut w, 1, 1, 0, 0);
+    let r = reader(&names, 7);
+    let (shm, latest) = latest_slot(&names);
+    let (count, hb) = (r.frame_count(), r.heartbeat_ns());
+    assert_ne!(hb, 0);
+    let start = win32::steady_clock_now_ns();
+    while win32::steady_clock_now_ns() == start {
+        std::hint::spin_loop();
+    }
+    w.heartbeat();
+    assert!(r.heartbeat_ns() > hb);
+    assert_eq!(r.frame_count(), count);
+    assert_eq!(shm.header().latest.load(Ordering::Acquire) as usize, latest);
+}

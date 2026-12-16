@@ -266,6 +266,11 @@ impl SpriteAtlas {
     pub fn rect(&self, index: usize) -> PixelRect {
         self.rects[index]
     }
+
+    /// `None` if out of range.
+    pub fn get(&self, index: usize) -> Option<PixelRect> {
+        self.rects.get(index).copied()
+    }
 }
 
 /// `Size<uint32_t>::ScaledToFit(container, ShrinkOrGrow)`: float math, then `lround`.
