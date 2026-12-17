@@ -4,6 +4,7 @@
 //! x64 only; never linked into injectable or 32-bit code.
 
 pub mod host;
+pub mod http;
 pub mod instance;
 pub mod limits;
 pub mod queue;

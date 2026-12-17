@@ -5,11 +5,15 @@ use std::path::Path;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
+use std::time::{Duration, Instant};
 
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
-use wasmtime::{Engine, ResourceLimiter, Store, StoreLimits, StoreLimitsBuilder, Trap};
+use wasmtime::{
+    CallHook, Engine, ResourceLimiter, Store, StoreLimits, StoreLimitsBuilder, Trap, UpdateDeadline,
+};
 use wasmtime_wasi::cli::{IsTerminal, StdoutStream, WasiCliView};
 use wasmtime_wasi::{FsPerms, WasiCtx, WasiCtxView, WasiView};
+use wasmtime_wasi_http::{WasiHttpCtx, WasiHttpCtxView, WasiHttpView};
 
 use crate::bindings;
 use crate::host::{LogLevel, PluginSink};
@@ -180,12 +184,15 @@ impl ResourceLimiter for Limiter {
 /// Per-instance host state.
 struct State {
     wasi: WasiCtx,
+    http: WasiHttpCtx,
+    http_hooks: crate::http::Hooks,
     table: ResourceTable,
     sink: Arc<dyn PluginSink>,
     /// The last `set_pages` list, returned by `ui.pages`.
     pages: Arc<Mutex<Vec<u64>>>,
     timer_interval_ms: u32,
     limiter: Limiter,
+    budget: Budget,
 }
 
 /// The guest's stdout or stderr: complete lines (or 4 KiB chunks) go to
@@ -273,14 +280,22 @@ impl tokio::io::AsyncWrite for LogStream {
 }
 
 impl State {
-    fn new(sink: Arc<dyn PluginSink>, pages: Arc<Mutex<Vec<u64>>>, wasi: WasiCtx) -> Self {
+    fn new(
+        sink: Arc<dyn PluginSink>,
+        pages: Arc<Mutex<Vec<u64>>>,
+        wasi: WasiCtx,
+        http_hosts: Vec<String>,
+    ) -> Self {
         Self {
             wasi,
+            http: WasiHttpCtx::new(),
+            http_hooks: crate::http::Hooks { hosts: http_hosts },
             table: ResourceTable::new(),
             sink,
             pages,
             timer_interval_ms: 0,
             limiter: Limiter::new(),
+            budget: Budget::new(),
         }
     }
 }
@@ -290,6 +305,16 @@ impl WasiView for State {
         WasiCtxView {
             ctx: &mut self.wasi,
             table: &mut self.table,
+        }
+    }
+}
+
+impl WasiHttpView for State {
+    fn http(&mut self) -> WasiHttpCtxView<'_> {
+        WasiHttpCtxView {
+            ctx: &mut self.http,
+            table: &mut self.table,
+            hooks: &mut self.http_hooks,
         }
     }
 }
@@ -370,6 +395,66 @@ fn call_budget_ticks() -> u64 {
     (limits::CALL_BUDGET.as_millis() / limits::EPOCH_TICK.as_millis()) as u64
 }
 
+/// Wall-clock accounting of one guest call, so that time spent in host
+/// imports does not count against `CALL_BUDGET`.
+///
+/// Wasmtime's call hook marks every guest-to-host transition (all imports:
+/// HTTP, filesystem, clocks, `host.log`, ...), and the time between
+/// `CallingHost` and `ReturningFromHost` is summed. Epoch deadlines only fire
+/// in guest code; when one does, guest time is the call's wall time minus
+/// host time, and the deadline moves to the end of the unused budget, or the
+/// call traps. Host time is credited up to `MAX_HOST_TIME_PER_CALL` per call,
+/// so a guest cannot buy unlimited time with host calls, cheap or slow. A
+/// guest spinning in its own code still traps after about `CALL_BUDGET`
+/// (within one tick).
+struct Budget {
+    armed_at: Instant,
+    host_since: Option<Instant>,
+    host_time: Duration,
+}
+
+impl Budget {
+    fn new() -> Self {
+        Self {
+            armed_at: Instant::now(),
+            host_since: None,
+            host_time: Duration::ZERO,
+        }
+    }
+
+    fn on_call_hook(&mut self, hook: CallHook) {
+        match hook {
+            CallHook::CallingHost => self.host_since = Some(Instant::now()),
+            CallHook::ReturningFromHost => {
+                if let Some(since) = self.host_since.take() {
+                    self.host_time += since.elapsed();
+                }
+            }
+            CallHook::CallingWasm | CallHook::ReturningFromWasm => {}
+        }
+    }
+
+    /// Called when the epoch deadline is reached in guest code.
+    fn on_deadline(&self) -> UpdateDeadline {
+        let credit = self.host_time.min(limits::MAX_HOST_TIME_PER_CALL);
+        let guest = self.armed_at.elapsed().saturating_sub(credit);
+        match limits::CALL_BUDGET.checked_sub(guest) {
+            Some(left) if !left.is_zero() => {
+                let tick = limits::EPOCH_TICK.as_nanos();
+                UpdateDeadline::Continue(left.as_nanos().div_ceil(tick) as u64)
+            }
+            _ => UpdateDeadline::Interrupt,
+        }
+    }
+}
+
+/// The one place the CPU deadline is set: before each guest call (and before
+/// instantiation, which runs start functions). Resets the host-time account.
+fn arm(store: &mut Store<State>) {
+    store.data_mut().budget = Budget::new();
+    store.set_epoch_deadline(call_budget_ticks());
+}
+
 /// A running plugin component with a memory cap and a per-call CPU budget.
 pub struct PluginInstance {
     store: Store<State>,
@@ -381,9 +466,10 @@ pub struct PluginInstance {
 
 impl PluginInstance {
     /// Instantiates `component`, linking the always-on imports, `ui` when
-    /// `perms.ui_tab` is set and `wasi:filesystem` when
+    /// `perms.ui_tab` is set, `wasi:filesystem` when
     /// `perms.storage_plugin_dir` is set (then `data_dir`, which must exist,
-    /// is preopened as `/data`). Host imports go to `sink`; `pages` is what
+    /// is preopened as `/data`) and `wasi:http` when `perms.net_http_hosts`
+    /// is set (requests limited to those hosts, see `http::is_allowed`). Host imports go to `sink`; `pages` is what
     /// `ui.pages` returns.
     pub fn new(
         engine: &Engine,
@@ -405,12 +491,22 @@ impl PluginInstance {
         if perms.storage_plugin_dir {
             link_filesystem(&mut linker).map_err(|e| StopReason::Trap(format!("{e:#}")))?;
         }
+        if perms.net_http_hosts.is_some() {
+            // `wasi:http/types` and `outgoing-handler` only; no sockets.
+            wasmtime_wasi_http::p2::add_only_http_to_linker_sync(&mut linker)
+                .map_err(|e| StopReason::Trap(format!("{e:#}")))?;
+        }
         let wasi = wasi_ctx(&sink, perms.storage_plugin_dir.then_some(data_dir))
             .map_err(|e| StopReason::Trap(format!("cannot open the data directory: {e:#}")))?;
-        let mut store = Store::new(engine, State::new(sink, pages, wasi));
+        let hosts = perms.net_http_hosts.clone().unwrap_or_default();
+        let mut store = Store::new(engine, State::new(sink, pages, wasi, hosts));
         store.limiter(|s| &mut s.limiter);
-        // Instantiation runs guest code too (start functions): give it a budget.
-        store.set_epoch_deadline(call_budget_ticks());
+        store.call_hook(|mut s, hook| {
+            s.data_mut().budget.on_call_hook(hook);
+            Ok(())
+        });
+        store.epoch_deadline_callback(|s| Ok(s.data().budget.on_deadline()));
+        arm(&mut store);
         let result = bindings::Plugin::instantiate(&mut store, component, &linker);
         match result {
             Ok(plugin) => Ok(Self {
@@ -420,12 +516,6 @@ impl PluginInstance {
             }),
             Err(e) => Err(Self::classify(&store, &e)),
         }
-    }
-
-    /// The one place the CPU deadline is set: before each guest call. Host I/O
-    /// time must be excluded by extending the deadline around host calls.
-    fn arm(&mut self) {
-        self.store.set_epoch_deadline(call_budget_ticks());
     }
 
     fn classify(store: &Store<State>, error: &wasmtime::Error) -> StopReason {
@@ -445,7 +535,7 @@ impl PluginInstance {
         if let Some(reason) = &self.stopped {
             return Err(reason.clone());
         }
-        self.arm();
+        arm(&mut self.store);
         f(&self.plugin, &mut self.store).map_err(|e| {
             let reason = Self::classify(&self.store, &e);
             self.stopped = Some(reason.clone());
@@ -499,6 +589,7 @@ mod tests {
                 Arc::new(crate::testing::LogSink::default()),
                 Arc::default(),
                 WasiCtx::builder().build(),
+                Vec::new(),
             ),
         );
         store.limiter(|s| &mut s.limiter);
@@ -506,6 +597,40 @@ mod tests {
             .and_then(|i| i.get_typed_func::<(), ()>(&mut store, "run"))
             .and_then(|f| f.call(&mut store, ()));
         (store, result)
+    }
+
+    fn budget(wall: Duration, host: Duration) -> Budget {
+        Budget {
+            armed_at: Instant::now() - wall,
+            host_since: None,
+            host_time: host,
+        }
+    }
+
+    #[test]
+    fn host_time_is_excluded_from_the_budget_up_to_the_bound() {
+        let ms = Duration::from_millis;
+        // 50 ms of guest time: the rest of the budget is granted.
+        assert!(matches!(
+            budget(ms(550), ms(500)).on_deadline(),
+            UpdateDeadline::Continue(1..=5)
+        ));
+        // 100 ms of guest time and no host time: trap.
+        assert!(matches!(
+            budget(ms(100), ms(0)).on_deadline(),
+            UpdateDeadline::Interrupt
+        ));
+        // Host time past the bound is not credited, however it was spent.
+        let wall = limits::MAX_HOST_TIME_PER_CALL + ms(50);
+        assert!(matches!(
+            budget(wall, wall).on_deadline(),
+            UpdateDeadline::Continue(_)
+        ));
+        let wall = limits::MAX_HOST_TIME_PER_CALL + limits::CALL_BUDGET;
+        assert!(matches!(
+            budget(wall, wall).on_deadline(),
+            UpdateDeadline::Interrupt
+        ));
     }
 
     #[test]

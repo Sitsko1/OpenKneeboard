@@ -16,11 +16,15 @@ testing = []
 [dependencies]
 # wasmtime, wasmtime-wasi and wasmtime-wasi-http are pinned to one version:
 # 51.0.1 (newest stable on crates.io; 52.0.0-rc.1 is a prerelease).
-wasmtime = "=51.0.1"
+# call-hook: host-call time is excluded from the CPU budget (instance.rs).
+wasmtime = { version = "=51.0.1", features = ["call-hook"] }
 wasmtime-wasi = "=51.0.1"
 wasmtime-wasi-http = "=51.0.1"
 # The AsyncWrite trait that wasmtime-wasi's stdout streams are written against.
 tokio = "1"
+# Types of wasmtime-wasi-http's outgoing-request hook (already in its tree).
+http = "1"
+http-body-util = "0.1"
 
 [dev-dependencies]
 okb-plugin-host = { path = ".", features = ["testing"] }

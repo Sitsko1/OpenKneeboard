@@ -1005,6 +1005,8 @@ dependencies = [
 name = "okb-plugin-host"
 version = "0.1.0"
 dependencies = [
+ "http",
+ "http-body-util",
  "okb-plugin-host",
  "tokio",
  "wasmtime",
