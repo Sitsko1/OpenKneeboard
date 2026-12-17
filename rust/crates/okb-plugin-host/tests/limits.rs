@@ -4,7 +4,8 @@ use okb_plugin_host::testing::{Instance, LogSink, instantiate};
 use okb_plugin_host::{EpochTicker, Permissions, StopReason, new_engine};
 use std::time::{Duration, Instant};
 
-/// Runs `f` on a thread and fails the test if it takes over 5 s.
+/// Runs `f` on a thread and fails the test if it takes over 5 s. A hung call
+/// leaks its thread; acceptable, since nextest kills the process.
 fn guarded<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
