@@ -1006,6 +1006,7 @@ name = "okb-plugin-host"
 version = "0.1.0"
 dependencies = [
  "okb-plugin-host",
+ "tokio",
  "wasmtime",
  "wasmtime-wasi",
  "wasmtime-wasi-http",

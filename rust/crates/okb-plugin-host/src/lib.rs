@@ -83,6 +83,13 @@ pub mod testing {
     ) -> Result<Instance, StopReason> {
         let component =
             Component::from_file(engine, wasm).map_err(|e| StopReason::Trap(format!("{e:#}")))?;
-        PluginInstance::new(engine, &component, &perms, Arc::new(sink), Arc::default())
+        PluginInstance::new(
+            engine,
+            &component,
+            &perms,
+            Path::new(""),
+            Arc::new(sink),
+            Arc::default(),
+        )
     }
 }

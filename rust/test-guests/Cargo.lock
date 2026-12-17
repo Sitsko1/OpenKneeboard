@@ -193,6 +193,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "storage"
+version = "0.0.0"
+dependencies = [
+ "wit-bindgen 0.64.1",
+]
+
+[[package]]
 name = "syn"
 version = "3.0.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"

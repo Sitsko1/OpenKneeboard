@@ -19,6 +19,8 @@ testing = []
 wasmtime = "=51.0.1"
 wasmtime-wasi = "=51.0.1"
 wasmtime-wasi-http = "=51.0.1"
+# The AsyncWrite trait that wasmtime-wasi's stdout streams are written against.
+tokio = "1"
 
 [dev-dependencies]
 okb-plugin-host = { path = ".", features = ["testing"] }

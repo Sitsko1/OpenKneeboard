@@ -16,11 +16,13 @@ pub const MIN_TIMER_INTERVAL: Duration = Duration::from_millis(100);
 pub const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
 /// Largest accepted HTTP response body: 8 MiB.
 pub const HTTP_MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
+/// Largest single log message from a guest's stdout or stderr: 4 KiB.
+pub const MAX_LOG_BYTES: usize = 4096;
 // The four bounds below are about 4x what the test guests need (measured by
-// instantiating `minimal` and `no-ui` with ever lower limits: 4 core
-// instances or fewer, 1 memory, 2 tables, 75 table elements at most). `full` cannot
-// be instantiated yet (its storage and HTTP imports are linked in later
-// tasks), so instances keep extra slack for the WASI imports it adds.
+// instantiating `minimal`, `no-ui` and `storage` (storage linked) with ever
+// lower limits: 4 core instances or fewer, 1 memory, 2 tables, 128 table
+// elements at most). `full` is measured once HTTP is linked (task 5b); until
+// then instances keep extra slack for the WASI imports it adds.
 
 /// Core instances per plugin (a component is several core instances).
 pub const MAX_INSTANCES: usize = 32;

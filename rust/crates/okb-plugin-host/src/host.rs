@@ -4,6 +4,7 @@
 
 use std::cell::Cell;
 use std::fmt;
+use std::path::Path;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, RwLock};
 use std::thread::JoinHandle;
@@ -135,6 +136,9 @@ impl Host {
         let bytes = std::fs::read(&spec.wasm_path).map_err(StartError::Io)?;
         validate_component(&self.engine, &bytes, &spec.permissions)
             .map_err(StartError::Validation)?;
+        if spec.permissions.storage_plugin_dir {
+            std::fs::create_dir_all(&spec.data_dir).map_err(StartError::Io)?;
+        }
         // ponytail: compiled twice (validate compiles too); share it if startup time matters.
         let component = Component::from_binary(&self.engine, &bytes)
             .map_err(|e| StartError::Instantiate(format!("{e:#}")))?;
@@ -156,6 +160,7 @@ impl Host {
             let engine = self.engine.clone();
             let ticker = self.ticker.clone();
             let permissions = spec.permissions;
+            let data_dir = spec.data_dir;
             std::thread::Builder::new()
                 .name(thread_name(&spec.id))
                 .spawn(move || {
@@ -165,6 +170,7 @@ impl Host {
                         &engine,
                         &component,
                         &permissions,
+                        &data_dir,
                         &ticker,
                         started_tx,
                     );
@@ -405,6 +411,7 @@ fn worker_main(
     engine: &Engine,
     component: &Component,
     permissions: &Permissions,
+    data_dir: &Path,
     ticker: &EpochTicker,
     started: mpsc::Sender<Result<(), StartError>>,
 ) {
@@ -412,6 +419,7 @@ fn worker_main(
         engine,
         component,
         permissions,
+        data_dir,
         shared.sink.clone(),
         shared.pages.clone(),
     ) {

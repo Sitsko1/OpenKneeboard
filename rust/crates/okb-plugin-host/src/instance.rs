@@ -1,12 +1,15 @@
 //! One plugin component instance: store, linker, memory cap and CPU budget.
 
 use std::fmt;
+use std::path::Path;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
 
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
 use wasmtime::{Engine, ResourceLimiter, Store, StoreLimits, StoreLimitsBuilder, Trap};
-use wasmtime_wasi::cli::WasiCliView;
-use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
+use wasmtime_wasi::cli::{IsTerminal, StdoutStream, WasiCliView};
+use wasmtime_wasi::{FsPerms, WasiCtx, WasiCtxView, WasiView};
 
 use crate::bindings;
 use crate::host::{LogLevel, PluginSink};
@@ -185,10 +188,88 @@ struct State {
     limiter: Limiter,
 }
 
-impl State {
-    fn new(sink: Arc<dyn PluginSink>, pages: Arc<Mutex<Vec<u64>>>) -> Self {
+/// The guest's stdout or stderr: complete lines (or 4 KiB chunks) go to
+/// `sink.log` at `level`. Clones share one buffer.
+#[derive(Clone)]
+struct LogStream {
+    sink: Arc<dyn PluginSink>,
+    level: LogLevel,
+    line: Arc<Mutex<Vec<u8>>>,
+}
+
+impl LogStream {
+    fn new(sink: Arc<dyn PluginSink>, level: LogLevel) -> Self {
         Self {
-            wasi: WasiCtx::builder().build(),
+            sink,
+            level,
+            line: Arc::default(),
+        }
+    }
+
+    fn emit(&self, bytes: &[u8]) {
+        let text = String::from_utf8_lossy(bytes);
+        let text = text.trim_end_matches(['\r', '\n']);
+        if !text.is_empty() {
+            self.sink.log(self.level, text);
+        }
+    }
+
+    /// Emits every full line in `buf` and any 4 KiB chunk; with `all`, the
+    /// partial rest too.
+    fn drain(&self, buf: &mut Vec<u8>, all: bool) {
+        while let Some(end) = buf
+            .iter()
+            .position(|&b| b == b'\n')
+            .map(|i| i + 1)
+            .or_else(|| (buf.len() >= limits::MAX_LOG_BYTES).then_some(limits::MAX_LOG_BYTES))
+            .or_else(|| (all && !buf.is_empty()).then_some(buf.len()))
+        {
+            let end = end.min(limits::MAX_LOG_BYTES);
+            self.emit(&buf[..end]);
+            buf.drain(..end);
+        }
+    }
+}
+
+impl IsTerminal for LogStream {
+    fn is_terminal(&self) -> bool {
+        false
+    }
+}
+
+impl StdoutStream for LogStream {
+    fn async_stream(&self) -> Box<dyn tokio::io::AsyncWrite + Send + Sync> {
+        Box::new(self.clone())
+    }
+}
+
+impl tokio::io::AsyncWrite for LogStream {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        _cx: &mut Context<'_>,
+        data: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        let mut buf = self.line.lock().unwrap_or_else(|e| e.into_inner());
+        buf.extend_from_slice(data);
+        self.drain(&mut buf, false);
+        Poll::Ready(Ok(data.len()))
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        let mut buf = self.line.lock().unwrap_or_else(|e| e.into_inner());
+        self.drain(&mut buf, true);
+        Poll::Ready(Ok(()))
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        self.poll_flush(cx)
+    }
+}
+
+impl State {
+    fn new(sink: Arc<dyn PluginSink>, pages: Arc<Mutex<Vec<u64>>>, wasi: WasiCtx) -> Self {
+        Self {
+            wasi,
             table: ResourceTable::new(),
             sink,
             pages,
@@ -237,6 +318,19 @@ impl bindings::openkneeboard::plugin::ui::Host for State {
     }
 }
 
+/// The WASI context: empty env, args and stdin; stdout and stderr to the log;
+/// `/data` read-write when `data_dir` is given, and nothing else.
+fn wasi_ctx(sink: &Arc<dyn PluginSink>, data_dir: Option<&Path>) -> wasmtime::Result<WasiCtx> {
+    let mut builder = WasiCtx::builder();
+    builder
+        .stdout(LogStream::new(sink.clone(), LogLevel::Info))
+        .stderr(LogStream::new(sink.clone(), LogLevel::Warn));
+    if let Some(dir) = data_dir {
+        builder.preopened_dir(dir, "/data", FsPerms::ReadWrite)?;
+    }
+    Ok(builder.build())
+}
+
 /// Links the interfaces every plugin gets: `host`, and the WASI interfaces that
 /// Rust's `wasm32-wasip2` std imports (clocks, random, io, cli). The latter
 /// carry no data: the context has empty environment, args and stdin.
@@ -255,6 +349,16 @@ fn link_always(linker: &mut Linker<State>) -> wasmtime::Result<()> {
     bindings::openkneeboard::plugin::host::add_to_linker::<State, HasSelf<State>>(linker, |s| s)
 }
 
+/// Links `wasi:filesystem` (types and preopens). Not `add_to_linker_sync`,
+/// which also links sockets.
+fn link_filesystem(linker: &mut Linker<State>) -> wasmtime::Result<()> {
+    use wasmtime_wasi::filesystem::{WasiFilesystem, WasiFilesystemView as _};
+    use wasmtime_wasi::p2::bindings::{filesystem::preopens, sync::filesystem::types};
+
+    types::add_to_linker::<State, WasiFilesystem>(linker, State::filesystem)?;
+    preopens::add_to_linker::<State, WasiFilesystem>(linker, State::filesystem)
+}
+
 /// Ticks of `EPOCH_TICK` that make up one call's CPU budget.
 fn call_budget_ticks() -> u64 {
     (limits::CALL_BUDGET.as_millis() / limits::EPOCH_TICK.as_millis()) as u64
@@ -270,13 +374,16 @@ pub struct PluginInstance {
 }
 
 impl PluginInstance {
-    /// Instantiates `component`, linking the always-on imports and `ui` when
-    /// `perms.ui_tab` is set. Host imports go to `sink`; `pages` is what
+    /// Instantiates `component`, linking the always-on imports, `ui` when
+    /// `perms.ui_tab` is set and `wasi:filesystem` when
+    /// `perms.storage_plugin_dir` is set (then `data_dir`, which must exist,
+    /// is preopened as `/data`). Host imports go to `sink`; `pages` is what
     /// `ui.pages` returns.
     pub fn new(
         engine: &Engine,
         component: &Component,
         perms: &Permissions,
+        data_dir: &Path,
         sink: Arc<dyn PluginSink>,
         pages: Arc<Mutex<Vec<u64>>>,
     ) -> Result<Self, StopReason> {
@@ -289,7 +396,12 @@ impl PluginInstance {
             )
             .map_err(|e| StopReason::Trap(format!("{e:#}")))?;
         }
-        let mut store = Store::new(engine, State::new(sink, pages));
+        if perms.storage_plugin_dir {
+            link_filesystem(&mut linker).map_err(|e| StopReason::Trap(format!("{e:#}")))?;
+        }
+        let wasi = wasi_ctx(&sink, perms.storage_plugin_dir.then_some(data_dir))
+            .map_err(|e| StopReason::Trap(format!("cannot open the data directory: {e:#}")))?;
+        let mut store = Store::new(engine, State::new(sink, pages, wasi));
         store.limiter(|s| &mut s.limiter);
         // Instantiation runs guest code too (start functions): give it a budget.
         store.set_epoch_deadline(call_budget_ticks());
@@ -377,7 +489,11 @@ mod tests {
         let module = Module::new(&engine, wat).unwrap();
         let mut store = Store::new(
             &engine,
-            State::new(Arc::new(crate::testing::LogSink::default()), Arc::default()),
+            State::new(
+                Arc::new(crate::testing::LogSink::default()),
+                Arc::default(),
+                WasiCtx::builder().build(),
+            ),
         );
         store.limiter(|s| &mut s.limiter);
         let result = Instance::new(&mut store, &module, &[])
