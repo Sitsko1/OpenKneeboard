@@ -71,16 +71,36 @@ fn validation_accepts_full_with_all() {
     check(&guest_bytes("full"), &perms).unwrap();
 }
 
+fn wat_bytes(text: &str) -> Vec<u8> {
+    wat::parse_str(text).unwrap()
+}
+
 #[test]
 fn validation_refuses_unknown_interface() {
-    let wat = std::fs::read(concat!(
+    let text = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/data/unknown-import.wat"
     ))
     .unwrap();
-    match check(&wat, &ui()) {
+    match check(&wat_bytes(&text), &ui()) {
         Err(ValidationError::UnknownImport(name)) => assert_eq!(name, "example:other/thing"),
         other => panic!("expected UnknownImport, got {other:?}"),
+    }
+}
+
+#[test]
+fn validation_refuses_non_interface_imports() {
+    for text in [
+        "(component (import \"f\" (func)))",
+        "(component (import \"t\" (type (sub resource))))",
+    ] {
+        assert!(
+            matches!(
+                check(&wat_bytes(text), &ui()),
+                Err(ValidationError::UnknownImport(_))
+            ),
+            "{text}"
+        );
     }
 }
 
@@ -94,10 +114,55 @@ fn validation_refuses_core_module() {
 }
 
 #[test]
-fn validation_refuses_missing_export() {
-    let wat = b"(component)";
+fn validation_refuses_wat_text() {
     assert!(matches!(
-        check(wat, &Permissions::default()),
-        Err(ValidationError::MissingExport(_))
+        check(b"(component)", &Permissions::default()),
+        Err(ValidationError::NotAComponent(_))
     ));
+}
+
+const FUNCS: [&str; 5] = [
+    "start",
+    "stop",
+    "on-page-message",
+    "on-dcs-event",
+    "on-timer",
+];
+
+/// A component exporting `FUNCS` (as empty functions) except `skip`; `start` is
+/// exported as an instance instead when `start_as_instance`.
+fn component_with(skip: Option<&str>, start_as_instance: bool) -> Vec<u8> {
+    let mut text = String::from(
+        "(component\n (core module $m (func (export \"f\")))\n (core instance $i (instantiate $m))\n (func $f (canon lift (core func $i \"f\")))\n",
+    );
+    for name in FUNCS {
+        if Some(name) == skip {
+            continue;
+        }
+        if name == "start" && start_as_instance {
+            text.push_str(" (instance $inst (export \"x\" (func $f)))\n (export \"start\" (instance $inst))\n");
+        } else {
+            text.push_str(&format!(" (export \"{name}\" (func $f))\n"));
+        }
+    }
+    text.push(')');
+    wat_bytes(&text)
+}
+
+#[test]
+fn validation_refuses_each_missing_export() {
+    for name in FUNCS {
+        match check(&component_with(Some(name), false), &Permissions::default()) {
+            Err(ValidationError::MissingExport(n)) => assert_eq!(n, name),
+            other => panic!("{name}: expected MissingExport, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn validation_refuses_export_that_is_not_a_function() {
+    match check(&component_with(None, true), &Permissions::default()) {
+        Err(ValidationError::MissingExport(n)) => assert_eq!(n, "start"),
+        other => panic!("expected MissingExport(start), got {other:?}"),
+    }
 }
