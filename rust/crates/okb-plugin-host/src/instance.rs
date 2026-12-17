@@ -1,13 +1,15 @@
 //! One plugin component instance: store, linker, memory cap and CPU budget.
 
 use std::fmt;
+use std::sync::{Arc, Mutex};
 
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
 use wasmtime::{Engine, ResourceLimiter, Store, StoreLimits, StoreLimitsBuilder, Trap};
 use wasmtime_wasi::cli::WasiCliView;
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
-use crate::bindings::{self, openkneeboard::plugin::host::LogLevel};
+use crate::bindings;
+use crate::host::{LogLevel, PluginSink};
 use crate::{Permissions, limits};
 
 /// Why a plugin was stopped. After any of these the instance is unusable.
@@ -172,23 +174,24 @@ impl ResourceLimiter for Limiter {
     }
 }
 
-type LogFn = Box<dyn Fn(LogLevel, &str) + Send>;
-
 /// Per-instance host state.
 struct State {
     wasi: WasiCtx,
     table: ResourceTable,
-    log: LogFn,
+    sink: Arc<dyn PluginSink>,
+    /// The last `set_pages` list, returned by `ui.pages`.
+    pages: Arc<Mutex<Vec<u64>>>,
     timer_interval_ms: u32,
     limiter: Limiter,
 }
 
 impl State {
-    fn new(log: LogFn) -> Self {
+    fn new(sink: Arc<dyn PluginSink>, pages: Arc<Mutex<Vec<u64>>>) -> Self {
         Self {
             wasi: WasiCtx::builder().build(),
             table: ResourceTable::new(),
-            log,
+            sink,
+            pages,
             timer_interval_ms: 0,
             limiter: Limiter::new(),
         }
@@ -205,8 +208,8 @@ impl WasiView for State {
 }
 
 impl bindings::openkneeboard::plugin::host::Host for State {
-    fn log(&mut self, level: LogLevel, message: String) {
-        (self.log)(level, &message);
+    fn log(&mut self, level: bindings::openkneeboard::plugin::host::LogLevel, message: String) {
+        self.sink.log(LogLevel::from(level), &message);
     }
 
     fn set_timer_interval(&mut self, ms: u32) {
@@ -221,12 +224,16 @@ impl bindings::openkneeboard::plugin::host::Host for State {
 }
 
 impl bindings::openkneeboard::plugin::ui::Host for State {
-    fn post_to_page(&mut self, _page: u64, _message: String) {}
+    fn post_to_page(&mut self, page: u64, message: String) {
+        self.sink.post_to_page(page, message);
+    }
 
-    fn post_to_all_pages(&mut self, _message: String) {}
+    fn post_to_all_pages(&mut self, message: String) {
+        self.sink.post_to_all_pages(message);
+    }
 
     fn pages(&mut self) -> Vec<u64> {
-        Vec::new()
+        self.pages.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 }
 
@@ -264,12 +271,14 @@ pub struct PluginInstance {
 
 impl PluginInstance {
     /// Instantiates `component`, linking the always-on imports and `ui` when
-    /// `perms.ui_tab` is set.
+    /// `perms.ui_tab` is set. Host imports go to `sink`; `pages` is what
+    /// `ui.pages` returns.
     pub fn new(
         engine: &Engine,
         component: &Component,
         perms: &Permissions,
-        log: impl Fn(LogLevel, &str) + Send + 'static,
+        sink: Arc<dyn PluginSink>,
+        pages: Arc<Mutex<Vec<u64>>>,
     ) -> Result<Self, StopReason> {
         let mut linker = Linker::new(engine);
         link_always(&mut linker).map_err(|e| StopReason::Trap(format!("{e:#}")))?;
@@ -280,7 +289,7 @@ impl PluginInstance {
             )
             .map_err(|e| StopReason::Trap(format!("{e:#}")))?;
         }
-        let mut store = Store::new(engine, State::new(Box::new(log)));
+        let mut store = Store::new(engine, State::new(sink, pages));
         store.limiter(|s| &mut s.limiter);
         // Instantiation runs guest code too (start functions): give it a budget.
         store.set_epoch_deadline(call_budget_ticks());
@@ -350,7 +359,8 @@ impl PluginInstance {
         self.call(|p, s| p.call_on_timer(s))
     }
 
-    /// The interval the plugin last requested, in milliseconds (0 is off).
+    /// The interval the plugin last requested, in milliseconds (0 is off); the
+    /// worker clamps it to the minimum.
     pub fn timer_interval_ms(&self) -> u32 {
         self.store.data().timer_interval_ms
     }
@@ -365,7 +375,10 @@ mod tests {
     fn run(wat: &str) -> (Store<State>, wasmtime::Result<()>) {
         let engine = Engine::default();
         let module = Module::new(&engine, wat).unwrap();
-        let mut store = Store::new(&engine, State::new(Box::new(|_, _| {})));
+        let mut store = Store::new(
+            &engine,
+            State::new(Arc::new(crate::testing::LogSink::default()), Arc::default()),
+        );
         store.limiter(|s| &mut s.limiter);
         let result = Instance::new(&mut store, &module, &[])
             .and_then(|i| i.get_typed_func::<(), ()>(&mut store, "run"))

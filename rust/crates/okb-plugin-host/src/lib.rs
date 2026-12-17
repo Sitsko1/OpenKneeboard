@@ -3,8 +3,10 @@
 //!
 //! x64 only; never linked into injectable or 32-bit code.
 
+pub mod host;
 pub mod instance;
 pub mod limits;
+pub mod queue;
 pub mod validate;
 
 pub use instance::{EpochTicker, PluginInstance, StopReason};
@@ -58,6 +60,16 @@ pub mod testing {
         }
     }
 
+    impl crate::host::PluginSink for LogSink {
+        fn post_to_page(&self, _page: u64, _message: String) {}
+        fn post_to_all_pages(&self, _message: String) {}
+        fn page_reply(&self, _request: u64, _result: Result<String, String>) {}
+        fn stopped(&self, _reason: &StopReason) {}
+        fn log(&self, _level: crate::host::LogLevel, message: &str) {
+            self.0.lock().unwrap().push(message.to_string());
+        }
+    }
+
     /// A running plugin component; the production type.
     pub type Instance = PluginInstance;
 
@@ -71,8 +83,6 @@ pub mod testing {
     ) -> Result<Instance, StopReason> {
         let component =
             Component::from_file(engine, wasm).map_err(|e| StopReason::Trap(format!("{e:#}")))?;
-        PluginInstance::new(engine, &component, &perms, move |_, message| {
-            sink.0.lock().unwrap().push(message.to_string());
-        })
+        PluginInstance::new(engine, &component, &perms, Arc::new(sink), Arc::default())
     }
 }
