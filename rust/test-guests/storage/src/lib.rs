@@ -28,6 +28,25 @@ impl Guest for Storage {
         if let Some(name) = message.strip_prefix("read:") {
             return std::fs::read_to_string(format!("/data/{name}")).map_err(|e| e.to_string());
         }
+        // What a guest can see of the host directory above /data: the output
+        // is empty unless /data is mounted too high.
+        if message == "read-parent" {
+            let mut seen = Vec::new();
+            for path in ["/data/../sentinel.txt", "/data/sentinel.txt"] {
+                seen.extend(std::fs::read_to_string(path));
+            }
+            for dir in ["/data", "/data/.."] {
+                if let Ok(entries) = std::fs::read_dir(dir) {
+                    seen.extend(
+                        entries
+                            .flatten()
+                            .map(|e| e.file_name().to_string_lossy().into_owned())
+                            .filter(|n| n.contains("sentinel")),
+                    );
+                }
+            }
+            return Ok(format!("{seen:?}"));
+        }
         if let Some(text) = message.strip_prefix("print:") {
             println!("{text}");
             return Ok(String::new());

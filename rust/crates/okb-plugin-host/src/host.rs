@@ -51,6 +51,11 @@ pub trait PluginSink: Send + Sync {
     /// Sink callbacks must not block and must not re-enter the plugin handle:
     /// that would deadlock.
     fn stopped(&self, reason: &StopReason);
+    /// A plugin log line: from `host.log`, or the guest's stdout (Info) and
+    /// stderr (Warn). May be called from any thread, not only the plugin's
+    /// worker: stdout/stderr lines come from wasmtime-wasi's shared runtime
+    /// thread. Stdout/stderr lines still in flight when the plugin stops may
+    /// be dropped.
     fn log(&self, level: LogLevel, message: &str);
 }
 

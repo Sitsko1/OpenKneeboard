@@ -190,6 +190,12 @@ struct State {
 
 /// The guest's stdout or stderr: complete lines (or 4 KiB chunks) go to
 /// `sink.log` at `level`. Clones share one buffer.
+///
+/// Runs on wasmtime-wasi's shared runtime thread, not the plugin worker, so
+/// `sink.log` is called off-thread and lines still queued when the plugin
+/// stops can be dropped. A guest cannot flood it: wasmtime-wasi buffers at
+/// most 8 KiB of unwritten output per stream and the guest blocks past that,
+/// and one message is capped at 4 KiB (`limits::MAX_LOG_BYTES`).
 #[derive(Clone)]
 struct LogStream {
     sink: Arc<dyn PluginSink>,

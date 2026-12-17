@@ -38,6 +38,21 @@ impl Sink {
     fn logs(&self) -> Vec<(LogLevel, String)> {
         self.state.lock().unwrap().logs.clone()
     }
+
+    /// Waits up to 2 s for `line` at `level`: stdout/stderr lines arrive from
+    /// another thread, after the guest call has returned.
+    fn wait_for_log(&self, level: LogLevel, line: &str) {
+        let want = (level, line.to_string());
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while !self.logs().contains(&want) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "no {want:?} in {:?}",
+                self.logs()
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
 }
 
 impl PluginSink for Sink {
@@ -132,8 +147,16 @@ fn storage_round_trip() {
 fn storage_escape_refused() {
     let scratch = Scratch::new("escape");
     let data = scratch.0.join("nested").join("data");
-    let drive_root_file = Path::new("C:\\outside.txt");
+    let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+    let drive_root_file = PathBuf::from(format!("{drive}\\outside.txt"));
     let root_file_existed = drive_root_file.exists();
+    // Something above data_dir that a /data mounted too high would expose.
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(
+        data.parent().unwrap().join("sentinel.txt"),
+        "sentinel-secret",
+    )
+    .unwrap();
     let host = Host::new().unwrap();
     let (handle, sink) = start(&host, &data);
 
@@ -150,9 +173,11 @@ fn storage_escape_refused() {
         .trim_start_matches(r"\\?\")
         .to_string();
     let reply = call(&handle, &sink, 1, &format!("escape:{beside}"));
+    let parent = call(&handle, &sink, 2, "read-parent");
     handle.stop();
 
     assert_eq!(reply, Ok("[]".into()));
+    assert_eq!(parent, Ok("[]".into()), "the guest saw above /data");
     assert!(!data.parent().unwrap().join("outside.txt").exists());
     assert!(!scratch.0.join("outside.txt").exists());
     assert!(!data.join("outside.txt").exists());
@@ -203,15 +228,8 @@ fn stdout_and_stderr_go_to_the_log() {
     let (handle, sink) = start(&host, &scratch.0.join("data"));
     call(&handle, &sink, 1, "print:out-text").unwrap();
     call(&handle, &sink, 2, "eprint:err-text").unwrap();
+    // Before stop: lines still in flight at stop may be dropped.
+    sink.wait_for_log(LogLevel::Info, "out-text");
+    sink.wait_for_log(LogLevel::Warn, "err-text");
     handle.stop();
-
-    let logs = sink.logs();
-    assert!(
-        logs.contains(&(LogLevel::Info, "out-text".into())),
-        "{logs:?}"
-    );
-    assert!(
-        logs.contains(&(LogLevel::Warn, "err-text".into())),
-        "{logs:?}"
-    );
 }
