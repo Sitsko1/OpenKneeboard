@@ -83,7 +83,7 @@ jobs:
         with:
           tool: cargo-nextest,cargo-llvm-cov,cbindgen@0.29.4
       - run: cargo clippy --all-targets
-      - run: cargo build --workspace --target i686-pc-windows-msvc
+      - run: cargo build --workspace --target i686-pc-windows-msvc --exclude okb-plugin-host --exclude okb-plugin-ffi
       - run: cargo nextest run -p okb-shm -p okb-ffi -p okb-vr -p okb-xr-layer --target i686-pc-windows-msvc
       - name: Check okb-ffi header is up to date
         working-directory: rust/crates/okb-ffi

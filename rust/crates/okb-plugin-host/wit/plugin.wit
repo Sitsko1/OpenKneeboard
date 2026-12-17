@@ -1,0 +1,57 @@
+// OpenKneeboard plugin contract, version 1.0.0.
+//
+// Later minor versions only add interfaces and functions. Messages and event
+// payloads are JSON text. `wasi:filesystem` (permission storage.plugin-dir),
+// `wasi:http/outgoing-handler` (net.http), `wasi:clocks` and `wasi:random` are
+// standard WASI interfaces linked by the host, not declared here.
+package openkneeboard:plugin@1.0.0;
+
+/// Always linked.
+interface host {
+  enum log-level {
+    debug,
+    info,
+    warn,
+    error,
+  }
+
+  log: func(level: log-level, message: string);
+  /// Interval in milliseconds; 0 turns the timer off. The host enforces a minimum.
+  set-timer-interval: func(ms: u32);
+  /// Wall-clock time, milliseconds since the Unix epoch.
+  now-ms: func() -> u64;
+}
+
+/// Linked only with permission `ui.tab`.
+interface ui {
+  /// The CEF browser identifier of a page, valid while that page is open.
+  type page-id = u64;
+
+  post-to-page: func(page: page-id, message: string);
+  post-to-all-pages: func(message: string);
+  pages: func() -> list<page-id>;
+}
+
+/// The full contract a plugin component targets.
+world plugin {
+  import host;
+  import ui;
+
+  export start: func();
+  export stop: func();
+  export on-page-message: func(page: u64, message: string) -> result<string, string>;
+  /// Only called when `sim.dcs.read` is granted.
+  export on-dcs-event: func(name: string, payload: string);
+  export on-timer: func();
+}
+
+/// For plugins that need no pages: no `ui` import.
+world plugin-no-ui {
+  import host;
+
+  export start: func();
+  export stop: func();
+  export on-page-message: func(page: u64, message: string) -> result<string, string>;
+  export on-dcs-event: func(name: string, payload: string);
+  export on-timer: func();
+}
