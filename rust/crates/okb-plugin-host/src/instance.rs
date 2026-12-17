@@ -65,6 +65,15 @@ impl EpochTicker {
     }
 }
 
+impl EpochTicker {
+    /// Whether the ticker thread is still running. If it died, epochs stop and
+    /// no CPU budget is enforced: the host must check this and stop plugins
+    /// (or restart the ticker) rather than keep running them unbounded.
+    pub fn is_alive(&self) -> bool {
+        self.thread.as_ref().is_some_and(|t| !t.is_finished())
+    }
+}
+
 impl Drop for EpochTicker {
     fn drop(&mut self) {
         drop(self.stop.take());
@@ -74,10 +83,34 @@ impl Drop for EpochTicker {
     }
 }
 
-/// `StoreLimits` plus a typed record that a memory grow was refused.
+/// The per-plugin resource limits.
+///
+/// `StoreLimits::memory_size` caps each memory on its own, so the total across
+/// all memories is tracked here instead; `StoreLimits` supplies the count and
+/// table-size bounds. A refused grow is a trap, and `limit_exceeded` records
+/// that the trap came from a limit, so it maps to `OutOfMemory` without
+/// string-matching wasmtime's message.
 struct Limiter {
     inner: StoreLimits,
-    memory_exceeded: bool,
+    /// Bytes of linear memory granted so far, across all memories.
+    memory_total: usize,
+    limit_exceeded: bool,
+}
+
+impl Limiter {
+    fn new() -> Self {
+        Self {
+            inner: StoreLimitsBuilder::new()
+                .instances(limits::MAX_INSTANCES)
+                .memories(limits::MAX_MEMORIES)
+                .tables(limits::MAX_TABLES)
+                .table_elements(limits::MAX_TABLE_ELEMENTS)
+                .trap_on_grow_failure(true)
+                .build(),
+            memory_total: 0,
+            limit_exceeded: false,
+        }
+    }
 }
 
 impl ResourceLimiter for Limiter {
@@ -87,11 +120,25 @@ impl ResourceLimiter for Limiter {
         desired: usize,
         maximum: Option<usize>,
     ) -> wasmtime::Result<bool> {
+        let total = self
+            .memory_total
+            .saturating_sub(current)
+            .saturating_add(desired);
+        if total > limits::MEMORY_LIMIT_BYTES {
+            self.limit_exceeded = true;
+            wasmtime::bail!("memory limit exceeded: {total} bytes in total");
+        }
         let result = self.inner.memory_growing(current, desired, maximum);
-        if !matches!(result, Ok(true)) {
-            self.memory_exceeded = true;
+        match result {
+            Ok(true) => self.memory_total = total,
+            _ => self.limit_exceeded = true,
         }
         result
+    }
+
+    fn memory_grow_failed(&mut self, error: wasmtime::Error) -> wasmtime::Result<()> {
+        self.limit_exceeded = true;
+        self.inner.memory_grow_failed(error)
     }
 
     fn table_growing(
@@ -100,7 +147,28 @@ impl ResourceLimiter for Limiter {
         desired: usize,
         maximum: Option<usize>,
     ) -> wasmtime::Result<bool> {
-        self.inner.table_growing(current, desired, maximum)
+        let result = self.inner.table_growing(current, desired, maximum);
+        if !matches!(result, Ok(true)) {
+            self.limit_exceeded = true;
+        }
+        result
+    }
+
+    fn table_grow_failed(&mut self, error: wasmtime::Error) -> wasmtime::Result<()> {
+        self.limit_exceeded = true;
+        self.inner.table_grow_failed(error)
+    }
+
+    fn instances(&self) -> usize {
+        self.inner.instances()
+    }
+
+    fn tables(&self) -> usize {
+        self.inner.tables()
+    }
+
+    fn memories(&self) -> usize {
+        self.inner.memories()
     }
 }
 
@@ -113,6 +181,18 @@ struct State {
     log: LogFn,
     timer_interval_ms: u32,
     limiter: Limiter,
+}
+
+impl State {
+    fn new(log: LogFn) -> Self {
+        Self {
+            wasi: WasiCtx::builder().build(),
+            table: ResourceTable::new(),
+            log,
+            timer_interval_ms: 0,
+            limiter: Limiter::new(),
+        }
+    }
 }
 
 impl WasiView for State {
@@ -200,22 +280,7 @@ impl PluginInstance {
             )
             .map_err(|e| StopReason::Trap(format!("{e:#}")))?;
         }
-        let mut store = Store::new(
-            engine,
-            State {
-                wasi: WasiCtx::builder().build(),
-                table: ResourceTable::new(),
-                log: Box::new(log),
-                timer_interval_ms: 0,
-                limiter: Limiter {
-                    inner: StoreLimitsBuilder::new()
-                        .memory_size(limits::MEMORY_LIMIT_BYTES)
-                        .trap_on_grow_failure(true)
-                        .build(),
-                    memory_exceeded: false,
-                },
-            },
-        );
+        let mut store = Store::new(engine, State::new(Box::new(log)));
         store.limiter(|s| &mut s.limiter);
         // Instantiation runs guest code too (start functions): give it a budget.
         store.set_epoch_deadline(call_budget_ticks());
@@ -237,7 +302,7 @@ impl PluginInstance {
     }
 
     fn classify(store: &Store<State>, error: &wasmtime::Error) -> StopReason {
-        if store.data().limiter.memory_exceeded {
+        if store.data().limiter.limit_exceeded {
             StopReason::OutOfMemory
         } else if error.downcast_ref::<Trap>() == Some(&Trap::Interrupt) {
             StopReason::CpuBudget
@@ -288,5 +353,64 @@ impl PluginInstance {
     /// The interval the plugin last requested, in milliseconds (0 is off).
     pub fn timer_interval_ms(&self) -> u32 {
         self.store.data().timer_interval_ms
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wasmtime::{Instance, Module};
+
+    /// Runs `wat`'s exported `run` against a store with the production limiter.
+    fn run(wat: &str) -> (Store<State>, wasmtime::Result<()>) {
+        let engine = Engine::default();
+        let module = Module::new(&engine, wat).unwrap();
+        let mut store = Store::new(&engine, State::new(Box::new(|_, _| {})));
+        store.limiter(|s| &mut s.limiter);
+        let result = Instance::new(&mut store, &module, &[])
+            .and_then(|i| i.get_typed_func::<(), ()>(&mut store, "run"))
+            .and_then(|f| f.call(&mut store, ()));
+        (store, result)
+    }
+
+    #[test]
+    fn memory_cap_is_total_across_memories() {
+        // Two memories, each grown by 40 MiB (640 pages): fine alone, over the
+        // 64 MiB cap together.
+        let (store, result) = run(r#"(module
+            (memory 1) (memory 1)
+            (func (export "run")
+              (if (i32.eq (memory.grow 0 (i32.const 640)) (i32.const -1)) (then unreachable))
+              (if (i32.eq (memory.grow 1 (i32.const 640)) (i32.const -1)) (then unreachable))))"#);
+        let error = result.unwrap_err();
+        assert_eq!(
+            PluginInstance::classify(&store, &error),
+            StopReason::OutOfMemory
+        );
+    }
+
+    #[test]
+    fn one_memory_below_the_cap_grows() {
+        let (_, result) = run(r#"(module
+            (memory 1)
+            (func (export "run")
+              (if (i32.eq (memory.grow 0 (i32.const 640)) (i32.const -1)) (then unreachable))))"#);
+        result.unwrap();
+    }
+
+    #[test]
+    fn table_growth_past_the_bound_is_out_of_memory() {
+        let (store, result) = run(&format!(
+            r#"(module
+            (table 1 funcref)
+            (func (export "run")
+              (drop (table.grow 0 (ref.null func) (i32.const {})))))"#,
+            limits::MAX_TABLE_ELEMENTS + 1
+        ));
+        let error = result.unwrap_err();
+        assert_eq!(
+            PluginInstance::classify(&store, &error),
+            StopReason::OutOfMemory
+        );
     }
 }

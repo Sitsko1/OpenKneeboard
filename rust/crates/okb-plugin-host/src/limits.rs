@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-/// Linear memory per plugin: 64 MiB.
+/// Linear memory per plugin, summed over all its memories: 64 MiB.
 pub const MEMORY_LIMIT_BYTES: usize = 64 * 1024 * 1024;
 /// Period of the host thread that ticks the engine epoch.
 pub const EPOCH_TICK: Duration = Duration::from_millis(10);
@@ -16,3 +16,17 @@ pub const MIN_TIMER_INTERVAL: Duration = Duration::from_millis(100);
 pub const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
 /// Largest accepted HTTP response body: 8 MiB.
 pub const HTTP_MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
+// The four bounds below are about 4x what the test guests need (measured by
+// instantiating `minimal` and `no-ui` with ever lower limits: 4 core
+// instances or fewer, 1 memory, 2 tables, 75 table elements at most). `full` cannot
+// be instantiated yet (its storage and HTTP imports are linked in later
+// tasks), so instances keep extra slack for the WASI imports it adds.
+
+/// Core instances per plugin (a component is several core instances).
+pub const MAX_INSTANCES: usize = 32;
+/// Linear memories per plugin; the 64 MiB cap is shared by all of them.
+pub const MAX_MEMORIES: usize = 4;
+/// Tables per plugin.
+pub const MAX_TABLES: usize = 8;
+/// Elements per table.
+pub const MAX_TABLE_ELEMENTS: usize = 512;

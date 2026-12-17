@@ -101,3 +101,9 @@ fn stop_reason_text() {
     assert_eq!(StopReason::CpuBudget.to_string(), "took too long");
     assert_eq!(StopReason::Trap("x".into()).to_string(), "crashed: x");
 }
+
+#[test]
+fn epoch_ticker_is_alive_until_dropped() {
+    let ticker = EpochTicker::start(new_engine().unwrap());
+    assert!(ticker.is_alive());
+}
