@@ -17,8 +17,8 @@ fn minimal_guest_starts_and_echoes() {
     )
     .unwrap();
 
-    instance.start().unwrap();
-    let reply = instance.on_page_message(1, "echo:hi").unwrap();
+    instance.call_start().unwrap();
+    let reply = instance.call_on_page_message(1, "echo:hi").unwrap();
 
     assert_eq!(reply, Ok("hi".to_string()));
     assert!(sink.lines().contains(&"start".to_string()));
@@ -46,10 +46,10 @@ fn no_ui_guest_instantiates_without_ui_tab() {
     )
     .unwrap();
 
-    instance.start().unwrap();
+    instance.call_start().unwrap();
 
     assert_eq!(
-        instance.on_page_message(1, "echo:x").unwrap(),
+        instance.call_on_page_message(1, "echo:x").unwrap(),
         Ok("x".to_string())
     );
 }
