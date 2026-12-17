@@ -4,6 +4,9 @@
 //! x64 only; never linked into injectable or 32-bit code.
 
 pub mod limits;
+pub mod validate;
+
+pub use validate::{ValidationError, validate_component};
 
 use wasmtime::component::{HasSelf, Linker, ResourceTable};
 use wasmtime::{Config, Engine};
