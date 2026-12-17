@@ -123,7 +123,10 @@ fn fetch(url: &str) -> Result<String, String> {
         match stream.blocking_read(65536) {
             Ok(chunk) => len += chunk.len(),
             Err(wasi::io::streams::StreamError::Closed) => break,
-            Err(e) => return Err(format!("body failed after {len} bytes: {e:?}")),
+            Err(wasi::io::streams::StreamError::LastOperationFailed(e)) => {
+                let code = wasi::http::types::http_error_code(&e);
+                return Err(format!("body failed after {len} bytes: {code:?}"));
+            }
         }
     }
     Ok(format!("{status} {len}"))

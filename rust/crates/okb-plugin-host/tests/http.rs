@@ -182,9 +182,19 @@ fn response_cap_enforced() {
         &format!("fetch:http://127.0.0.1:{port}/"),
     );
     handle.stop();
-    // The guest gets at most the cap, then a body error.
+    // The guest gets at most the cap, then the body-size error (not, say, a
+    // reset connection).
     let error = reply.unwrap_err();
-    assert!(error.contains("body failed"), "{error}");
+    let received: usize = error
+        .strip_prefix("body failed after ")
+        .and_then(|rest| rest.split(' ').next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("unexpected error: {error}"));
+    assert!(
+        received <= okb_plugin_host::limits::HTTP_MAX_RESPONSE_BYTES,
+        "{error}"
+    );
+    assert!(error.contains("HttpResponseBodySize"), "{error}");
     server.join().unwrap();
 }
 

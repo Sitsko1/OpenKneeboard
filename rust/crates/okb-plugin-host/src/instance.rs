@@ -399,8 +399,9 @@ fn call_budget_ticks() -> u64 {
 /// imports does not count against `CALL_BUDGET`.
 ///
 /// Wasmtime's call hook marks every guest-to-host transition (all imports:
-/// HTTP, filesystem, clocks, `host.log`, ...), and the time between
-/// `CallingHost` and `ReturningFromHost` is summed. Epoch deadlines only fire
+/// HTTP, filesystem, clocks, `host.log`, ...), and the time spent in host
+/// code between `CallingHost` and `ReturningFromHost` is summed (guest code
+/// the host calls back into, such as `cabi_realloc`, is not). Epoch deadlines only fire
 /// in guest code; when one does, guest time is the call's wall time minus
 /// host time, and the deadline moves to the end of the unused budget, or the
 /// call traps. Host time is credited up to `MAX_HOST_TIME_PER_CALL` per call,
@@ -409,7 +410,10 @@ fn call_budget_ticks() -> u64 {
 /// (within one tick).
 struct Budget {
     armed_at: Instant,
+    /// Start of the host code now running, if any.
     host_since: Option<Instant>,
+    /// Host imports entered and not yet returned (nested through realloc).
+    host_depth: u32,
     host_time: Duration,
 }
 
@@ -418,19 +422,38 @@ impl Budget {
         Self {
             armed_at: Instant::now(),
             host_since: None,
+            host_depth: 0,
             host_time: Duration::ZERO,
         }
     }
 
+    /// Credits only time in host code: a host import can call back into the
+    /// guest (`cabi_realloc` for returned strings and lists), so the span is
+    /// paused while that guest code runs and resumed when it returns.
     fn on_call_hook(&mut self, hook: CallHook) {
         match hook {
-            CallHook::CallingHost => self.host_since = Some(Instant::now()),
-            CallHook::ReturningFromHost => {
-                if let Some(since) = self.host_since.take() {
-                    self.host_time += since.elapsed();
-                }
+            CallHook::CallingHost => {
+                self.pause();
+                self.host_depth += 1;
+                self.host_since = Some(Instant::now());
             }
-            CallHook::CallingWasm | CallHook::ReturningFromWasm => {}
+            CallHook::ReturningFromHost => {
+                self.pause();
+                self.host_depth = self.host_depth.saturating_sub(1);
+            }
+            CallHook::CallingWasm => self.pause(),
+            // Back in the host import that called the guest, if any.
+            CallHook::ReturningFromWasm if self.host_depth > 0 => {
+                self.host_since = Some(Instant::now());
+            }
+            CallHook::ReturningFromWasm => {}
+        }
+    }
+
+    /// Adds the running host span, if any, to `host_time`.
+    fn pause(&mut self) {
+        if let Some(since) = self.host_since.take() {
+            self.host_time += since.elapsed();
         }
     }
 
@@ -603,8 +626,61 @@ mod tests {
         Budget {
             armed_at: Instant::now() - wall,
             host_since: None,
+            host_depth: 0,
             host_time: host,
         }
+    }
+
+    /// Drives `on_call_hook`, sleeping where `None` appears.
+    fn host_time_of(steps: &[Option<CallHook>], sleep: Duration) -> Duration {
+        let mut b = Budget::new();
+        for step in steps {
+            match step {
+                Some(hook) => b.on_call_hook(*hook),
+                None => std::thread::sleep(sleep),
+            }
+        }
+        b.host_time
+    }
+
+    #[test]
+    fn guest_code_inside_a_host_call_is_not_credited() {
+        use CallHook::*;
+        // Host import calling the guest's cabi_realloc; the time passes in wasm.
+        let t = host_time_of(
+            &[
+                Some(CallingHost),
+                Some(CallingWasm),
+                None,
+                Some(ReturningFromWasm),
+                Some(ReturningFromHost),
+            ],
+            Duration::from_millis(60),
+        );
+        assert!(t < Duration::from_millis(30), "credited {t:?}");
+    }
+
+    #[test]
+    fn nested_host_call_inside_realloc_keeps_the_outer_span() {
+        use CallHook::*;
+        // host [sleep] -> wasm [sleep] -> host [sleep] -> back out.
+        let t = host_time_of(
+            &[
+                Some(CallingHost),
+                None,
+                Some(CallingWasm),
+                None,
+                Some(CallingHost),
+                None,
+                Some(ReturningFromHost),
+                Some(ReturningFromWasm),
+                Some(ReturningFromHost),
+            ],
+            Duration::from_millis(40),
+        );
+        // Two host sleeps credited (>= 80 ms), the wasm sleep not (< 120 ms).
+        assert!(t >= Duration::from_millis(80), "credited {t:?}");
+        assert!(t < Duration::from_millis(115), "credited {t:?}");
     }
 
     #[test]

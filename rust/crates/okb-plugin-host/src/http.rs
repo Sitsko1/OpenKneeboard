@@ -15,6 +15,15 @@ use crate::limits;
 /// no subdomain or suffix match, and a trailing dot does not match. Any port
 /// is allowed on a listed host: the host name is what the user approved. URLs
 /// with userinfo (`user@host`) are refused.
+///
+/// Accepted risk: a listed HTTPS name may resolve to a loopback or LAN
+/// address; TLS verification of the certificate for the listed name is the
+/// mitigation, and plain HTTP is limited to the loopback names above.
+///
+/// Each phase of a request (connect, first byte, between bytes) times out at
+/// `HTTP_TIMEOUT`, but there is no total deadline per request: a body read
+/// across several guest calls is bounded only by each call's budget
+/// (`CALL_BUDGET` plus at most `MAX_HOST_TIME_PER_CALL` of host time).
 pub fn is_allowed(url: &http::Uri, hosts: &[String]) -> bool {
     let Some(authority) = url.authority() else {
         return false;
