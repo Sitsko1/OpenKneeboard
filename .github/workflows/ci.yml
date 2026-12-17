@@ -91,6 +91,12 @@ jobs:
           cbindgen --config cbindgen.toml --output include/okb_ffi.h
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           git diff --exit-code include
+      - name: Check okb-plugin-ffi header is up to date
+        working-directory: rust/crates/okb-plugin-ffi
+        run: |
+          cbindgen --config cbindgen.toml --output include/okb_plugin_ffi.h
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git diff --exit-code include
       - run: cargo fmt --check
       - name: Run tests with coverage
         run: |

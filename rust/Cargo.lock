@@ -1002,6 +1002,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "okb-plugin-ffi"
+version = "0.1.0"
+dependencies = [
+ "okb-plugin-host",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "okb-plugin-host"
 version = "0.1.0"
 dependencies = [

@@ -97,3 +97,48 @@ gtest_discover_tests(
   DISCOVERY_MODE PRE_TEST
   PROPERTIES RESOURCE_LOCK ActiveConsumers
 )
+
+# PluginHostFFI_test runs the plugin host DLL (x64 only) on the `minimal` test
+# guest, built as okb-plugin-host's tests/common/mod.rs::guest builds it.
+if (BUILD_IS_64BIT)
+  target_sources(OpenKneeboard-Tests PRIVATE PluginHostFFI_test.cpp)
+  set(TEST_GUESTS_DIR "${CMAKE_CURRENT_BINARY_DIR}/test-guests")
+  set(TEST_GUEST_MINIMAL "${TEST_GUESTS_DIR}/wasm32-wasip2/release/minimal.wasm")
+  # ponytail: always runs; cargo makes the no-change case a fast no-op.
+  add_custom_target(
+    OpenKneeboard-Tests-Guests
+    COMMAND
+    "${CMAKE_COMMAND}" -E env
+    --unset=RUSTFLAGS
+    --unset=CARGO_ENCODED_RUSTFLAGS
+    --unset=LLVM_PROFILE_FILE
+    --unset=CARGO_BUILD_TARGET
+    --unset=RUSTC_WRAPPER
+    --unset=RUSTC_WORKSPACE_WRAPPER
+    # The pinned toolchain's rustc, which has the wasm32-wasip2 target.
+    "RUSTC=${Rust_COMPILER_CACHED}"
+    "${Rust_CARGO_CACHED}" build --release --target wasm32-wasip2
+    --manifest-path "${CMAKE_SOURCE_DIR}/rust/test-guests/Cargo.toml"
+    --target-dir "${TEST_GUESTS_DIR}"
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/rust/test-guests"
+    BYPRODUCTS "${TEST_GUEST_MINIMAL}"
+    VERBATIM
+  )
+  add_dependencies(OpenKneeboard-Tests OpenKneeboard-Tests-Guests)
+  target_compile_definitions(
+    OpenKneeboard-Tests
+    PRIVATE
+    "OKB_TEST_GUEST_MINIMAL=\"${TEST_GUEST_MINIMAL}\""
+  )
+  target_link_libraries(OpenKneeboard-Tests PRIVATE OpenKneeboard-PluginHost)
+  # The test binary imports the DLL, so it must sit next to it.
+  add_custom_command(
+    TARGET OpenKneeboard-Tests
+    POST_BUILD
+    COMMAND
+    "${CMAKE_COMMAND}" -E copy_if_different
+    "$<GENEX_EVAL:$<TARGET_PROPERTY:OpenKneeboard-PluginHost-Files,OUTPUT_FILE>>"
+    "$<TARGET_FILE_DIR:OpenKneeboard-Tests>"
+    VERBATIM
+  )
+endif ()

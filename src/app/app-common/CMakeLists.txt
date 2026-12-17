@@ -374,4 +374,62 @@ target_include_directories(
 
 target_link_windows_app_sdk(OpenKneeboard-App-Common)
 
+# The plugin host (rust/crates/okb-plugin-ffi, built by Corrosion as
+# okb_plugin_ffi), shipped next to the app as OpenKneeboard-PluginHost.dll.
+# App-only and x64 only: wasmtime must never reach a game process.
+if (BUILD_IS_64BIT)
+  set(PLUGIN_HOST_DLL "${BUILD_OUT_BINDIR}/OpenKneeboard-PluginHost.dll")
+  set(PLUGIN_HOST_PDB "${BUILD_OUT_PDBDIR}/OpenKneeboard-PluginHost.pdb")
+  set(PLUGIN_HOST_INCLUDE "${CMAKE_SOURCE_DIR}/rust/crates/okb-plugin-ffi/include")
+
+  # Cargo's import library names okb_plugin_ffi.dll; build one that names the
+  # shipped file, exporting the functions declared in the committed header.
+  set(PLUGIN_HOST_HEADER "${PLUGIN_HOST_INCLUDE}/okb_plugin_ffi.h")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PLUGIN_HOST_HEADER}")
+  file(STRINGS "${PLUGIN_HOST_HEADER}" PLUGIN_HOST_DECLS REGEX "^[a-z].*[ *]okb_plugin_[a-z_]+\\(")
+  set(PLUGIN_HOST_DEF_TEXT "LIBRARY \"OpenKneeboard-PluginHost.dll\"\nEXPORTS\n")
+  foreach (DECL IN LISTS PLUGIN_HOST_DECLS)
+    string(REGEX MATCH "okb_plugin_[a-z_]+\\(" EXPORT "${DECL}")
+    string(REPLACE "(" "" EXPORT "${EXPORT}")
+    string(APPEND PLUGIN_HOST_DEF_TEXT "  ${EXPORT}\n")
+  endforeach ()
+  set(PLUGIN_HOST_DEF "${CMAKE_CURRENT_BINARY_DIR}/OpenKneeboard-PluginHost.def")
+  set(PLUGIN_HOST_LIB "${CMAKE_CURRENT_BINARY_DIR}/OpenKneeboard-PluginHost.lib")
+  file(CONFIGURE OUTPUT "${PLUGIN_HOST_DEF}" CONTENT "${PLUGIN_HOST_DEF_TEXT}" @ONLY)
+  add_custom_command(
+    OUTPUT "${PLUGIN_HOST_LIB}"
+    DEPENDS "${PLUGIN_HOST_DEF}"
+    COMMAND "${CMAKE_AR}" /NOLOGO /MACHINE:X64 "/DEF:${PLUGIN_HOST_DEF}" "/OUT:${PLUGIN_HOST_LIB}"
+    VERBATIM
+  )
+
+  add_custom_target(
+    OpenKneeboard-PluginHost-Files
+    ALL
+    DEPENDS "${PLUGIN_HOST_LIB}"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${BUILD_OUT_BINDIR}" "${BUILD_OUT_PDBDIR}"
+    COMMAND
+    "${CMAKE_COMMAND}" -E copy_if_different
+    "$<TARGET_FILE:okb_plugin_ffi-shared>"
+    "${PLUGIN_HOST_DLL}"
+    COMMAND
+    "${CMAKE_COMMAND}" -E copy_if_different
+    "$<TARGET_FILE_DIR:okb_plugin_ffi-shared>/okb_plugin_ffi.pdb"
+    "${PLUGIN_HOST_PDB}"
+    BYPRODUCTS "${PLUGIN_HOST_DLL}" "${PLUGIN_HOST_PDB}"
+    VERBATIM
+  )
+  add_dependencies(OpenKneeboard-PluginHost-Files cargo-build_okb_plugin_ffi)
+  set_target_properties(OpenKneeboard-PluginHost-Files PROPERTIES OUTPUT_FILE "${PLUGIN_HOST_DLL}")
+  add_dependencies(runtime-dependencies OpenKneeboard-PluginHost-Files)
+
+  # Link this for the header and the import library.
+  add_library(OpenKneeboard-PluginHost INTERFACE)
+  target_include_directories(OpenKneeboard-PluginHost INTERFACE "${PLUGIN_HOST_INCLUDE}")
+  target_link_libraries(OpenKneeboard-PluginHost INTERFACE "${PLUGIN_HOST_LIB}")
+  add_dependencies(OpenKneeboard-PluginHost OpenKneeboard-PluginHost-Files)
+
+  target_link_libraries(OpenKneeboard-App-Common PRIVATE OpenKneeboard-PluginHost)
+endif ()
+
 ok_add_library(OpenKneeboard::App::Common ALIAS OpenKneeboard-App-Common)

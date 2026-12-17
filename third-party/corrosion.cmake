@@ -1,6 +1,7 @@
 # Builds the Rust crates for the product, at both bitnesses: okb-xr-layer (the
 # OpenXR layer cdylib, CMake target okb_xr_layer), and okb-ffi (staticlib,
-# okb_ffi; linked by OpenKneeboard-SHM and the C++ tests).
+# okb_ffi; linked by OpenKneeboard-SHM and the C++ tests), plus, x64 only,
+# okb-plugin-ffi (cdylib, okb_plugin_ffi; OpenKneeboard-PluginHost.dll).
 include(FetchContent)
 scoped_include(system.cmake) # FXC_EXE
 scoped_include(dxc.cmake) # DIRECTX_DXC_TOOL
@@ -28,9 +29,15 @@ endif ()
 FetchContent_MakeAvailable(Corrosion)
 
 # cargo runs in rust/, so rust/.cargo/config.toml applies (+crt-static).
+set(OKB_RUST_CRATES okb-ffi okb-xr-layer)
+if (NOT BUILD_IS_32BIT)
+  # The plugin host DLL (okb_plugin_ffi; app-only, x64 only): wasmtime must
+  # never reach a game process or the 32-bit build.
+  list(APPEND OKB_RUST_CRATES okb-plugin-ffi)
+endif ()
 corrosion_import_crate(
   MANIFEST_PATH "${CMAKE_SOURCE_DIR}/rust/Cargo.toml"
-  CRATES okb-ffi okb-xr-layer
+  CRATES ${OKB_RUST_CRATES}
 )
 
 corrosion_set_env_vars(
