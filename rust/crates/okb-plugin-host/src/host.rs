@@ -45,6 +45,7 @@ pub trait PluginSink: Send + Sync {
     fn post_to_all_pages(&self, message: String);
     fn page_reply(&self, request: u64, result: Result<String, String>);
     /// Called exactly once per started plugin, after the last `page_reply`.
+    /// After `stopped`, no further calls reach the sink.
     fn stopped(&self, reason: &StopReason);
     fn log(&self, level: LogLevel, message: &str);
 }
@@ -120,8 +121,10 @@ impl Host {
                 closed: false,
             }),
             wake: Condvar::new(),
-            reported: AtomicBool::new(false),
-            sink,
+            sink: Arc::new(GuardedSink {
+                inner: sink,
+                stopped: AtomicBool::new(false),
+            }),
             pages: Arc::default(),
             dcs_allowed: spec.permissions.sim_dcs_read,
         });
@@ -133,7 +136,7 @@ impl Host {
             let ticker = self.ticker.clone();
             let permissions = spec.permissions;
             std::thread::Builder::new()
-                .name(format!("okb-plugin-{}", spec.id))
+                .name(thread_name(&spec.id))
                 .spawn(move || {
                     let _done = done_tx; // dropped when the thread ends
                     worker_main(
@@ -176,9 +179,7 @@ struct Inner {
 struct Shared {
     inner: Mutex<Inner>,
     wake: Condvar,
-    /// Set by whoever reports `stopped`; makes the report happen once.
-    reported: AtomicBool,
-    sink: Arc<dyn PluginSink>,
+    sink: Arc<GuardedSink>,
     pages: Arc<Mutex<Vec<u64>>>,
     dcs_allowed: bool,
 }
@@ -204,7 +205,10 @@ impl Shared {
             }
         };
         if let Some((Event::Page { request, .. }, why)) = rejected {
-            self.sink.page_reply(request, Err(why.into()));
+            // Straight to the embedder: a request made after the stop still
+            // gets its answer, and this runs on the caller's thread, not the
+            // worker's, so the after-`stopped` guard does not apply.
+            self.sink.inner.page_reply(request, Err(why.into()));
         }
     }
 
@@ -221,10 +225,101 @@ impl Shared {
                 self.sink.page_reply(request, Err("plugin stopped".into()));
             }
         }
-        if !self.reported.swap(true, Ordering::SeqCst) {
-            self.sink.stopped(&reason);
+        self.sink.stopped(&reason);
+    }
+
+    /// Asks the worker to stop without waiting behind the backlog: queued page
+    /// requests are rejected, other queued events discarded, then `Stop` queued.
+    fn request_stop(&self) {
+        // `Stop` goes in only once a pass finds nothing left to reject, so
+        // every rejection is delivered before the worker can report `stopped`.
+        loop {
+            let pending = {
+                let mut inner = self.lock();
+                if inner.closed {
+                    return;
+                }
+                let pending = inner.queue.drain();
+                if pending.is_empty() {
+                    inner.queue.push(Event::Stop);
+                    self.wake.notify_one();
+                    return;
+                }
+                pending
+            };
+            for event in pending {
+                if let Event::Page { request, .. } = event {
+                    self.sink.page_reply(request, Err("plugin stopped".into()));
+                }
+            }
         }
     }
+}
+
+/// Forwards to the real sink until `stopped` has been delivered; afterwards
+/// every call is dropped, so a worker still running after a detach cannot
+/// reach the embedder. (A call already in progress when `stopped` is delivered
+/// still completes.)
+struct GuardedSink {
+    inner: Arc<dyn PluginSink>,
+    stopped: AtomicBool,
+}
+
+impl GuardedSink {
+    fn live(&self) -> bool {
+        !self.stopped.load(Ordering::SeqCst)
+    }
+}
+
+impl PluginSink for GuardedSink {
+    fn post_to_page(&self, page: u64, message: String) {
+        if self.live() {
+            self.inner.post_to_page(page, message);
+        }
+    }
+    fn post_to_all_pages(&self, message: String) {
+        if self.live() {
+            self.inner.post_to_all_pages(message);
+        }
+    }
+    fn page_reply(&self, request: u64, result: Result<String, String>) {
+        if self.live() {
+            self.inner.page_reply(request, result);
+        }
+    }
+    fn stopped(&self, reason: &StopReason) {
+        if !self.stopped.swap(true, Ordering::SeqCst) {
+            self.inner.stopped(reason);
+        }
+    }
+    fn log(&self, level: LogLevel, message: &str) {
+        if self.live() {
+            self.inner.log(level, message);
+        }
+    }
+}
+
+/// Reports a stop if the worker exits without having closed (a panic).
+struct CloseOnExit<'a>(&'a Shared);
+
+impl Drop for CloseOnExit<'_> {
+    fn drop(&mut self) {
+        // A panicking sink must not abort the process from inside unwinding.
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.0
+                .close(StopReason::Trap("plugin worker panicked".into()));
+        }));
+    }
+}
+
+/// A thread name from a plugin id: `Builder::name` panics on NUL bytes.
+fn thread_name(id: &str) -> String {
+    let id: String = id
+        .chars()
+        .map(|c| if c.is_control() { '_' } else { c })
+        .take(32)
+        .collect();
+    format!("okb-plugin-{id}")
 }
 
 /// `set-timer-interval` state: the interval (clamped) and the next deadline.
@@ -299,6 +394,7 @@ fn worker_main(
     if started.send(Ok(())).is_err() {
         return;
     }
+    let _close_on_exit = CloseOnExit(shared);
 
     loop {
         let event = {
@@ -409,7 +505,7 @@ impl PluginHandle {
         let Some(worker) = self.worker.take() else {
             return;
         };
-        self.shared.enqueue(Event::Stop);
+        self.shared.request_stop();
         match worker.done.recv_timeout(JOIN_TIMEOUT) {
             Err(RecvTimeoutError::Timeout) => self.shared.close(StopReason::Requested),
             _ => {
@@ -422,5 +518,64 @@ impl PluginHandle {
 impl Drop for PluginHandle {
     fn drop(&mut self) {
         self.shutdown();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct Calls(Mutex<Vec<&'static str>>);
+
+    impl PluginSink for Calls {
+        fn post_to_page(&self, _: u64, _: String) {
+            self.0.lock().unwrap().push("post_to_page");
+        }
+        fn post_to_all_pages(&self, _: String) {
+            self.0.lock().unwrap().push("post_to_all_pages");
+        }
+        fn page_reply(&self, _: u64, _: Result<String, String>) {
+            self.0.lock().unwrap().push("page_reply");
+        }
+        fn stopped(&self, _: &StopReason) {
+            self.0.lock().unwrap().push("stopped");
+        }
+        fn log(&self, _: LogLevel, _: &str) {
+            self.0.lock().unwrap().push("log");
+        }
+    }
+
+    #[test]
+    fn nothing_reaches_the_sink_after_stopped() {
+        let calls = Arc::new(Calls::default());
+        let guarded = GuardedSink {
+            inner: calls.clone(),
+            stopped: AtomicBool::new(false),
+        };
+        guarded.log(LogLevel::Info, "before");
+        guarded.page_reply(1, Ok(String::new()));
+        guarded.stopped(&StopReason::Requested);
+        guarded.stopped(&StopReason::CpuBudget);
+        guarded.page_reply(2, Ok(String::new()));
+        guarded.log(LogLevel::Info, "after");
+        guarded.post_to_page(1, String::new());
+        guarded.post_to_all_pages(String::new());
+        assert_eq!(*calls.0.lock().unwrap(), ["log", "page_reply", "stopped"]);
+    }
+
+    #[test]
+    fn thread_name_survives_nul_and_long_ids() {
+        assert_eq!(thread_name("a\0b\n"), "okb-plugin-a_b_");
+        assert_eq!(
+            thread_name(&"x".repeat(500)).len(),
+            "okb-plugin-".len() + 32
+        );
+        std::thread::Builder::new()
+            .name(thread_name("evil\0id"))
+            .spawn(|| {})
+            .unwrap()
+            .join()
+            .unwrap();
     }
 }

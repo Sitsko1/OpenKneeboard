@@ -12,11 +12,14 @@ struct Recorded {
     stopped: Vec<StopReason>,
     posts: Vec<String>,
     logs: Vec<String>,
+    /// Every page_reply, in order (replies above keeps only the last).
+    reply_log: Vec<u64>,
 }
 
 #[derive(Default)]
 struct TestSink {
     state: Mutex<Recorded>,
+    panic_on_post: bool,
     changed: Condvar,
 }
 
@@ -44,11 +47,15 @@ impl TestSink {
 impl PluginSink for TestSink {
     fn post_to_page(&self, _page: u64, _message: String) {}
     fn post_to_all_pages(&self, message: String) {
+        assert!(!self.panic_on_post, "sink panic requested");
         self.state.lock().unwrap().posts.push(message);
         self.changed.notify_all();
     }
     fn page_reply(&self, request: u64, result: Result<String, String>) {
-        self.state.lock().unwrap().replies.insert(request, result);
+        let mut state = self.state.lock().unwrap();
+        state.reply_log.push(request);
+        state.replies.insert(request, result);
+        drop(state);
         self.changed.notify_all();
     }
     fn stopped(&self, reason: &StopReason) {
@@ -123,8 +130,10 @@ fn hung_plugin_does_not_delay_other() {
     let started = Instant::now();
     b.page_message(1, 1, "echo:x".into());
     assert_eq!(sink_b.reply(1), Ok("x".to_string()));
-    // 250 ms rather than 50: tolerates a loaded CI machine.
-    assert!(started.elapsed() < Duration::from_millis(250));
+    // Ordering, not wall time: B answers while A is still spinning. Plugins
+    // sharing a worker would answer B only after A's trap.
+    assert!(sink_a.state.lock().unwrap().stopped.is_empty());
+    let _ = started;
     sink_a.wait(Duration::from_secs(5), |s| {
         s.stopped.contains(&StopReason::CpuBudget).then_some(())
     });
@@ -204,4 +213,52 @@ fn start_errors() {
         Err(StartError::Validation(_))
     ));
     assert!(sink.state.lock().unwrap().stopped.is_empty());
+}
+
+#[test]
+fn worker_panic_reports_stopped_and_rejects_requests() {
+    let host = Host::new().unwrap();
+    let sink = Arc::new(TestSink {
+        panic_on_post: true,
+        ..Default::default()
+    });
+    let plugin = host
+        .start(spec("minimal", dcs_perms()), sink.clone())
+        .unwrap();
+    plugin.page_message(1, 1, "post:x".into());
+    plugin.page_message(1, 2, "echo:y".into());
+    assert_eq!(sink.reply(2), Err("plugin stopped".to_string()));
+    sink.wait(Duration::from_secs(5), |s| {
+        (!s.stopped.is_empty()).then_some(())
+    });
+    plugin.page_message(1, 3, "echo:z".into());
+    assert_eq!(sink.reply(3), Err("plugin stopped".to_string()));
+    drop(plugin);
+    assert_eq!(
+        sink.state.lock().unwrap().stopped,
+        [StopReason::Trap("plugin worker panicked".into())]
+    );
+}
+
+#[test]
+fn stop_does_not_wait_behind_the_backlog() {
+    let host = Host::new().unwrap();
+    let (plugin, sink) = start(&host, dcs_perms());
+    plugin.page_message(1, 0, "timer:100".into());
+    for request in 1..=200 {
+        plugin.page_message(1, request, "echo:x".into());
+    }
+    for _ in 0..50 {
+        plugin.dcs_event("Other".into(), "{}".into());
+    }
+    let started = Instant::now();
+    plugin.stop();
+    assert!(started.elapsed() < Duration::from_secs(1));
+    let state = sink.state.lock().unwrap();
+    assert!(state.logs.contains(&"stop".to_string()));
+    assert_eq!(state.stopped, [StopReason::Requested]);
+    for request in 0..=200 {
+        let n = state.reply_log.iter().filter(|r| **r == request).count();
+        assert_eq!(n, 1, "request {request} got {n} replies");
+    }
 }
