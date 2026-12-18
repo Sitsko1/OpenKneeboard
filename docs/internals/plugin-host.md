@@ -6,6 +6,25 @@ declared permissions with the plugin host (`OpenKneeboard-PluginHost.dll`,
 x64 only) before installing, and records the approved permissions in the app
 settings (`PluginApprovals`).
 
+## Plugin zip file names
+
+Every entry in a plugin zip (`.OpenKneeboardPlugin`) is checked before anything
+is installed, and the whole zip is refused if any name breaks these rules.
+`\` is treated as `/`; a trailing `/` marks a directory.
+
+* Each path segment starts with a letter, digit, `_` or `-`, and then contains
+  only letters, digits, `_`, `-`, `.` and spaces (ASCII only: no `~`, `:`,
+  `$`, or non-ASCII characters; no leading dots).
+* A segment does not end in a dot or space, and its name before the first `.`
+  is not a Windows device name (`CON`, `PRN`, `AUX`, `NUL`, `COM0`-`COM9`,
+  `LPT0`-`LPT9`).
+* No empty, `.` or `..` segments, and no absolute paths or drive letters.
+* No two entries may differ only by case, and no name may be both a file and a
+  directory.
+
+`v2.json`, `v1.json` and the component are found by the same rules (ignoring
+case). Files are extracted create-new only into a fresh directory.
+
 ## Phase 3a manual checks
 
 The install and update dialogs have no automated UI test; check them by hand.
@@ -88,6 +107,9 @@ The install and update dialogs have no automated UI test; check them by hand.
 * A zip with entry names that collide on Windows (for example `plugin.wasm` and
   `Plugin.wasm`, or two `v2.json` entries), or with a `..` or absolute entry
   name, is refused with an error and installs nothing.
+* A zip containing a file whose name has a `~`, a non-ASCII character, a leading
+  dot, or a `:` (for example `PLUGIN~1.WAS`, `é.wasm`, `a:b`) is refused with an
+  error and installs nothing.
 * A `v1.json`-only plugin (and a `v2.json` without a `Component`) installs with
   the old dialog ("Do you want to install the plugin '...'?") and stores no
   approval.

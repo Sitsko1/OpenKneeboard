@@ -16,17 +16,26 @@
 namespace OpenKneeboard {
 
 /// Normalizes a component path from a manifest for lookup in the plugin zip:
-/// `\` becomes `/`. Returns nullopt for empty paths, absolute paths, drive
-/// letters, and any `..` segment.
+/// `\` becomes `/`. Returns nullopt unless the path is a file path that
+/// follows the same segment rules as `ValidatePluginZipEntryNames`.
 std::optional<std::string> NormalizePluginComponentPath(std::string_view);
 
 /// Checks every entry name of a plugin zip before anything is extracted.
-/// Returns an error message if any name is empty, absolute, has a drive letter,
-/// contains NUL, or has a `..` segment (directory entries ending in `/` are
-/// fine), if a segment ends in a dot or space (Windows would drop it), or if
-/// two names refer to the same file on Windows (`\` vs `/`, ASCII case).
+/// Returns an error message unless every name is a relative path (`\` is
+/// treated as `/`; a trailing `/` marks a directory) whose segments are
+/// non-empty, start with `[A-Za-z0-9_-]`, contain only `[A-Za-z0-9._ -]`, do
+/// not end in `.` or space, and are not DOS device names (CON, NUL, COM1...).
+/// Leading dots, `~`, `:` and non-ASCII are all refused. Also errors if two
+/// names collide under ASCII case folding (including file vs directory).
 std::optional<std::string> ValidatePluginZipEntryNames(
   const std::vector<std::string>&);
+
+/// The index of the entry in `names` that `wanted` (a file path, same rules)
+/// refers to, matched by normalized, case-folded name. Entries whose names are
+/// not allowed are never matched.
+std::optional<size_t> FindPluginZipEntry(
+  const std::vector<std::string>& names,
+  std::string_view wanted);
 
 /// One human-readable line per granted permission, in the order UITab,
 /// StoragePluginDir, NetHttp, SimDcsRead. Empty if nothing is granted.

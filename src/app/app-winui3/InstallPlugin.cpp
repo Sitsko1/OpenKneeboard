@@ -170,13 +170,17 @@ static task<bool> FieldIsNonEmpty(
 /// Reads a whole zip entry; entries over 64 MiB are an error.
 static std::expected<std::vector<uint8_t>, std::string> ReadZipEntry(
   zip_t* zip,
+  const std::vector<std::string>& entryNames,
   const std::string& name) {
   constexpr zip_uint64_t maxSize = 64 * 1024 * 1024;
-  const auto index = zip_name_locate(zip, name.c_str(), ZIP_FL_NOCASE);
-  if (index == -1) {
+  // Same normalization as the collision check, so this is the entry that
+  // lands on disk.
+  const auto found = FindPluginZipEntry(entryNames, name);
+  if (!found) {
     return std::unexpected {
       std::format(_("Plugin does not contain the component `{}`"), name)};
   }
+  const auto index = static_cast<zip_int64_t>(*found);
   zip_stat_t stat;
   zip_stat_init(&stat);
   if (
@@ -219,11 +223,11 @@ static std::optional<std::string> ExtractZip(
         _("Entry {} in the plugin does not have required metadata"), i);
     }
 
+    const std::string_view name {stat.name};
     unique_zip_file zipFile(zip_fopen_index(zip, i, 0));
     if (!zipFile) {
-      continue;
+      return std::format(_("Failed to open `{}` in the plugin"), name);
     }
-    const std::string_view name {stat.name};
     const auto outPath = (extractRoot / stat.name).lexically_normal();
     // Defense in depth; entry names were already checked.
     const auto relative = outPath.lexically_relative(root);
@@ -232,13 +236,24 @@ static std::optional<std::string> ExtractZip(
       || relative.is_absolute()) {
       return std::format(_("Entry `{}` is outside the plugin directory"), name);
     }
+    std::error_code ec;
     if (name.ends_with('/')) {
-      std::filesystem::create_directories(outPath);
+      std::filesystem::create_directories(outPath, ec);
+      if (ec) {
+        return std::format(
+          _("Failed to create directory `{}`: {}"), name, ec.message());
+      }
       continue;
     }
-    std::filesystem::create_directories(outPath.parent_path());
+    std::filesystem::create_directories(outPath.parent_path(), ec);
+    if (ec) {
+      return std::format(
+        _("Failed to create directory for `{}`: {}"), name, ec.message());
+    }
 
-    std::ofstream f(outPath, std::ios::binary);
+    // Create-new only: if any name aliases an existing file in a way the
+    // name check missed, fail rather than overwrite.
+    std::ofstream f(outPath, std::ios::binary | std::ios::noreplace);
     if (!f) {
       return std::format(_("Failed to create `{}`"), name);
     }
@@ -296,6 +311,7 @@ static task<void> InstallPlugin(
   std::filesystem::path path,
   Plugin plugin,
   zip_t* zip,
+  const std::vector<std::string>& entryNames,
   const char* metadataName) {
   if (!co_await FieldIsNonEmpty(xamlRoot, path, "ID", plugin.mID)) {
     co_return;
@@ -370,7 +386,7 @@ static task<void> InstallPlugin(
         plugin.mComponent->mPath);
       co_return;
     }
-    const auto wasm = ReadZipEntry(zip, *componentPath);
+    const auto wasm = ReadZipEntry(zip, entryNames, *componentPath);
     if (!wasm) {
       co_await ShowPluginInstallationError(xamlRoot, path, wasm.error());
       co_return;
@@ -478,16 +494,36 @@ static task<void> InstallPlugin(
   if (std::filesystem::exists(extractRoot)) {
     dprint.Warning(
       "Removing previous plugin installation from {}", extractRoot);
-    std::filesystem::remove_all(extractRoot);
     removedPrevious = true;
   }
   dprint("Extracting `{}` to {}`", path, extractRoot);
-  std::filesystem::create_directories(extractRoot);
 
-  if (const auto error = ExtractZip(zip, extractRoot)) {
+  std::optional<std::string> extractError;
+  {
+    std::error_code ec;
+    if (removedPrevious) {
+      std::filesystem::remove_all(extractRoot, ec);
+      if (ec) {
+        extractError = std::format(
+          _("Failed to remove the previous installation: {}"), ec.message());
+      }
+    }
+    if (!extractError) {
+      std::filesystem::create_directories(extractRoot, ec);
+      if (ec) {
+        extractError = std::format(
+          _("Failed to create the plugin directory: {}"), ec.message());
+      }
+    }
+  }
+  if (!extractError) {
+    extractError = ExtractZip(zip, extractRoot);
+  }
+
+  if (const auto error = extractError) {
     std::error_code ignored;
     std::filesystem::remove_all(extractRoot, ignored);
-    if (removedPrevious && plugin.HasComponent()) {
+    if (removedPrevious) {
       // The approved installation is gone; don't leave its approval behind.
       auto settings = kneeboard->GetAppSettings();
       if (settings.mPluginApprovals.erase(plugin.mID)) {
@@ -498,11 +534,16 @@ static task<void> InstallPlugin(
     co_return;
   }
 
-  if (plugin.HasComponent()) {
-    // Replace, not merge: an update that drops a permission narrows it.
+  {
     auto settings = kneeboard->GetAppSettings();
-    settings.mPluginApprovals[plugin.mID] = plugin.mPermissions;
-    co_await kneeboard->SetAppSettings(settings);
+    if (plugin.HasComponent()) {
+      // Replace, not merge: an update that drops a permission narrows it.
+      settings.mPluginApprovals[plugin.mID] = plugin.mPermissions;
+      co_await kneeboard->SetAppSettings(settings);
+    } else if (settings.mPluginApprovals.erase(plugin.mID)) {
+      // Updated to a plugin without a component: the approval is stale.
+      co_await kneeboard->SetAppSettings(settings);
+    }
   }
 
   if (action == PluginInstallAction::Update) {
@@ -661,8 +702,8 @@ static task<void> InstallPluginFromPath(
     co_return;
   }
 
+  std::vector<std::string> names;
   {
-    std::vector<std::string> names;
     const auto entryCount = zip_get_num_entries(zip.get(), 0);
     for (zip_int64_t i = 0; i < entryCount; ++i) {
       const auto name = zip_get_name(zip.get(), i, 0);
@@ -675,12 +716,12 @@ static task<void> InstallPluginFromPath(
   }
 
   const char* metadataName = "v2.json";
-  auto metadataFileIndex = zip_name_locate(zip.get(), metadataName, ZIP_FL_NOCASE);
-  if (metadataFileIndex == -1) {
+  auto metadataEntry = FindPluginZipEntry(names, metadataName);
+  if (!metadataEntry) {
     metadataName = "v1.json";
-    metadataFileIndex = zip_name_locate(zip.get(), metadataName, ZIP_FL_NOCASE);
+    metadataEntry = FindPluginZipEntry(names, metadataName);
   }
-  if (metadataFileIndex == -1) {
+  if (!metadataEntry) {
     co_await ShowPluginInstallationError(
       xamlRoot,
       path,
@@ -688,6 +729,7 @@ static task<void> InstallPluginFromPath(
     co_return;
   }
 
+  const auto metadataFileIndex = static_cast<zip_int64_t>(*metadataEntry);
   zip_stat_t zstat;
   zip_stat_init(&zstat);
   zip_stat_index(zip.get(), metadataFileIndex, 0, &zstat);
@@ -788,7 +830,7 @@ static task<void> InstallPluginFromPath(
   }
   if (parseResult.has_value()) {
     co_await InstallPlugin(
-      kneeboard, xamlRoot, path, *parseResult, zip.get(), metadataName);
+      kneeboard, xamlRoot, path, *parseResult, zip.get(), names, metadataName);
   } else {
     co_await ShowPluginInstallationError(xamlRoot, path, parseResult.error());
     co_return;

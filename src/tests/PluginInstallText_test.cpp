@@ -19,7 +19,9 @@ TEST(PluginInstallText, ComponentPathAccepted) {
   EXPECT_EQ(NormalizePluginComponentPath("plugin.wasm"), "plugin.wasm");
   EXPECT_EQ(NormalizePluginComponentPath("a\\b/c.wasm"), "a/b/c.wasm");
   EXPECT_EQ(NormalizePluginComponentPath("a..b/c.wasm"), "a..b/c.wasm");
-  EXPECT_EQ(NormalizePluginComponentPath("a./b.wasm"), "a./b.wasm");
+  EXPECT_EQ(
+    NormalizePluginComponentPath("assets/my image-1.png"),
+    "assets/my image-1.png");
 }
 
 TEST(PluginInstallText, ComponentPathRefused) {
@@ -35,6 +37,20 @@ TEST(PluginInstallText, ComponentPathRefused) {
          "a\\..\\x.wasm",
          "a/..",
          "a/./..",
+         "./v2.json",
+         "a//b",
+         "plugin.wasm::$DATA",
+         "a:b",
+         "\xC3\xA9.wasm",
+         "PLUGIN~1.WAS",
+         "CON",
+         "nul.txt",
+         "com1.json",
+         "lpt9",
+         "..foo",
+         ".hidden",
+         "a./b.wasm",
+         "pages/",
          std::string_view {"a\0b.wasm", 8},
        }) {
     EXPECT_FALSE(NormalizePluginComponentPath(bad)) << bad;
@@ -72,7 +88,12 @@ TEST(PluginInstallText, NoPermissionsText) {
 
 TEST(PluginInstallText, ZipNamesClean) {
   EXPECT_FALSE(ValidatePluginZipEntryNames(
-    {"v2.json", "plugin.wasm", "sub/", "sub/a.html", "sub/b.html"}));
+    {"v2.json",
+     "plugin.wasm",
+     "pages/",
+     "pages/index.html",
+     "assets/my image-1.png",
+     "sub\\a.html"}));
   EXPECT_FALSE(ValidatePluginZipEntryNames({}));
 }
 
@@ -95,7 +116,30 @@ TEST(PluginInstallText, ZipNamesRefused) {
          V {"c:\\x"},
          V {std::string {"a\0b", 3}},
          V {""},
+         V {"./v2.json"},
+         V {"a//b"},
+         V {"plugin.wasm::$DATA"},
+         V {"a:b"},
+         V {"\xC3\xA9.wasm"},
+         V {"PLUGIN~1.WAS"},
+         V {"CON"},
+         V {"nul.txt"},
+         V {"com1.json"},
+         V {"lpt9"},
+         V {"..foo"},
+         V {"pages/", "Pages"},
+         V {"a", "a/b"},
        }) {
     EXPECT_TRUE(ValidatePluginZipEntryNames(bad)) << bad.front();
   }
+}
+
+TEST(PluginInstallText, FindZipEntry) {
+  const std::vector<std::string> names {
+    "V2.JSON", "pages/", "Pages/Index.html", "bad~1.txt"};
+  EXPECT_EQ(FindPluginZipEntry(names, "v2.json"), 0u);
+  EXPECT_EQ(FindPluginZipEntry(names, "pages\\index.html"), 2u);
+  EXPECT_FALSE(FindPluginZipEntry(names, "v1.json"));
+  EXPECT_FALSE(FindPluginZipEntry(names, "bad~1.txt"));
+  EXPECT_FALSE(FindPluginZipEntry(names, "../v2.json"));
 }
