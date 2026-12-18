@@ -111,14 +111,20 @@ The install and update dialogs have no automated UI test; check them by hand.
 * A zip whose component imports something it did not declare (for example,
   build the `full` guest but remove `NetHttp` from `Permissions`) shows the
   install error with the host's message and installs nothing.
+* A `NetHttp` host that is not a plain host name (`https://x.com`, `x.com:443`,
+  `*.x.com`, `""`), a duplicate host, or more than 32 hosts is refused with
+  the host's message and installs nothing.
+* A plugin name or author with a newline or bidi control (U+202E) shows
+  U+FFFD in its place; a name over 100 characters is cut with an ellipsis.
 * A `Component` path of `../x.wasm`, `/x.wasm`, `C:/x.wasm` or an empty path is
   refused with an error.
 * A zip with entry names that collide on Windows (for example `plugin.wasm` and
   `Plugin.wasm`, or two `v2.json` entries), or with a `..` or absolute entry
   name, is refused with an error and installs nothing.
-* A zip for a plugin with a component containing a file whose name has a `~`, a non-ASCII character, a leading
-  dot, or a `:` (for example `PLUGIN~1.WAS`, `é.wasm`, `a:b`) is refused with an
-  error and installs nothing.
+* A zip for a plugin with a component containing a file whose name has a
+  `~`, a non-ASCII character, a leading dot, or a `:` (for example
+  `PLUGIN~1.WAS`, `Ã©.wasm`, `a:b`) is refused with an error and installs
+  nothing.
 * A `v1.json` zip made on a Mac (with `__MACOSX/` and `.DS_Store` entries)
   installs.
 * A `v1.json` zip that also contains `v2.json::$DATA` (or any other alias that

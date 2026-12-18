@@ -24,7 +24,7 @@
 
 /**
  * Success; for `okb_plugin_page_message`, the request was queued and exactly
- * one `page_reply` will follow.
+ * one `page_reply` will follow, or `stopped` (which fails it).
  */
 #define OKB_PLUGIN_OK 0
 
@@ -139,10 +139,17 @@ typedef struct okb_plugin_spec {
  * Where a plugin's output goes. Any callback may be null (ignored).
  *
  * Contract:
- * - Callbacks run on the plugin's worker thread, except `log`, which may be
- *   called from any thread (stdout/stderr lines come from a shared runtime
- *   thread); two callbacks may run at the same time. Some may run before
- *   `okb_plugin_start` returns.
+ * - `okb_plugin_start` copies this struct: it may be freed once that returns
+ *   (the `context` it points to must stay valid as described below).
+ * - Callbacks run on the plugin's worker thread, with these exceptions; two
+ *   callbacks may run at the same time, and some may run before
+ *   `okb_plugin_start` returns:
+ *   - `log` may be called from any thread (stdout/stderr lines come from a
+ *     shared runtime thread).
+ *   - `page_reply` (for requests still queued) and `stopped` (when the
+ *     worker does not finish in time) may run on the thread calling
+ *     `okb_plugin_stop`, before it returns. So the caller of
+ *     `okb_plugin_stop` must not hold a lock that its callbacks take.
  * - Callbacks must not block (post to a dispatcher instead) and must not call
  *   any `okb_plugin_*` function on this plugin's handle: that deadlocks.
  * - `stopped` is called exactly once per started plugin, after the last
@@ -224,6 +231,11 @@ int32_t okb_plugin_validate(const uint8_t *wasm,
  * (if not null; empty on success; free it with `okb_plugin_string_free`).
  * Stop the plugin with `okb_plugin_stop`.
  *
+ * Blocks: it reads and compiles the component, then waits for the guest's
+ * `start`, which may use the per-call CPU budget plus the host time a call
+ * may have excluded (up to an HTTP timeout, about 10 s). Call it off the UI
+ * thread.
+ *
  * # Safety
  * `host` is a live `okb_plugin_host`; `spec` and `callbacks` point to valid
  * structs whose strings follow their docs; `callbacks` follows the
@@ -237,7 +249,7 @@ struct okb_plugin *okb_plugin_start(const struct okb_plugin_host *host,
 
 /**
  * Queues a message for the plugin from `page`. Returns `OKB_PLUGIN_OK` (exactly
- * one `page_reply` for `request` follows), `OKB_PLUGIN_BUSY`,
+ * one `page_reply` for `request` follows, or `stopped`), `OKB_PLUGIN_BUSY`,
  * `OKB_PLUGIN_STOPPED`, or another code; on anything but `OKB_PLUGIN_OK` no
  * `page_reply` follows.
  *
@@ -276,8 +288,12 @@ void okb_plugin_set_pages(const struct okb_plugin *plugin, const uint64_t *pages
 
 /**
  * Stops the plugin and frees the handle; `stopped` has been called when this
- * returns. Waits for the call in progress (bounded). Must not be called from
- * inside a callback.
+ * returns. Waits for the call in progress and the guest's `stop`, up to the
+ * join timeout (twice the per-call CPU budget plus 1 s, 1.2 s today); a
+ * worker still busy then is detached. `page_reply` for queued requests, and
+ * `stopped` on timeout, run on the calling thread before this returns. Call
+ * it off the UI thread, never from inside a callback, and without holding a
+ * lock the callbacks take.
  *
  * # Safety
  * `plugin` is null or from `okb_plugin_start`, not used afterward.

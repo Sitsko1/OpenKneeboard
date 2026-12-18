@@ -101,7 +101,7 @@ impl fmt::Display for StartError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Io(e) => write!(f, "cannot read the plugin: {e}"),
-            Self::Validation(e) => write!(f, "invalid plugin: {e:?}"),
+            Self::Validation(e) => write!(f, "invalid plugin: {e}"),
             Self::Instantiate(e) => write!(f, "cannot instantiate the plugin: {e}"),
             Self::Start(reason) => write!(f, "plugin failed to start: {reason}"),
         }

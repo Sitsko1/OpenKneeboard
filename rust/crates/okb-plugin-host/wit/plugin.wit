@@ -1,9 +1,13 @@
 // OpenKneeboard plugin contract, version 1.0.0.
 //
 // Later minor versions only add interfaces and functions. Messages and event
-// payloads are JSON text. `wasi:filesystem` (permission storage.plugin-dir),
-// `wasi:http/outgoing-handler` (net.http), `wasi:clocks` and `wasi:random` are
-// standard WASI interfaces linked by the host, not declared here.
+// payloads are JSON text. Standard WASI interfaces are linked by the host, not
+// declared here. Always linked: `wasi:io` (error, poll, streams),
+// `wasi:clocks` (wall-clock, monotonic-clock), `wasi:random/random`, and
+// `wasi:cli` stdin (empty), stdout and stderr (to the plugin log),
+// environment (empty), exit and the terminal-* interfaces (no terminal). With
+// a permission: `wasi:filesystem` (storage.plugin-dir) and
+// `wasi:http/outgoing-handler` (net.http).
 package openkneeboard:plugin@1.0.0;
 
 /// Always linked.
