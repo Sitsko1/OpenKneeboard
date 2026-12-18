@@ -28,7 +28,10 @@ std::string ValidatePluginComponent(
     permissionsJSON.data(),
     permissionsJSON.size(),
     &error);
-  std::string message {error.data, error.len};
+  std::string message;
+  if (error.data) {
+    message.assign(error.data, error.len);
+  }
   okb_plugin_string_free(&error);
   if (result != 0 && message.empty()) {
     message = "The plugin host rejected the component";

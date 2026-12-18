@@ -8,6 +8,9 @@
 
 #include <gtest/gtest.h>
 
+#include <string_view>
+#include <vector>
+
 using namespace OpenKneeboard;
 using Permissions = Plugin::Permissions;
 using NetHttp = Permissions::NetHttp;
@@ -16,10 +19,11 @@ TEST(PluginInstallText, ComponentPathAccepted) {
   EXPECT_EQ(NormalizePluginComponentPath("plugin.wasm"), "plugin.wasm");
   EXPECT_EQ(NormalizePluginComponentPath("a\\b/c.wasm"), "a/b/c.wasm");
   EXPECT_EQ(NormalizePluginComponentPath("a..b/c.wasm"), "a..b/c.wasm");
+  EXPECT_EQ(NormalizePluginComponentPath("a./b.wasm"), "a./b.wasm");
 }
 
 TEST(PluginInstallText, ComponentPathRefused) {
-  for (const auto bad: {
+  for (const std::string_view bad: std::vector<std::string_view> {
          "",
          "/x.wasm",
          "\\x.wasm",
@@ -30,6 +34,8 @@ TEST(PluginInstallText, ComponentPathRefused) {
          "a/../x.wasm",
          "a\\..\\x.wasm",
          "a/..",
+         "a/./..",
+         std::string_view {"a\0b.wasm", 8},
        }) {
     EXPECT_FALSE(NormalizePluginComponentPath(bad)) << bad;
   }
@@ -62,4 +68,34 @@ TEST(PluginInstallText, NoPermissionsText) {
     DescribePermissions({.mUITab = true, .mStoragePluginDir = true}),
     "Exchange messages with its own kneeboard pages\n"
     "Store its own files on this computer");
+}
+
+TEST(PluginInstallText, ZipNamesClean) {
+  EXPECT_FALSE(ValidatePluginZipEntryNames(
+    {"v2.json", "plugin.wasm", "sub/", "sub/a.html", "sub/b.html"}));
+  EXPECT_FALSE(ValidatePluginZipEntryNames({}));
+}
+
+TEST(PluginInstallText, ZipNamesRefused) {
+  using V = std::vector<std::string>;
+  for (const auto& bad: {
+         V {"a.wasm", "a.wasm"},
+         V {"plugin.wasm", "Plugin.WASM"},
+         V {"plugin.wasm", "plugin.wasm."},
+         V {"plugin.wasm", "plugin.wasm "},
+         V {"d/plugin.wasm", "D\\plugin.wasm"},
+         V {"d/x", "d/./x"},
+         V {"../x"},
+         V {"a/../x"},
+         V {"a\\..\\x"},
+         V {".. /x"},
+         V {"/x"},
+         V {"\\x"},
+         V {"C:/x"},
+         V {"c:\\x"},
+         V {std::string {"a\0b", 3}},
+         V {""},
+       }) {
+    EXPECT_TRUE(ValidatePluginZipEntryNames(bad)) << bad.front();
+  }
 }

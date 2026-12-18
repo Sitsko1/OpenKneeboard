@@ -20,6 +20,14 @@ namespace OpenKneeboard {
 /// letters, and any `..` segment.
 std::optional<std::string> NormalizePluginComponentPath(std::string_view);
 
+/// Checks every entry name of a plugin zip before anything is extracted.
+/// Returns an error message if any name is empty, absolute, has a drive letter,
+/// contains NUL, or has a `..` segment (directory entries ending in `/` are
+/// fine), if a segment ends in a dot or space (Windows would drop it), or if
+/// two names refer to the same file on Windows (`\` vs `/`, ASCII case).
+std::optional<std::string> ValidatePluginZipEntryNames(
+  const std::vector<std::string>&);
+
 /// One human-readable line per granted permission, in the order UITab,
 /// StoragePluginDir, NetHttp, SimDcsRead. Empty if nothing is granted.
 std::vector<std::string> PermissionLines(const Plugin::Permissions&);

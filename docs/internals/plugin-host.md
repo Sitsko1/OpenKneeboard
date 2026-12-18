@@ -85,6 +85,9 @@ The install and update dialogs have no automated UI test; check them by hand.
   install error with the host's message and installs nothing.
 * A `Component` path of `../x.wasm`, `/x.wasm`, `C:/x.wasm` or an empty path is
   refused with an error.
+* A zip with entry names that collide on Windows (for example `plugin.wasm` and
+  `Plugin.wasm`, or two `v2.json` entries), or with a `..` or absolute entry
+  name, is refused with an error and installs nothing.
 * A `v1.json`-only plugin (and a `v2.json` without a `Component`) installs with
   the old dialog ("Do you want to install the plugin '...'?") and stores no
   approval.
