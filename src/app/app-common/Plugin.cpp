@@ -128,6 +128,17 @@ OPENKNEEBOARD_DEFINE_SPARSE_JSON(
 
 OPENKNEEBOARD_DEFINE_SPARSE_JSON(Plugin::Component, mPath)
 OPENKNEEBOARD_DEFINE_SPARSE_JSON(Plugin::Permissions::NetHttp, mHosts)
+// The sparse writer emits `null` for an engaged-but-default `NetHttp` (empty
+// hosts), which reloads as "not granted". Always write the object.
+template <>
+void to_json_postprocess<Plugin::Permissions>(
+  nlohmann::json& j,
+  const Plugin::Permissions& v) {
+  if (v.mNetHttp) {
+    j["NetHttp"] = {{"Hosts", v.mNetHttp->mHosts}};
+  }
+}
+
 OPENKNEEBOARD_DEFINE_SPARSE_JSON(
   Plugin::Permissions,
   mUITab,

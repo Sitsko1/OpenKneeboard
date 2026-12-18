@@ -115,6 +115,8 @@ struct Plugin {
 };
 
 OPENKNEEBOARD_DECLARE_SPARSE_JSON(Plugin);
+OPENKNEEBOARD_DECLARE_SPARSE_JSON(Plugin::Permissions::NetHttp);
+OPENKNEEBOARD_DECLARE_SPARSE_JSON(Plugin::Permissions);
 
 /// The object `okb_plugin_start`/`okb_plugin_validate` expect as
 /// `permissions_json`: `UITab`, `StoragePluginDir`, `SimDcsRead` always
