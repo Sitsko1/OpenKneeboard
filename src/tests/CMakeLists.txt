@@ -34,6 +34,7 @@ add_executable(
   OpenXRLayerParity_test.cpp
   OpenXRLayerIsolation_test.cpp
   PluginApproval_test.cpp
+  PluginInstallText_test.cpp
   PluginManifest_test.cpp
   VRSettings_test.cpp
   OpenXRLayerRegistry_test.cpp
@@ -43,6 +44,7 @@ add_executable(
   ../app/app-common/AppSettings.cpp
   ../app/app-common/Plugin.cpp
   ../app/app-common/PluginApproval.cpp
+  ../app/app-common/PluginInstallText.cpp
   ../app/app-common/VRSettings.cpp
 )
 target_include_directories(

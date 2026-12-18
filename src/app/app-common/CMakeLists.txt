@@ -116,6 +116,8 @@ ok_add_library(
   PageSource/include/OpenKneeboard/PlainTextPageSource.hpp
   Plugin.cpp
   PluginApproval.cpp
+  PluginComponentValidate.cpp
+  PluginInstallText.cpp
   PluginStore.cpp
   ProcessShutdownBlock.cpp
   ProfileSettings.cpp
@@ -285,6 +287,8 @@ ok_add_library(
   include/OpenKneeboard/OpenXRMode.hpp
   include/OpenKneeboard/Plugin.hpp
   include/OpenKneeboard/PluginApproval.hpp
+  include/OpenKneeboard/PluginComponentValidate.hpp
+  include/OpenKneeboard/PluginInstallText.hpp
   include/OpenKneeboard/PluginStore.hpp
   include/OpenKneeboard/ProcessShutdownBlock.hpp
   include/OpenKneeboard/ProfileSettings.hpp

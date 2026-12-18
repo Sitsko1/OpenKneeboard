@@ -14,9 +14,13 @@
 
 #include <OpenKneeboard/Elevation.hpp>
 #include <OpenKneeboard/Filesystem.hpp>
+#include <OpenKneeboard/AppSettings.hpp>
 #include <OpenKneeboard/KneeboardState.hpp>
 #include <OpenKneeboard/LaunchURI.hpp>
 #include <OpenKneeboard/Plugin.hpp>
+#include <OpenKneeboard/PluginApproval.hpp>
+#include <OpenKneeboard/PluginComponentValidate.hpp>
+#include <OpenKneeboard/PluginInstallText.hpp>
 #include <OpenKneeboard/PluginStore.hpp>
 #include <OpenKneeboard/PluginTab.hpp>
 #include <OpenKneeboard/TabsList.hpp>
@@ -163,6 +167,42 @@ static task<bool> FieldIsNonEmpty(
   co_return true;
 }
 
+/// Reads a whole zip entry; entries over 64 MiB are an error.
+static std::expected<std::vector<uint8_t>, std::string> ReadZipEntry(
+  zip_t* zip,
+  const std::string& name) {
+  constexpr zip_uint64_t maxSize = 64 * 1024 * 1024;
+  const auto index = zip_name_locate(zip, name.c_str(), 0);
+  if (index == -1) {
+    return std::unexpected {
+      std::format(_("Plugin does not contain the component `{}`"), name)};
+  }
+  zip_stat_t stat;
+  zip_stat_init(&stat);
+  if (
+    zip_stat_index(zip, index, 0, &stat) != 0
+    || (stat.valid & ZIP_STAT_SIZE) == 0) {
+    return std::unexpected {
+      std::format(_("Component `{}` has an unknown size"), name)};
+  }
+  if (stat.size > maxSize) {
+    return std::unexpected {std::format(
+      _("Component `{}` is larger than the maximum of 64MiB"), name)};
+  }
+  unique_zip_file file {zip_fopen_index(zip, index, 0)};
+  if (!file) {
+    return std::unexpected {
+      std::format(_("Failed to open component `{}`"), name)};
+  }
+  std::vector<uint8_t> bytes(stat.size);
+  const auto read = zip_fread(file.get(), bytes.data(), bytes.size());
+  if (read < 0 || static_cast<zip_uint64_t>(read) != stat.size) {
+    return std::unexpected {
+      std::format(_("Failed to read component `{}`"), name)};
+  }
+  return bytes;
+}
+
 static PluginInstallAction GetPluginInstallAction(
   KneeboardState* kneeboard,
   const Plugin& plugin) {
@@ -186,7 +226,8 @@ static task<void> InstallPlugin(
   XamlRoot xamlRoot,
   std::filesystem::path path,
   Plugin plugin,
-  zip_t* zip) {
+  zip_t* zip,
+  const char* metadataName) {
   if (!co_await FieldIsNonEmpty(xamlRoot, path, "ID", plugin.mID)) {
     co_return;
   }
@@ -247,6 +288,38 @@ static task<void> InstallPlugin(
     co_return;
   }
 
+  // For component plugins: what is newly asked for, vs what is already approved
+  Plugin::Permissions newPermissions;
+  if (plugin.HasComponent()) {
+    const auto componentPath =
+      NormalizePluginComponentPath(plugin.mComponent->mPath);
+    if (!componentPath) {
+      co_await ShowPluginInstallationError(
+        xamlRoot,
+        path,
+        _("Component path `{}` is not a relative path inside the plugin"),
+        plugin.mComponent->mPath);
+      co_return;
+    }
+    const auto wasm = ReadZipEntry(zip, *componentPath);
+    if (!wasm) {
+      co_await ShowPluginInstallationError(xamlRoot, path, wasm.error());
+      co_return;
+    }
+    const auto validationError =
+      ValidatePluginComponent(*wasm, plugin.mPermissions);
+    if (!validationError.empty()) {
+      co_await ShowPluginInstallationError(xamlRoot, path, validationError);
+      co_return;
+    }
+
+    const auto& approvals = kneeboard->GetAppSettings().mPluginApprovals;
+    const auto approved = approvals.find(plugin.mID);
+    newPermissions = NewPermissions(
+      plugin.mPermissions,
+      approved == approvals.end() ? Plugin::Permissions {} : approved->second);
+  }
+
   const auto action = GetPluginInstallAction(kneeboard.get(), plugin);
   switch (action) {
     case PluginInstallAction::NothingToDo: {
@@ -275,11 +348,23 @@ static task<void> InstallPlugin(
       ContentDialog dialog;
       dialog.XamlRoot(xamlRoot);
       dialog.Title(winrt::box_value(to_hstring(_(L"Install Plugin?"))));
-      dialog.Content(
-        winrt::box_value(to_hstring(
-          std::format(
-            _("Do you want to install the plugin '{}'?"),
-            plugin.mMetadata.mPluginName))));
+      auto text = std::format(
+        _("Do you want to install the plugin '{}'?"),
+        plugin.mMetadata.mPluginName);
+      if (plugin.HasComponent()) {
+        const auto lines = PermissionLines(plugin.mPermissions);
+        text = std::format(
+          _("Do you want to install the plugin '{}' by {}?"),
+          plugin.mMetadata.mPluginName,
+          plugin.mMetadata.mAuthor);
+        text += lines.empty()
+          ? "\n\n" + DescribePermissions(plugin.mPermissions)
+          : std::format(
+              "\n\n{}\n{}",
+              _("This plugin will be able to:"),
+              DescribePermissions(plugin.mPermissions));
+      }
+      dialog.Content(winrt::box_value(to_hstring(text)));
       dialog.PrimaryButtonText(_(L"Install"));
       dialog.CloseButtonText(_(L"Cancel"));
       dialog.DefaultButton(ContentDialogButton::Close);
@@ -294,14 +379,19 @@ static task<void> InstallPlugin(
       ContentDialog dialog;
       dialog.XamlRoot(xamlRoot);
       dialog.Title(winrt::box_value(to_hstring(_(L"Update Plugin?"))));
-      dialog.Content(
-        winrt::box_value(to_hstring(
-          std::format(
-            _("Do you want to update the plugin '{}' to version {}? Any tabs "
-              "from "
-              "this plugin will be reloaded."),
-            plugin.mMetadata.mPluginName,
-            plugin.mMetadata.mPluginReadableVersion))));
+      auto text = std::format(
+        _("Do you want to update the plugin '{}' to version {}? Any tabs "
+          "from "
+          "this plugin will be reloaded."),
+        plugin.mMetadata.mPluginName,
+        plugin.mMetadata.mPluginReadableVersion);
+      if (plugin.HasComponent() && !PermissionLines(newPermissions).empty()) {
+        text += std::format(
+          "\n\n{}\n{}",
+          _("This update also asks to:"),
+          DescribePermissions(newPermissions));
+      }
+      dialog.Content(winrt::box_value(to_hstring(text)));
       dialog.PrimaryButtonText(_(L"Update"));
       dialog.CloseButtonText(_(L"Cancel"));
       dialog.DefaultButton(ContentDialogButton::Primary);
@@ -371,6 +461,13 @@ static task<void> InstallPlugin(
     }
   }
 
+  if (plugin.HasComponent()) {
+    // Replace, not merge: an update that drops a permission narrows it.
+    auto settings = kneeboard->GetAppSettings();
+    settings.mPluginApprovals[plugin.mID] = plugin.mPermissions;
+    co_await kneeboard->SetAppSettings(settings);
+  }
+
   if (action == PluginInstallAction::Update) {
     const auto pluginTabIDs =
       std::views::transform(plugin.mTabTypes, &Plugin::TabType::mID)
@@ -412,7 +509,7 @@ static task<void> InstallPlugin(
   }
   OPENKNEEBOARD_ASSERT(action == PluginInstallAction::Install);
 
-  plugin.mJSONPath = extractRoot / "v1.json";
+  plugin.mJSONPath = extractRoot / metadataName;
   auto store = kneeboard->GetPluginStore();
   if (!store) {
     dprint.Error("plugin store has gone away");
@@ -527,10 +624,17 @@ static task<void> InstallPluginFromPath(
     co_return;
   }
 
-  auto metadataFileIndex = zip_name_locate(zip.get(), "v1.json", 0);
+  const char* metadataName = "v2.json";
+  auto metadataFileIndex = zip_name_locate(zip.get(), metadataName, 0);
+  if (metadataFileIndex == -1) {
+    metadataName = "v1.json";
+    metadataFileIndex = zip_name_locate(zip.get(), metadataName, 0);
+  }
   if (metadataFileIndex == -1) {
     co_await ShowPluginInstallationError(
-      xamlRoot, path, _("Plugin does not contain required metadata `v1.json`"));
+      xamlRoot,
+      path,
+      _("Plugin does not contain required metadata `v1.json` or `v2.json`"));
     co_return;
   }
 
@@ -540,15 +644,17 @@ static task<void> InstallPluginFromPath(
 
   if ((zstat.valid & ZIP_STAT_SIZE) == 0) {
     co_await ShowPluginInstallationError(
-      xamlRoot, path, _("Metadata file `v1.json` has an unknown size"));
+      xamlRoot, path, _("Metadata file `{}` has an unknown size"),
+      metadataName);
     co_return;
   }
   if (zstat.size > (1024 * 1024)) {
     co_await ShowPluginInstallationError(
       xamlRoot,
       path,
-      _("Metadata file `v1.json` has an uncompressed size of {} bytes, which "
+      _("Metadata file `{}` has an uncompressed size of {} bytes, which "
         "is larger than the maximum of 1MB"),
+      metadataName,
       zstat.size);
     co_return;
   }
@@ -631,7 +737,8 @@ static task<void> InstallPluginFromPath(
       std::format("Couldn't parse metadata file: {} ({})", e.what(), e.id)};
   }
   if (parseResult.has_value()) {
-    co_await InstallPlugin(kneeboard, xamlRoot, path, *parseResult, zip.get());
+    co_await InstallPlugin(
+      kneeboard, xamlRoot, path, *parseResult, zip.get(), metadataName);
   } else {
     co_await ShowPluginInstallationError(xamlRoot, path, parseResult.error());
     co_return;
