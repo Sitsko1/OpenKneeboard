@@ -19,6 +19,9 @@ namespace {
 
 bool IsDosDeviceName(std::string_view segment) {
   std::string base {segment.substr(0, segment.find('.'))};
+  while (base.ends_with(' ')) {
+    base.pop_back();
+  }
   for (auto& c: base) {
     c = (c >= 'A' && c <= 'Z') ? static_cast<char>(c + 32) : c;
   }
@@ -78,6 +81,33 @@ std::optional<ZipName> ParseZipName(std::string_view in, bool allowDirectory) {
   return ret;
 }
 
+std::string_view StripTrailingDotsAndSpaces(std::string_view s) {
+  const auto end = s.find_last_not_of(". ");
+  return end == std::string_view::npos ? std::string_view {}
+                                       : s.substr(0, end + 1);
+}
+
+std::optional<std::string> ValidateLooseNames(
+  const std::vector<std::string>& names) {
+  for (const auto& name: names) {
+    auto path = name;
+    std::ranges::replace(path, '\\', '/');
+    bool ok = !path.empty() && !path.starts_with('/')
+      && path.find_first_of(std::string_view {"\0:", 2}) == std::string::npos;
+    for (const auto segment: std::views::split(path, '/')) {
+      const std::string_view s {segment};
+      // Windows ignores trailing dots and spaces, so `.. ` is `..`
+      if (!s.empty() && s != "." && StripTrailingDotsAndSpaces(s).empty()) {
+        ok = false;
+      }
+    }
+    if (!ok) {
+      return std::format(_("Invalid entry name in plugin: `{}`"), name);
+    }
+  }
+  return std::nullopt;
+}
+
 }// namespace
 
 std::optional<std::string> NormalizePluginComponentPath(std::string_view in) {
@@ -90,7 +120,11 @@ std::optional<std::string> NormalizePluginComponentPath(std::string_view in) {
 }
 
 std::optional<std::string> ValidatePluginZipEntryNames(
-  const std::vector<std::string>& names) {
+  const std::vector<std::string>& names,
+  PluginZipNameMode mode) {
+  if (mode == PluginZipNameMode::Loose) {
+    return ValidateLooseNames(names);
+  }
   std::unordered_set<std::string> seen;
   std::unordered_set<std::string> files;
   std::vector<std::string> keys;
@@ -171,6 +205,36 @@ std::string DescribePermissions(const Plugin::Permissions& p) {
     ret += (ret.empty() ? "" : "\n") + line;
   }
   return ret;
+}
+
+std::expected<std::optional<size_t>, std::string> FindPluginZipManifest(
+  const std::vector<std::string>& names,
+  std::string_view wanted) {
+  std::optional<size_t> found;
+  for (size_t i = 0; i < names.size(); ++i) {
+    auto path = names[i];
+    std::ranges::replace(path, '\\', '/');
+    std::string key;
+    for (const auto segment: std::views::split(path, '/')) {
+      const auto s = StripTrailingDotsAndSpaces(std::string_view {segment});
+      if (s.empty() && (std::string_view {segment} == "." || segment.empty())) {
+        continue;
+      }
+      key += key.empty() ? "" : "/";
+      for (const char c: s) {
+        key += (c >= 'A' && c <= 'Z') ? static_cast<char>(c + 32) : c;
+      }
+    }
+    if (key != wanted) {
+      continue;
+    }
+    if (found) {
+      return std::unexpected {std::format(
+        _("Plugin contains multiple entries that refer to `{}`"), wanted)};
+    }
+    found = i;
+  }
+  return found;
 }
 
 }// namespace OpenKneeboard

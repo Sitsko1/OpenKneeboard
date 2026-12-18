@@ -232,12 +232,12 @@ static std::optional<std::string> ExtractZip(
     // Defense in depth; entry names were already checked.
     const auto relative = outPath.lexically_relative(root);
     if (
-      relative.empty() || relative.native().starts_with(L"..")
+      relative.empty() || *relative.begin() == ".."
       || relative.is_absolute()) {
       return std::format(_("Entry `{}` is outside the plugin directory"), name);
     }
     std::error_code ec;
-    if (name.ends_with('/')) {
+    if (name.ends_with('/') || name.ends_with('\\')) {
       std::filesystem::create_directories(outPath, ec);
       if (ec) {
         return std::format(
@@ -491,15 +491,25 @@ static task<void> InstallPlugin(
   const auto extractRoot =
     Filesystem::GetInstalledPluginsDirectory() / plugin.GetIDHash();
   bool removedPrevious = false;
-  if (std::filesystem::exists(extractRoot)) {
+  std::optional<std::string> extractError;
+  {
+    std::error_code ec;
+    const auto exists = std::filesystem::exists(extractRoot, ec);
+    if (ec) {
+      extractError = std::format(
+        _("Failed to check for a previous installation: {}"), ec.message());
+    } else {
+      removedPrevious = exists;
+    }
+  }
+  if (removedPrevious) {
     dprint.Warning(
       "Removing previous plugin installation from {}", extractRoot);
     removedPrevious = true;
   }
   dprint("Extracting `{}` to {}`", path, extractRoot);
 
-  std::optional<std::string> extractError;
-  {
+  if (!extractError) {
     std::error_code ec;
     if (removedPrevious) {
       std::filesystem::remove_all(extractRoot, ec);
@@ -518,6 +528,15 @@ static task<void> InstallPlugin(
   }
   if (!extractError) {
     extractError = ExtractZip(zip, extractRoot);
+  }
+  if (!extractError && !plugin.HasComponent() && std::string_view {metadataName} != "v2.json") {
+    // Loose names: if any alias made a `v2.json` (alternate stream, 8.3 name,
+    // Unicode case...), PluginStore would load it, unapproved. Windows
+    // resolves every alias, so ask it.
+    std::error_code ec;
+    if (std::filesystem::exists(extractRoot / "v2.json", ec) || ec) {
+      extractError = _("The plugin contains an unexpected `v2.json`");
+    }
   }
 
   if (const auto error = extractError) {
@@ -709,19 +728,24 @@ static task<void> InstallPluginFromPath(
       const auto name = zip_get_name(zip.get(), i, 0);
       names.emplace_back(name ? name : "");
     }
-    if (const auto error = ValidatePluginZipEntryNames(names)) {
+    if (const auto error =
+          ValidatePluginZipEntryNames(names, PluginZipNameMode::Loose)) {
       co_await ShowPluginInstallationError(xamlRoot, path, *error);
       co_return;
     }
   }
 
   const char* metadataName = "v2.json";
-  auto metadataEntry = FindPluginZipEntry(names, metadataName);
-  if (!metadataEntry) {
+  auto metadataEntry = FindPluginZipManifest(names, metadataName);
+  if (metadataEntry && !*metadataEntry) {
     metadataName = "v1.json";
-    metadataEntry = FindPluginZipEntry(names, metadataName);
+    metadataEntry = FindPluginZipManifest(names, metadataName);
   }
   if (!metadataEntry) {
+    co_await ShowPluginInstallationError(xamlRoot, path, metadataEntry.error());
+    co_return;
+  }
+  if (!*metadataEntry) {
     co_await ShowPluginInstallationError(
       xamlRoot,
       path,
@@ -729,7 +753,7 @@ static task<void> InstallPluginFromPath(
     co_return;
   }
 
-  const auto metadataFileIndex = static_cast<zip_int64_t>(*metadataEntry);
+  const auto metadataFileIndex = static_cast<zip_int64_t>(**metadataEntry);
   zip_stat_t zstat;
   zip_stat_init(&zstat);
   zip_stat_index(zip.get(), metadataFileIndex, 0, &zstat);
@@ -827,6 +851,13 @@ static task<void> InstallPluginFromPath(
   } catch (const nlohmann::json::exception& e) {
     parseResult = std::unexpected {
       std::format("Couldn't parse metadata file: {} ({})", e.what(), e.id)};
+  }
+  if (parseResult.has_value() && parseResult->HasComponent()) {
+    // Plugins with code get the strict name rules, before any disk change.
+    if (const auto error = ValidatePluginZipEntryNames(names)) {
+      co_await ShowPluginInstallationError(xamlRoot, path, *error);
+      co_return;
+    }
   }
   if (parseResult.has_value()) {
     co_await InstallPlugin(

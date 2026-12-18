@@ -8,22 +8,31 @@ settings (`PluginApprovals`).
 
 ## Plugin zip file names
 
-Every entry in a plugin zip (`.OpenKneeboardPlugin`) is checked before anything
-is installed, and the whole zip is refused if any name breaks these rules.
-`\` is treated as `/`; a trailing `/` marks a directory.
+The names inside a plugin zip (`.OpenKneeboardPlugin`) are checked before
+anything is installed; the whole zip is refused if any name breaks the rules.
+`\` is treated as `/`; a trailing `/` marks a directory. Which rules apply
+depends on the plugin:
 
-* Each path segment starts with a letter, digit, `_` or `-`, and then contains
-  only letters, digits, `_`, `-`, `.` and spaces (ASCII only: no `~`, `:`,
-  `$`, or non-ASCII characters; no leading dots).
-* A segment does not end in a dot or space, and its name before the first `.`
-  is not a Windows device name (`CON`, `PRN`, `AUX`, `NUL`, `COM0`-`COM9`,
-  `LPT0`-`LPT9`).
-* No empty, `.` or `..` segments, and no absolute paths or drive letters.
-* No two entries may differ only by case, and no name may be both a file and a
-  directory.
+* Plugins without a component (`v1.json`, or `v2.json` with no `Component`)
+  keep their existing freedom with names. Only these are refused: empty names,
+  NUL, a `:` anywhere, absolute paths, drive letters, and `..` segments.
+  `__MACOSX/` and `.DS_Store` entries install as before.
+* Plugins with a component (they run code) must use strict names:
+  * Each path segment starts with a letter, digit, `_` or `-`, and then
+    contains only letters, digits, `_`, `-`, `.` and spaces (ASCII only: no `~`,
+    `:`, `$`, or non-ASCII characters; no leading dots).
+  * A segment does not end in a dot or space, and its name before the first `.`
+    is not a Windows device name (`CON`, `PRN`, `AUX`, `NUL`, `COM0`-`COM9`,
+    `LPT0`-`LPT9`).
+  * No empty, `.` or `..` segments.
+  * No two entries may differ only by case, and no name may be both a file and
+    a directory.
 
-`v2.json`, `v1.json` and the component are found by the same rules (ignoring
-case). Files are extracted create-new only into a fresh directory.
+Which kind of plugin a zip is comes from the manifest: an entry that Windows
+would resolve to `v2.json` (ignoring case, `.` segments, and trailing dots and
+spaces) is the manifest, and two such entries are refused. All files are
+extracted create-new only into a fresh directory, and a zip whose extraction
+leaves a `v2.json` that was not the chosen manifest is refused.
 
 ## Phase 3a manual checks
 
@@ -107,9 +116,13 @@ The install and update dialogs have no automated UI test; check them by hand.
 * A zip with entry names that collide on Windows (for example `plugin.wasm` and
   `Plugin.wasm`, or two `v2.json` entries), or with a `..` or absolute entry
   name, is refused with an error and installs nothing.
-* A zip containing a file whose name has a `~`, a non-ASCII character, a leading
+* A zip for a plugin with a component containing a file whose name has a `~`, a non-ASCII character, a leading
   dot, or a `:` (for example `PLUGIN~1.WAS`, `é.wasm`, `a:b`) is refused with an
   error and installs nothing.
+* A `v1.json` zip made on a Mac (with `__MACOSX/` and `.DS_Store` entries)
+  installs.
+* A `v1.json` zip that also contains `v2.json::$DATA` (or any other alias that
+  makes a `v2.json`) is refused and installs nothing.
 * A `v1.json`-only plugin (and a `v2.json` without a `Component`) installs with
   the old dialog ("Do you want to install the plugin '...'?") and stores no
   approval.

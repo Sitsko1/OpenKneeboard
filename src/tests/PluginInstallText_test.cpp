@@ -128,6 +128,7 @@ TEST(PluginInstallText, ZipNamesRefused) {
          V {"lpt9"},
          V {"..foo"},
          V {"pages/", "Pages"},
+         V {"con .txt"},
          V {"a", "a/b"},
        }) {
     EXPECT_TRUE(ValidatePluginZipEntryNames(bad)) << bad.front();
@@ -142,4 +143,50 @@ TEST(PluginInstallText, FindZipEntry) {
   EXPECT_FALSE(FindPluginZipEntry(names, "v1.json"));
   EXPECT_FALSE(FindPluginZipEntry(names, "bad~1.txt"));
   EXPECT_FALSE(FindPluginZipEntry(names, "../v2.json"));
+}
+
+TEST(PluginInstallText, LooseNamesAccepted) {
+  for (const auto& name: std::vector<std::string> {
+         "__MACOSX/._index.html",
+         ".DS_Store",
+         "icon (1).png",
+         "logo@2x.png",
+         "\xC3\x9C" "bersicht.html",
+         "vendors~main.chunk.js",
+         "dir/",
+         "a\\b.txt",
+       }) {
+    EXPECT_FALSE(ValidatePluginZipEntryNames({name}, PluginZipNameMode::Loose))
+      << name;
+  }
+}
+
+TEST(PluginInstallText, LooseNamesRefused) {
+  for (const auto& name: std::vector<std::string> {
+         "../x",
+         "a/../x",
+         "a\\..\\x",
+         ".. /x",
+         "/x",
+         "\\x",
+         "C:x",
+         "a:b",
+         "v2.json::$DATA",
+         std::string {"a\0b", 3},
+         "",
+       }) {
+    EXPECT_TRUE(ValidatePluginZipEntryNames({name}, PluginZipNameMode::Loose))
+      << name;
+  }
+}
+
+TEST(PluginInstallText, ManifestChoice) {
+  const auto alone = FindPluginZipManifest({"./V2.JSON.", "x"}, "v2.json");
+  ASSERT_TRUE(alone);
+  EXPECT_EQ(*alone, 0u);
+  EXPECT_FALSE(*FindPluginZipManifest({"v1.json"}, "v2.json"));
+  EXPECT_FALSE(FindPluginZipManifest({"v2.json", "V2.json"}, "v2.json"));
+  EXPECT_FALSE(FindPluginZipManifest({"v2.json", "//./v2.json "}, "v2.json")
+                 .has_value());
+  EXPECT_EQ(*FindPluginZipManifest({"dir/v2.json", "v2.json"}, "v2.json"), 1u);
 }

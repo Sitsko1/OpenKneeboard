@@ -8,6 +8,7 @@
 
 #include <OpenKneeboard/Plugin.hpp>
 
+#include <expected>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -27,8 +28,22 @@ std::optional<std::string> NormalizePluginComponentPath(std::string_view);
 /// not end in `.` or space, and are not DOS device names (CON, NUL, COM1...).
 /// Leading dots, `~`, `:` and non-ASCII are all refused. Also errors if two
 /// names collide under ASCII case folding (including file vs directory).
+///
+/// `Loose` (plugins without a component) only keeps names inside the plugin
+/// folder: no empty names, NUL, `:`, absolute paths, or `..` segments. Aliases
+/// are caught by create-new-only extraction.
+enum class PluginZipNameMode { Strict, Loose };
 std::optional<std::string> ValidatePluginZipEntryNames(
-  const std::vector<std::string>&);
+  const std::vector<std::string>&,
+  PluginZipNameMode = PluginZipNameMode::Strict);
+
+/// Finds the manifest entry (`v2.json` or `v1.json`): the entry whose name,
+/// after `\` -> `/`, dropping `.` and empty segments, stripping trailing dots
+/// and spaces per segment and ASCII case-folding, equals `wanted`. Nothing if
+/// there is none; an error if several entries match.
+std::expected<std::optional<size_t>, std::string> FindPluginZipManifest(
+  const std::vector<std::string>&,
+  std::string_view wanted);
 
 /// The index of the entry in `names` that `wanted` (a file path, same rules)
 /// refers to, matched by normalized, case-folded name. Entries whose names are
