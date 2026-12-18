@@ -91,6 +91,17 @@ jobs:
           cbindgen --config cbindgen.toml --output include/okb_ffi.h
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           git diff --exit-code include
+      - name: Check wasmtime stays out of the in-game crates
+        run: |
+          foreach ($crate in 'okb-ffi', 'okb-xr-layer') {
+            $tree = cargo tree -p $crate -e normal
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            if ($tree -match 'wasmtime') {
+              $tree -match 'wasmtime'
+              throw "$crate depends on wasmtime"
+            }
+            "${crate}: no wasmtime"
+          }
       - name: Check okb-plugin-ffi header is up to date
         working-directory: rust/crates/okb-plugin-ffi
         run: |
@@ -200,6 +211,27 @@ jobs:
               throw "${json}: library_path '$($layer.library_path)' does not exist"
             }
             "${json}: name '$($layer.name)', library_path '$($layer.library_path)'"
+          }
+      - name: Check no in-game DLL depends on the plugin host
+        # wasmtime must never reach a game process: only the app may load
+        # OpenKneeboard-PluginHost.dll.
+        shell: pwsh
+        working-directory: build/out/${{matrix.config}}/bin
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" `
+            -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
+            -property installationPath
+          $dumpbin = Get-ChildItem "$vs/VC/Tools/MSVC/*/bin/Hostx64/x64/dumpbin.exe" | Select-Object -Last 1
+          $dlls = Get-ChildItem 'OpenKneeboard*.dll' | Where-Object Name -ne 'OpenKneeboard-PluginHost.dll'
+          if (-not $dlls) { throw "no OpenKneeboard DLLs found" }
+          foreach ($dll in $dlls) {
+            $deps = & $dumpbin /dependents $dll.Name
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            if ($deps -match '^\s+OpenKneeboard-PluginHost\.dll$') {
+              $deps
+              throw "$($dll.Name) depends on OpenKneeboard-PluginHost.dll"
+            }
+            "$($dll.Name): no dependency on OpenKneeboard-PluginHost.dll"
           }
       - name: Install OpenCppCoverage
         if: ${{ matrix.config == 'Debug' }}

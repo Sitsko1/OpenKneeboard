@@ -9,6 +9,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <random>
@@ -73,7 +74,12 @@ TEST(PluginHostFFI, ValidateRejectsGarbage) {
 }
 
 TEST(PluginHostFFI, StartEchoStop) {
-  auto host = okb_plugin_host_create();
+  // Declared first, so it outlives the plugin: the guards below run on every
+  // exit path, including a failed ASSERT, and okb_plugin_stop returns only
+  // after `stopped`, the last callback.
+  Events events;
+  const std::unique_ptr<okb_plugin_host, decltype(&okb_plugin_host_destroy)>
+    host {okb_plugin_host_create(), &okb_plugin_host_destroy};
   ASSERT_NE(host, nullptr);
 
   constexpr std::string_view id {"test"};
@@ -87,19 +93,21 @@ TEST(PluginHostFFI, StartEchoStop) {
     .permissions_json = permissions.data(),
     .permissions_json_len = permissions.size(),
   };
-  Events events;
   const okb_plugin_callbacks callbacks {
     .context = &events,
     .page_reply = &OnPageReply,
     .stopped = &OnStopped,
   };
   okb_plugin_string error {};
-  auto plugin = okb_plugin_start(host, &spec, &callbacks, &error);
-  ASSERT_NE(plugin, nullptr) << std::string_view(error.data, error.len);
+  std::unique_ptr<okb_plugin, decltype(&okb_plugin_stop)> plugin {
+    okb_plugin_start(host.get(), &spec, &callbacks, &error), &okb_plugin_stop};
+  const std::string startError(error.data ? error.data : "", error.len);
+  okb_plugin_string_free(&error);
+  ASSERT_NE(plugin, nullptr) << startError;
 
   constexpr std::string_view message {"echo:hi"};
   ASSERT_EQ(
-    okb_plugin_page_message(plugin, 1, 1, message.data(), message.size()),
+    okb_plugin_page_message(plugin.get(), 1, 1, message.data(), message.size()),
     OKB_PLUGIN_OK);
   {
     std::unique_lock lock(events.mMutex);
@@ -108,10 +116,9 @@ TEST(PluginHostFFI, StartEchoStop) {
     EXPECT_EQ(*events.mReply, std::make_pair(true, std::string("hi")));
   }
 
-  okb_plugin_stop(plugin);
+  plugin.reset();// okb_plugin_stop
   {
     std::unique_lock lock(events.mMutex);
     EXPECT_EQ(events.mStopped, OKB_PLUGIN_STOP_REQUESTED);
   }
-  okb_plugin_host_destroy(host);
 }
