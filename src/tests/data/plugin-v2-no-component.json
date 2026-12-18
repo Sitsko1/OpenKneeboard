@@ -1,0 +1,9 @@
+{
+  "ID": "v2nocomponent.openkneeboard-tests.invalid",
+  "Metadata": {
+    "PluginName": "V2 No Component",
+    "PluginReadableVersion": "2",
+    "PluginSemanticVersion": "2.0.0"
+  },
+  "TabTypes": []
+}

@@ -17,7 +17,12 @@
 #include <string_view>
 #include <vector>
 
+#include <OpenKneeboard/Plugin.hpp>
+
 #include <okb_plugin_ffi.h>
+
+#include <fstream>
+#include <iterator>
 
 using namespace std::chrono_literals;
 
@@ -121,4 +126,34 @@ TEST(PluginHostFFI, StartEchoStop) {
     std::unique_lock lock(events.mMutex);
     EXPECT_EQ(events.mStopped, OKB_PLUGIN_STOP_REQUESTED);
   }
+}
+
+// C++ `ToHostPermissionsJSON` and the Rust parser must agree on the shape.
+TEST(PluginHostFFI, PermissionsJSONAcceptedByHost) {
+  using OpenKneeboard::Plugin;
+  std::ifstream f {OKB_TEST_GUEST_MINIMAL, std::ios::binary};
+  ASSERT_TRUE(f.is_open());
+  const std::vector<uint8_t> wasm {
+    std::istreambuf_iterator<char> {f}, std::istreambuf_iterator<char> {}};
+
+  const auto validate = [&](const Plugin::Permissions& p) {
+    const auto json = OpenKneeboard::ToHostPermissionsJSON(p).dump();
+    okb_plugin_string error {};
+    const auto result = okb_plugin_validate(
+      wasm.data(), wasm.size(), json.data(), json.size(), &error);
+    std::string message(error.data ? error.data : "", error.len);
+    okb_plugin_string_free(&error);
+    return std::make_pair(result, message);
+  };
+
+  const auto all = validate(
+    {.mUITab = true,
+     .mStoragePluginDir = true,
+     .mNetHttp = Plugin::Permissions::NetHttp {{"a.example.invalid", "b"}},
+     .mSimDcsRead = true});
+  EXPECT_EQ(all.first, OKB_PLUGIN_OK) << all.second;
+
+  const auto none = validate({});
+  EXPECT_NE(none.first, OKB_PLUGIN_OK);
+  EXPECT_NE(none.second.find("ui"), std::string::npos) << none.second;
 }

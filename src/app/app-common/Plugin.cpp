@@ -126,6 +126,33 @@ OPENKNEEBOARD_DEFINE_SPARSE_JSON(
   mCustomActions,
   mImplementation)
 
-OPENKNEEBOARD_DEFINE_SPARSE_JSON(Plugin, mID, mMetadata, mTabTypes)
+OPENKNEEBOARD_DEFINE_SPARSE_JSON(Plugin::Component, mPath)
+OPENKNEEBOARD_DEFINE_SPARSE_JSON(Plugin::Permissions::NetHttp, mHosts)
+OPENKNEEBOARD_DEFINE_SPARSE_JSON(
+  Plugin::Permissions,
+  mUITab,
+  mStoragePluginDir,
+  mNetHttp,
+  mSimDcsRead)
+
+OPENKNEEBOARD_DEFINE_SPARSE_JSON(
+  Plugin,
+  mID,
+  mMetadata,
+  mTabTypes,
+  mComponent,
+  mPermissions)
+
+nlohmann::json ToHostPermissionsJSON(const Plugin::Permissions& p) {
+  nlohmann::json ret {
+    {"UITab", p.mUITab},
+    {"StoragePluginDir", p.mStoragePluginDir},
+    {"SimDcsRead", p.mSimDcsRead},
+  };
+  if (p.mNetHttp) {
+    ret["NetHttp"] = {{"Hosts", p.mNetHttp->mHosts}};
+  }
+  return ret;
+}
 
 }// namespace OpenKneeboard

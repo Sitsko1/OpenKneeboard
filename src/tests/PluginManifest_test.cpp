@@ -100,3 +100,48 @@ TEST(PluginManifest, RoundTripsUnchanged) {
   const auto reparsed = j.get<Plugin>();
   EXPECT_EQ(reparsed, original) << j.dump(2);
 }
+
+TEST(PluginManifest, ParsesFullV2) {
+  const auto plugin = LoadPlugin("plugin-v2-full.json");
+  ASSERT_TRUE(plugin.HasComponent());
+  EXPECT_EQ(plugin.mComponent->mPath, "plugin/guest.wasm");
+  EXPECT_TRUE(plugin.mPermissions.mUITab);
+  EXPECT_TRUE(plugin.mPermissions.mStoragePluginDir);
+  EXPECT_TRUE(plugin.mPermissions.mSimDcsRead);
+  ASSERT_TRUE(plugin.mPermissions.mNetHttp.has_value());
+  EXPECT_EQ(
+    plugin.mPermissions.mNetHttp->mHosts,
+    (std::vector<std::string> {"api.example.invalid", "localhost"}));
+}
+
+TEST(PluginManifest, V2WithoutComponentIsLikeV1) {
+  const auto plugin = LoadPlugin("plugin-v2-no-component.json");
+  EXPECT_FALSE(plugin.HasComponent());
+  EXPECT_EQ(plugin.mPermissions, Plugin::Permissions {});
+  EXPECT_FALSE(LoadPlugin("plugin-v1-full.json").HasComponent());
+}
+
+TEST(PluginManifest, V2RoundTrips) {
+  const auto original = LoadPlugin("plugin-v2-full.json");
+  const nlohmann::json j = original;
+  EXPECT_EQ(j.get<Plugin>(), original) << j.dump(2);
+}
+
+TEST(PluginManifest, PermissionsJSONMatchesManifestShape) {
+  const auto full = LoadPlugin("plugin-v2-full.json").mPermissions;
+  EXPECT_EQ(
+    ToHostPermissionsJSON(full),
+    (nlohmann::json {
+      {"UITab", true},
+      {"StoragePluginDir", true},
+      {"NetHttp", {{"Hosts", {"api.example.invalid", "localhost"}}}},
+      {"SimDcsRead", true},
+    }));
+  EXPECT_EQ(
+    ToHostPermissionsJSON({}),
+    (nlohmann::json {
+      {"UITab", false},
+      {"StoragePluginDir", false},
+      {"SimDcsRead", false},
+    }));
+}

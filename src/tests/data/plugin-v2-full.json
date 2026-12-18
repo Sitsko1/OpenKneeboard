@@ -1,0 +1,16 @@
+{
+  "ID": "v2plugin.openkneeboard-tests.invalid",
+  "Metadata": {
+    "PluginName": "V2 Plugin",
+    "PluginReadableVersion": "2",
+    "PluginSemanticVersion": "2.0.0"
+  },
+  "Component": { "Path": "plugin/guest.wasm" },
+  "Permissions": {
+    "UITab": true,
+    "StoragePluginDir": true,
+    "NetHttp": { "Hosts": ["api.example.invalid", "localhost"] },
+    "SimDcsRead": true
+  },
+  "TabTypes": []
+}
