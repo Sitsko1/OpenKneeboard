@@ -1,7 +1,8 @@
 """Regenerates section 2 of third-party/LICENSE-Rust-crates.txt: the crates
 statically linked into OpenKneeboard-PluginHost.dll.
 
-Usage (from the repository root, after `cargo fetch` in rust/):
+Usage (from the repository root, after `cargo fetch --locked` in rust/; cargo
+runs with --locked, so the notices follow the committed Cargo.lock):
     python scripts/rust-license-notices.py
 
 Section 1 (above the SECTION 2 marker) is kept as is; crates listed there are
@@ -55,7 +56,7 @@ def run(*args):
 
 
 def tree(package):
-    out = run("cargo", "tree", "-p", package, "-e", "normal,no-proc-macro",
+    out = run("cargo", "tree", "--locked", "-p", package, "-e", "normal,no-proc-macro",
               "--target", TARGET, "--prefix", "none", "-f", "{p}")
     crates = set()
     for line in out.splitlines():
@@ -109,7 +110,7 @@ def main():
     listed = set(re.findall(rf"^{RULE}\n(\S+) (\S+)\nLicense:", section1, re.M))
     crates = sorted(tree("okb-plugin-ffi") - listed)
 
-    meta = json.loads(run("cargo", "metadata", "--format-version", "1",
+    meta = json.loads(run("cargo", "metadata", "--locked", "--format-version", "1",
                           "--filter-platform", TARGET))
     packages = {(p["name"], p["version"]): p for p in meta["packages"]}
 
