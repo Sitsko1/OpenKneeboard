@@ -8,6 +8,8 @@
 
 #include <gtest/gtest.h>
 
+#include <format>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -70,6 +72,63 @@ TEST(PluginInstallText, LinesInOrder) {
   EXPECT_EQ(lines[2], "Connect to: a.example, b.example");
   EXPECT_EQ(
     lines[3], "Read your aircraft, position, fuel, route and messages from DCS");
+}
+
+TEST(PluginInstallText, EmptyHostList) {
+  const auto lines = PermissionLines({.mNetHttp = NetHttp {}});
+  ASSERT_EQ(lines.size(), 1);
+  EXPECT_EQ(lines[0], "Connect to: (no hosts)");
+}
+
+TEST(PluginInstallText, DisplayTextKeepsPlainText) {
+  EXPECT_EQ(PluginDisplayText("My Plugin"), "My Plugin");
+  const std::string_view mixed = "Caf\xC3\xA9 \xE6\x97\xA5 \xF0\x9F\x9B\xA9";
+  EXPECT_EQ(PluginDisplayText(mixed), mixed);
+  EXPECT_EQ(PluginDisplayText(""), "");
+}
+
+TEST(PluginInstallText, DisplayTextReplacesControlAndFormatChars) {
+  const std::string_view r = "\xEF\xBF\xBD";// U+FFFD
+  const auto replaced = [&](std::string_view in) {
+    return PluginDisplayText(std::string {"a"} + std::string {in} + "b");
+  };
+  for (const std::string_view bad: std::vector<std::string_view> {
+         std::string_view {"\0", 1},
+         "\n",
+         "\r",
+         "\t",
+         "\x1f",
+         "\x7f",
+         "\xC2\x80",// U+0080 (C1)
+         "\xC2\x9F",// U+009F (C1)
+         "\xE2\x80\x8B",// U+200B
+         "\xE2\x80\x8F",// U+200F
+         "\xE2\x80\xAA",// U+202A
+         "\xE2\x80\xAE",// U+202E
+         "\xE2\x81\xA6",// U+2066
+         "\xE2\x81\xA9",// U+2069
+         "\xEF\xBB\xBF",// U+FEFF
+         "\xFF",// not UTF-8
+         "\xE2\x80",// truncated
+       }) {
+    EXPECT_EQ(replaced(bad), std::format("a{}b", r)) << bad;
+  }
+  // Neighbors of the ranges are kept
+  EXPECT_EQ(replaced("\xE2\x80\x90"), "a\xE2\x80\x90" "b");// U+2010
+  EXPECT_EQ(replaced("\xC2\xA0"), "a\xC2\xA0" "b");// U+00A0
+}
+
+TEST(PluginInstallText, DisplayTextIsCapped) {
+  const std::string hundred(100, 'x');
+  EXPECT_EQ(PluginDisplayText(hundred), hundred);
+  EXPECT_EQ(PluginDisplayText(hundred + "y"), hundred + "\xE2\x80\xA6");
+  // Counted in characters, not bytes
+  std::string wide;
+  for (int i = 0; i < 101; ++i) {
+    wide += "\xC3\xA9";// é
+  }
+  EXPECT_EQ(
+    PluginDisplayText(wide), wide.substr(0, 200) + "\xE2\x80\xA6");
 }
 
 TEST(PluginInstallText, OnlyDeclaredLines) {

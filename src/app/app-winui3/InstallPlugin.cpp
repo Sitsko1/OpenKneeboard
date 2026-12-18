@@ -327,6 +327,11 @@ static task<void> InstallPlugin(
   CHECK(PluginSemanticVersion)
   CHECK(OKBMinimumVersion)
 #undef CHECK
+  // Plugin-supplied text, made safe to show in dialogs
+  const auto displayName = PluginDisplayText(plugin.mMetadata.mPluginName);
+  const auto displayVersion =
+    PluginDisplayText(plugin.mMetadata.mPluginReadableVersion);
+  const auto displayAuthor = PluginDisplayText(plugin.mMetadata.mAuthor);
   if (plugin.mTabTypes.empty()) {
     co_await ShowPluginInstallationError(
       xamlRoot, path, "It contains no tab types, so does nothing");
@@ -386,13 +391,19 @@ static task<void> InstallPlugin(
         plugin.mComponent->mPath);
       co_return;
     }
-    const auto wasm = ReadZipEntry(zip, entryNames, *componentPath);
-    if (!wasm) {
-      co_await ShowPluginInstallationError(xamlRoot, path, wasm.error());
-      co_return;
+    // Reading and validating (a full compile of up to 64 MiB) can take a
+    // while: do it off the UI thread. Nothing below touches UI objects until
+    // we're back.
+    std::string validationError;
+    {
+      winrt::apartment_context uiThread;
+      co_await winrt::resume_background();
+      const auto wasm = ReadZipEntry(zip, entryNames, *componentPath);
+      validationError = wasm
+        ? ValidatePluginComponent(*wasm, plugin.mPermissions)
+        : wasm.error();
+      co_await uiThread;
     }
-    const auto validationError =
-      ValidatePluginComponent(*wasm, plugin.mPermissions);
     if (!validationError.empty()) {
       co_await ShowPluginInstallationError(xamlRoot, path, validationError);
       co_return;
@@ -416,8 +427,8 @@ static task<void> InstallPlugin(
         winrt::box_value(to_hstring(
           std::format(
             _("Plugin '{}' v{} is already installed."),
-            plugin.mMetadata.mPluginName,
-            plugin.mMetadata.mPluginReadableVersion))));
+            displayName,
+            displayVersion))));
       dialog.PrimaryButtonText(_(L"Tab Settings"));
       dialog.CloseButtonText(_(L"OK"));
       dialog.DefaultButton(ContentDialogButton::Close);
@@ -435,13 +446,15 @@ static task<void> InstallPlugin(
       dialog.Title(winrt::box_value(to_hstring(_(L"Install Plugin?"))));
       auto text = std::format(
         _("Do you want to install the plugin '{}'?"),
-        plugin.mMetadata.mPluginName);
+        displayName);
       if (plugin.HasComponent()) {
         const auto lines = PermissionLines(plugin.mPermissions);
-        text = std::format(
-          _("Do you want to install the plugin '{}' by {}?"),
-          plugin.mMetadata.mPluginName,
-          plugin.mMetadata.mAuthor);
+        if (!displayAuthor.empty()) {
+          text = std::format(
+            _("Do you want to install the plugin '{}' by {}?"),
+            displayName,
+            displayAuthor);
+        }
         text += lines.empty()
           ? "\n\n" + DescribePermissions(plugin.mPermissions)
           : std::format(
@@ -468,8 +481,8 @@ static task<void> InstallPlugin(
         _("Do you want to update the plugin '{}' to version {}? Any tabs "
           "from "
           "this plugin will be reloaded."),
-        plugin.mMetadata.mPluginName,
-        plugin.mMetadata.mPluginReadableVersion);
+        displayName,
+        displayVersion);
       if (plugin.HasComponent() && !PermissionLines(newPermissions).empty()) {
         text += std::format(
           "\n\n{}\n{}",
@@ -491,11 +504,15 @@ static task<void> InstallPlugin(
   const auto extractRoot =
     Filesystem::GetInstalledPluginsDirectory() / plugin.GetIDHash();
   bool removedPrevious = false;
+  // False if we couldn't tell whether a previous installation exists: then
+  // the directory may be a working install, so the error path must keep it.
+  bool mayRemoveRoot = true;
   std::optional<std::string> extractError;
   {
     std::error_code ec;
     const auto exists = std::filesystem::exists(extractRoot, ec);
     if (ec) {
+      mayRemoveRoot = false;
       extractError = std::format(
         _("Failed to check for a previous installation: {}"), ec.message());
     } else {
@@ -540,8 +557,10 @@ static task<void> InstallPlugin(
   }
 
   if (const auto error = extractError) {
-    std::error_code ignored;
-    std::filesystem::remove_all(extractRoot, ignored);
+    if (mayRemoveRoot) {
+      std::error_code ignored;
+      std::filesystem::remove_all(extractRoot, ignored);
+    }
     if (removedPrevious) {
       // The approved installation is gone; don't leave its approval behind.
       auto settings = kneeboard->GetAppSettings();
@@ -591,8 +610,8 @@ static task<void> InstallPlugin(
       winrt::box_value(to_hstring(
         std::format(
           _("'{}' has been updated to v{}"),
-          plugin.mMetadata.mPluginName,
-          plugin.mMetadata.mPluginReadableVersion))));
+          displayName,
+          displayVersion))));
     dialog.PrimaryButtonText(_(L"Tab Settings"));
     dialog.CloseButtonText(_(L"OK"));
     dialog.DefaultButton(ContentDialogButton::Close);
@@ -632,7 +651,7 @@ static task<void> InstallPlugin(
       std::format(
         _("The plugin '{}' is now installed; would you like to add tabs from "
           "this plugin?"),
-        plugin.mMetadata.mPluginName)));
+        displayName)));
     caption.TextWrapping(TextWrapping::WrapWholeWords);
 
     auto tabsToAppend = plugin.mTabTypes

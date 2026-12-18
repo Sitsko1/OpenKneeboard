@@ -173,6 +173,65 @@ std::optional<size_t> FindPluginZipEntry(
   return std::nullopt;
 }
 
+namespace {
+
+/// Decodes one UTF-8 code point at the start of `s`; returns it and its length
+/// in bytes, or nullopt and the length of the invalid sequence (at least 1).
+std::pair<std::optional<char32_t>, size_t> DecodeUTF8(std::string_view s) {
+  const auto b0 = static_cast<unsigned char>(s[0]);
+  if (b0 < 0x80) {
+    return {b0, 1};
+  }
+  size_t len {};
+  char32_t cp {};
+  char32_t min {};
+  if ((b0 & 0xE0) == 0xC0) {
+    len = 2, cp = b0 & 0x1F, min = 0x80;
+  } else if ((b0 & 0xF0) == 0xE0) {
+    len = 3, cp = b0 & 0x0F, min = 0x800;
+  } else if ((b0 & 0xF8) == 0xF0) {
+    len = 4, cp = b0 & 0x07, min = 0x10000;
+  } else {
+    return {std::nullopt, 1};
+  }
+  for (size_t i = 1; i < len; ++i) {
+    if (i >= s.size() || (static_cast<unsigned char>(s[i]) & 0xC0) != 0x80) {
+      return {std::nullopt, i};
+    }
+    cp = (cp << 6) | (static_cast<unsigned char>(s[i]) & 0x3F);
+  }
+  if (cp < min || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) {
+    return {std::nullopt, len};
+  }
+  return {cp, len};
+}
+
+bool IsHiddenOrControl(char32_t c) {
+  return c < 0x20 || (c >= 0x7F && c <= 0x9F) || (c >= 0x200B && c <= 0x200F)
+    || (c >= 0x202A && c <= 0x202E) || (c >= 0x2066 && c <= 0x2069)
+    || c == 0xFEFF;
+}
+
+}// namespace
+
+std::string PluginDisplayText(std::string_view in) {
+  constexpr size_t maxChars = 100;
+  std::string ret;
+  for (size_t chars = 0; !in.empty(); ++chars) {
+    if (chars == maxChars) {
+      return ret + "\xE2\x80\xA6";// U+2026 ellipsis
+    }
+    const auto [cp, len] = DecodeUTF8(in);
+    if (cp && !IsHiddenOrControl(*cp)) {
+      ret += in.substr(0, len);
+    } else {
+      ret += "\xEF\xBF\xBD";// U+FFFD
+    }
+    in.remove_prefix(len);
+  }
+  return ret;
+}
+
 std::vector<std::string> PermissionLines(const Plugin::Permissions& p) {
   std::vector<std::string> ret;
   if (p.mUITab) {
@@ -186,7 +245,8 @@ std::vector<std::string> PermissionLines(const Plugin::Permissions& p) {
     for (const auto& host: p.mNetHttp->mHosts) {
       hosts += (hosts.empty() ? "" : ", ") + host;
     }
-    ret.push_back(std::format(_("Connect to: {}"), hosts));
+    ret.push_back(
+      std::format(_("Connect to: {}"), hosts.empty() ? _("(no hosts)") : hosts));
   }
   if (p.mSimDcsRead) {
     ret.emplace_back(
