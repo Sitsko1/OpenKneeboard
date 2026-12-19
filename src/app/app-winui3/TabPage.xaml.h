@@ -10,14 +10,14 @@
 #include <OpenKneeboard/CursorEvent.hpp>
 #include <OpenKneeboard/DXResources.hpp>
 #include <OpenKneeboard/Events.hpp>
-#include <OpenKneeboard/Plugin.hpp>
 #include <OpenKneeboard/Pixels.hpp>
+#include <OpenKneeboard/Plugin.hpp>
 #include <OpenKneeboard/TabView.hpp>
 #include <OpenKneeboard/ThreadGuard.hpp>
 
 #include <memory>
-#include <optional>
 #include <mutex>
+#include <optional>
 #include <queue>
 #include <vector>
 

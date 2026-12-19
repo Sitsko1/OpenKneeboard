@@ -12,9 +12,9 @@
 
 #include "Globals.h"
 
+#include <OpenKneeboard/AppSettings.hpp>
 #include <OpenKneeboard/Elevation.hpp>
 #include <OpenKneeboard/Filesystem.hpp>
-#include <OpenKneeboard/AppSettings.hpp>
 #include <OpenKneeboard/KneeboardState.hpp>
 #include <OpenKneeboard/LaunchURI.hpp>
 #include <OpenKneeboard/Plugin.hpp>
@@ -233,8 +233,7 @@ static std::optional<std::string> ExtractZip(
     // Defense in depth; entry names were already checked.
     const auto relative = outPath.lexically_relative(root);
     if (
-      relative.empty() || *relative.begin() == ".."
-      || relative.is_absolute()) {
+      relative.empty() || *relative.begin() == ".." || relative.is_absolute()) {
       return std::format(_("Entry `{}` is outside the plugin directory"), name);
     }
     std::error_code ec;
@@ -454,9 +453,8 @@ static task<void> InstallPlugin(
       ContentDialog dialog;
       dialog.XamlRoot(xamlRoot);
       dialog.Title(winrt::box_value(to_hstring(_(L"Install Plugin?"))));
-      auto text = std::format(
-        _("Do you want to install the plugin '{}'?"),
-        displayName);
+      auto text =
+        std::format(_("Do you want to install the plugin '{}'?"), displayName);
       if (plugin.HasComponent()) {
         if (!displayAuthor.empty()) {
           text = std::format(
@@ -489,8 +487,8 @@ static task<void> InstallPlugin(
         displayName,
         displayVersion);
       if (plugin.HasComponent() && !PermissionLines(newPermissions).empty()) {
-        text += PermissionDialogText(
-          _("This update also asks to:"), newPermissions);
+        text +=
+          PermissionDialogText(_("This update also asks to:"), newPermissions);
       }
       dialog.Content(winrt::box_value(to_hstring(text)));
       dialog.PrimaryButtonText(_(L"Update"));
@@ -549,7 +547,9 @@ static task<void> InstallPlugin(
   if (!extractError) {
     extractError = ExtractZip(zip, extractRoot);
   }
-  if (!extractError && !plugin.HasComponent() && std::string_view {metadataName} != "v2.json") {
+  if (
+    !extractError && !plugin.HasComponent()
+    && std::string_view {metadataName} != "v2.json") {
     // Loose names: if any alias made a `v2.json` (alternate stream, 8.3 name,
     // Unicode case...), PluginStore would load it, unapproved. Windows
     // resolves every alias, so ask it.
@@ -623,9 +623,7 @@ static task<void> InstallPlugin(
     dialog.Content(
       winrt::box_value(to_hstring(
         std::format(
-          _("'{}' has been updated to v{}"),
-          displayName,
-          displayVersion))));
+          _("'{}' has been updated to v{}"), displayName, displayVersion))));
     dialog.PrimaryButtonText(_(L"Tab Settings"));
     dialog.CloseButtonText(_(L"OK"));
     dialog.DefaultButton(ContentDialogButton::Close);
@@ -752,8 +750,9 @@ static task<void> InstallPluginFromPath(
       const auto name = zip_get_name(zip.get(), i, 0);
       names.emplace_back(name ? name : "");
     }
-    if (const auto error =
-          ValidatePluginZipEntryNames(names, PluginZipNameMode::Loose)) {
+    if (
+      const auto error =
+        ValidatePluginZipEntryNames(names, PluginZipNameMode::Loose)) {
       co_await ShowPluginInstallationError(xamlRoot, path, *error);
       co_return;
     }
@@ -784,7 +783,9 @@ static task<void> InstallPluginFromPath(
 
   if ((zstat.valid & ZIP_STAT_SIZE) == 0) {
     co_await ShowPluginInstallationError(
-      xamlRoot, path, _("Metadata file `{}` has an unknown size"),
+      xamlRoot,
+      path,
+      _("Metadata file `{}` has an unknown size"),
       metadataName);
     co_return;
   }
@@ -916,6 +917,7 @@ task<void> InstallPlugin(
 
   co_return;
 }
+
 task<bool> ApprovePluginPermissions(
   XamlRoot xamlRoot,
   KneeboardState* kneeboard,

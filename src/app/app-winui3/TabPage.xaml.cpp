@@ -399,8 +399,8 @@ void TabPage::SetTab(const std::shared_ptr<TabView>& state) {
 void TabPage::UpdateApprovalBar() {
   mApprovalPlugin.reset();
   if (mTabView) {
-    const auto tab = std::dynamic_pointer_cast<PluginTab>(
-      mTabView->GetRootTab().lock());
+    const auto tab =
+      std::dynamic_pointer_cast<PluginTab>(mTabView->GetRootTab().lock());
     if (tab) {
       for (auto&& plugin: mKneeboard->GetPluginStore()->GetPlugins()) {
         const auto found = std::ranges::any_of(
@@ -429,8 +429,7 @@ OpenKneeboard::fire_and_forget TabPage::OnApproveClick(
   // Copy: the bar may update (and clear the member) while the dialog is open
   const auto plugin = *mApprovalPlugin;
   co_await mUIThread;
-  co_await ApprovePluginPermissions(
-    this->XamlRoot(), mKneeboard.get(), plugin);
+  co_await ApprovePluginPermissions(this->XamlRoot(), mKneeboard.get(), plugin);
 }
 
 OpenKneeboard::fire_and_forget TabPage::UpdateToolbar() {
