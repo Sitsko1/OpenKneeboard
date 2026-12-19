@@ -103,6 +103,8 @@ TEST(PluginInstallText, DisplayTextReplacesControlAndFormatChars) {
          "\xC2\x9F",// U+009F (C1)
          "\xE2\x80\x8B",// U+200B
          "\xE2\x80\x8F",// U+200F
+         "\xE2\x80\xA8",// U+2028 line separator
+         "\xE2\x80\xA9",// U+2029 paragraph separator
          "\xE2\x80\xAA",// U+202A
          "\xE2\x80\xAE",// U+202E
          "\xE2\x81\xA6",// U+2066

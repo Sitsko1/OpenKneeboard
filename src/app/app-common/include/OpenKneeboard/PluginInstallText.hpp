@@ -54,7 +54,7 @@ std::optional<size_t> FindPluginZipEntry(
 
 /// Plugin-supplied text (name, author) made safe for the consent dialog:
 /// control characters (C0, DEL, C1), zero-width and bidi format characters
-/// (U+200B-U+200F, U+202A-U+202E, U+2066-U+2069, U+FEFF) and invalid UTF-8
+/// (U+200B-U+200F, U+2028-U+202E, U+2066-U+2069, U+FEFF) and invalid UTF-8
 /// become U+FFFD, so the text can't fake lines or reorder the dialog. More
 /// than 100 characters are cut to 100 plus an ellipsis.
 std::string PluginDisplayText(std::string_view);
