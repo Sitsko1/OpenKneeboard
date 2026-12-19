@@ -52,7 +52,7 @@ task<std::shared_ptr<PluginTab>> PluginTab::Create(
   const Settings& settings) {
   std::shared_ptr<PluginTab> ret {
     new PluginTab(dxr, kbs, persistentID, title, settings)};
-  co_await ret->Reload();
+  co_await ret->Load();
   co_return ret;
 }
 
@@ -75,6 +75,15 @@ std::string PluginTab::GetGlyph() const {
 nlohmann::json PluginTab::GetSettings() const { return mSettings; }
 
 task<void> PluginTab::Reload() {
+  co_await this->Load();
+  // Only an explicit reload (user, or after a plugin update) restarts the
+  // back end; creating a tab must not lose a running back end's state.
+  if (!mPluginID.empty()) {
+    mKneeboard->GetPluginRuntime()->OnTabReloaded(mPluginID);
+  }
+}
+
+task<void> PluginTab::Load() {
   const auto disposable =
     std::dynamic_pointer_cast<IHasDisposeAsync>(mDelegate);
   if (disposable) {
@@ -147,7 +156,6 @@ task<void> PluginTab::Reload() {
       mState = State::OK;
       if (plugin.HasComponent()) {
         mPluginID = plugin.mID;
-        mKneeboard->GetPluginRuntime()->OnTabReloaded(mPluginID);
         this->OnPluginStatusChanged();
       }
       co_return;

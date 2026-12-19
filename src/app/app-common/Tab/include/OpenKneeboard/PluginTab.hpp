@@ -85,6 +85,8 @@ class PluginTab final : public TabBase,
   std::string mStoppedReason;
   EventHandlerToken mStatusToken;
 
+  // `Reload()` without telling the runtime; used on creation.
+  task<void> Load();
   void OnPluginStatusChanged();
 };
 
