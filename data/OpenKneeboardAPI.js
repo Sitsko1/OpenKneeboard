@@ -28,6 +28,10 @@ class OpenKneeboardAPI extends EventTarget {
 
         OpenKneeboardNative.onEvent(this.#OnNativeMessage.bind(this));
 
+        if (runtimeData.PluginBackend) {
+            this.#ActivateAPI("PluginBackend");
+        }
+
         if (runtimeData.PeerInfo) {
             const info = runtimeData.PeerInfo.ThisInstance;
             console.log(`OpenKneeboard: This browser instance is for view {${info.ViewGUID}} - "${info.ViewName}"`);

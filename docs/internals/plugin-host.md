@@ -218,9 +218,10 @@ first, so a plugin started by an event gets it once, not twice.
 For a plugin with a component and the `UITab` permission, its tab pages get:
 
 * `OpenKneeboard.SendToPluginBackend(message)` (native request
-  `okbjs/SendToPluginBackend`). Enabled with `EnableJSAPI("PluginBackend")` from
-  `OnLoadStart` of each main-frame document, since a new JS context starts
-  without it. Resolves with the plugin's reply. The native side wraps the reply
+  `okbjs/SendToPluginBackend`). Enabled by `"PluginBackend": true` in the
+  browser's initialization data, which the `OpenKneeboardAPI` constructor reads
+  synchronously, so it exists from the first script of every document.
+  Resolves with the plugin's reply. The native side wraps the reply
   as `{"reply": value}` so falsy replies (`0`, `false`, `null`) survive; the JS
   shim unwraps it. Rejects with "not running", "busy", "plugin stopped",
   "plugin returned invalid JSON", or the plugin's own error text.
@@ -228,8 +229,10 @@ For a plugin with a component and the `UITab` permission, its tab pages get:
   isn't valid JSON), `pluginBackendStarted`, and `pluginBackendStopped` (detail
   `{reason, message}`). Messages go only to pages of the same plugin; a message
   addressed to one page is dropped if that page isn't the plugin's.
-* After enabling the API, `OnLoadStart` sends `pluginBackendStarted` if the back
-  end is already running, so a reloaded page doesn't miss it.
+* Once a main-frame document's API exists, the renderer sends
+  `okb/onContextCreated`; the browser side then sends `pluginBackendStarted` if
+  the back end is already running, so a new or reloaded page doesn't miss it.
+  A page can get it twice if the back end starts at the same moment.
 
 A plugin without `UITab`, or without a component, has no `SendToPluginBackend`.
 Types are in `data/OpenKneeboard-Experimental-Plugins.d.ts`.

@@ -274,36 +274,6 @@ CefRefPtr<CefDisplayHandler> ChromiumPageSource::Client::GetDisplayHandler() {
   return this;
 }
 
-CefRefPtr<CefLoadHandler> ChromiumPageSource::Client::GetLoadHandler() {
-  return this;
-}
-
-void ChromiumPageSource::Client::OnLoadStart(
-  CefRefPtr<CefBrowser> browser,
-  CefRefPtr<CefFrame> frame,
-  TransitionType) {
-  if (!frame->IsMain() || mPluginID.empty()) {
-    return;
-  }
-  // No always-on optional API exists: enable it for each new main-frame
-  // document, as a new JS context starts without it.
-  this->EnableJSAPI("PluginBackend");
-  // A new document also missed any earlier `pluginBackendStarted`; this
-  // follows `enableAPI` on the same channel.
-  [](
-    winrt::apartment_context ui,
-    std::weak_ptr<PluginRuntime> weak,
-    std::string pluginID,
-    CefRefPtr<CefBrowser> browser) -> fire_and_forget {
-    co_await ui;// The runtime is UI-thread only.
-    if (
-      const auto runtime = weak.lock();
-      runtime && runtime->IsBackendRunning(pluginID)) {
-      SendAPIEvent(browser, "pluginBackendStarted", nlohmann::json::object());
-    }
-  }(mUIThread, mPluginRuntime, mPluginID, browser);
-}
-
 CefRefPtr<CefRequestHandler> ChromiumPageSource::Client::GetRequestHandler() {
   return this;
 }
@@ -385,6 +355,25 @@ bool ChromiumPageSource::Client::OnProcessMessageReceived(
   OPENKNEEBOARD_TraceLoggingScope(
     "ChromiumPageSource::Client::OnProcessMessageReceived()",
     TraceLoggingValue(name.c_str(), "MessageName"));
+  if (name == "okb/onContextCreated") {
+    if (!mPluginID.empty()) {
+      // A new document missed any earlier `pluginBackendStarted`.
+      [](
+        winrt::apartment_context ui,
+        std::weak_ptr<PluginRuntime> weak,
+        std::string pluginID,
+        CefRefPtr<CefBrowser> browser) -> fire_and_forget {
+        co_await ui;// The runtime is UI-thread only.
+        if (
+          const auto runtime = weak.lock();
+          runtime && runtime->IsBackendRunning(pluginID)) {
+          SendAPIEvent(
+            browser, "pluginBackendStarted", nlohmann::json::object());
+        }
+      }(mUIThread, mPluginRuntime, mPluginID, browser);
+    }
+    return true;
+  }
   if (name == "okb/onContextReleased") {
     mCurrentPage = {};
     mEnabledExperimentalFeatures = {};
