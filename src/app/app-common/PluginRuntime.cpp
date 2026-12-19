@@ -181,7 +181,7 @@ void PluginRuntime::OnTabReloaded(std::string_view pluginID) {
 void PluginRuntime::OnAPIEvent(const APIEvent& ev) {
   // Mission changes first, so a back end started now replays the cache and
   // then gets this event live, not twice.
-  OnMissionChange(mMission.OnAPIEvent(ev.name, PluginMission::Clock::now()));
+  OnMissionChange(mMission.OnAPIEvent(ev.name, ev.value, PluginMission::Clock::now()));
 
   const auto event = ToPluginDcsEvent(ev.name, ev.value);
   if (!event) {

@@ -20,19 +20,35 @@ PluginMission::Change PluginMission::Begin() {
 
 PluginMission::Change PluginMission::OnAPIEvent(
   std::string_view apiName,
+  std::string_view value,
   Clock::time_point now) {
   if (!apiName.starts_with("dcs/")) {
     return Change::None;
   }
+  if (mStopped && now - mLastSeen >= SilenceTimeout) {
+    mStopped = false;
+  }
   mLastSeen = now;
 
   if (apiName == EVT_SIMULATION_START) {
+    mStopped = false;
     return Begin();
   }
-  if (apiName == EVT_MISSION_TIME && !mRunning) {
-    return Begin();
+  // The hook sends MissionTime from the load screen on, with model time 0
+  // until the simulation runs; above 0 with no mission running means
+  // OpenKneeboard started mid-mission.
+  if (apiName == EVT_MISSION_TIME && !mRunning && !mStopped) {
+    const auto json = nlohmann::json::parse(value, nullptr, false);
+    if (
+      json.is_object() && json.contains("secondsSinceStart")
+      && json.at("secondsSinceStart").is_number()
+      && json.at("secondsSinceStart").get<double>() > 0) {
+      return Begin();
+    }
+    return Change::None;
   }
   if (apiName == EVT_SIMULATION_STOP) {
+    mStopped = true;
     if (!mRunning) {
       return Change::None;
     }

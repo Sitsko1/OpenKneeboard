@@ -20,8 +20,12 @@ class PluginMission {
 
   enum class Change { None, Started, Restarted, Ended };
 
-  // `apiName` is the full API name, e.g. "dcs/SimulationStart".
-  Change OnAPIEvent(std::string_view apiName, Clock::time_point now);
+  // `apiName` is the full API name, e.g. "dcs/SimulationStart"; `value` is
+  // its JSON payload.
+  Change OnAPIEvent(
+    std::string_view apiName,
+    std::string_view value,
+    Clock::time_point now);
   Change OnTick(Clock::time_point now);
   bool IsRunning() const noexcept { return mRunning; }
 
@@ -30,6 +34,9 @@ class PluginMission {
 
   bool mRunning {false};
   bool mPaused {false};
+  // After SimulationStop: a MissionTime is a trailing frame, not a mission,
+  // until the next SimulationStart or `SilenceTimeout` without DCS events.
+  bool mStopped {false};
   Clock::time_point mLastSeen {};
 };
 
