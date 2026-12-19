@@ -131,9 +131,15 @@ function sendState()
     end
   end
   if Export.LoGetRoute then
-    local ok, route = pcall(Export.LoGetRoute)
-    if ok and route ~= nil then
-      local routeJSON = net.lua2json(route)
+    -- An error here would break `sendState()`, and so every DCS event.
+    local ok, routeJSON = pcall(function()
+      local route = Export.LoGetRoute()
+      if route == nil then
+        return nil
+      end
+      return net.lua2json(route)
+    end)
+    if ok and routeJSON ~= nil then
       if routeJSON ~= state.routeJSON then
         state.routeJSON = routeJSON
         events[#events+1] = {"Route", routeJSON}
