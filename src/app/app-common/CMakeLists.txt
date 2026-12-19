@@ -290,6 +290,7 @@ ok_add_library(
   include/OpenKneeboard/OpenXRMode.hpp
   include/OpenKneeboard/Plugin.hpp
   include/OpenKneeboard/PluginApproval.hpp
+  include/OpenKneeboard/PluginBackend.hpp
   include/OpenKneeboard/PluginComponentValidate.hpp
   include/OpenKneeboard/PluginDcsEvents.hpp
   include/OpenKneeboard/PluginInstallText.hpp
@@ -442,6 +443,7 @@ if (BUILD_IS_64BIT)
   add_dependencies(OpenKneeboard-PluginHost OpenKneeboard-PluginHost-Files)
 
   target_link_libraries(OpenKneeboard-App-Common PRIVATE OpenKneeboard-PluginHost)
+  target_sources(OpenKneeboard-App-Common PRIVATE PluginBackend.cpp)
 endif ()
 
 ok_add_library(OpenKneeboard::App::Common ALIAS OpenKneeboard-App-Common)

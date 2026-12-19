@@ -108,10 +108,17 @@ gtest_discover_tests(
   PROPERTIES RESOURCE_LOCK ActiveConsumers
 )
 
-# PluginHostFFI_test runs the plugin host DLL (x64 only) on the `minimal` test
-# guest, built as okb-plugin-host's tests/common/mod.rs::guest builds it.
+# PluginHostFFI_test and PluginBackend_test run the plugin host DLL (x64 only)
+# on the `minimal` test guest, built as okb-plugin-host's
+# tests/common/mod.rs::guest builds it.
 if (BUILD_IS_64BIT)
-  target_sources(OpenKneeboard-Tests PRIVATE PluginHostFFI_test.cpp)
+  target_sources(
+    OpenKneeboard-Tests
+    PRIVATE
+    PluginHostFFI_test.cpp
+    PluginBackend_test.cpp
+    ../app/app-common/PluginBackend.cpp
+  )
   set(TEST_GUESTS_DIR "${CMAKE_CURRENT_BINARY_DIR}/test-guests")
   set(TEST_GUEST_MINIMAL "${TEST_GUESTS_DIR}/wasm32-wasip2/release/minimal.wasm")
   # ponytail: always runs; cargo makes the no-change case a fast no-op.
