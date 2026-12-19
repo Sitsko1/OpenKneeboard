@@ -587,6 +587,17 @@ static task<void> InstallPlugin(
     }
   }
 
+  // Replaces an updated plugin by ID, so a back end started from here on, and
+  // the reloaded tabs, use the new manifest.
+  plugin.mJSONPath = extractRoot / metadataName;
+  auto store = kneeboard->GetPluginStore();
+  if (!store) {
+    dprint.Error("plugin store has gone away");
+    OPENKNEEBOARD_BREAK;
+    co_return;
+  }
+  store->Append(plugin);
+
   if (action == PluginInstallAction::Update) {
     const auto pluginTabIDs =
       std::views::transform(plugin.mTabTypes, &Plugin::TabType::mID)
@@ -627,15 +638,6 @@ static task<void> InstallPlugin(
     co_return;
   }
   OPENKNEEBOARD_ASSERT(action == PluginInstallAction::Install);
-
-  plugin.mJSONPath = extractRoot / metadataName;
-  auto store = kneeboard->GetPluginStore();
-  if (!store) {
-    dprint.Error("plugin store has gone away");
-    OPENKNEEBOARD_BREAK;
-    co_return;
-  }
-  store->Append(plugin);
 
   {
     ContentDialog dialog;
