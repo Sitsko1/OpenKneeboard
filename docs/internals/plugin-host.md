@@ -154,11 +154,20 @@ approval banner never appears).
 * It starts with its declared permissions, and only if they are covered by its
   stored approval (`PluginApprovals`). Otherwise its status is "approval needed"
   and it does not run.
-* A mission starts on `dcs/SimulationStart`, or on the first `dcs/MissionTime`
-  (DCS doesn't resend `SimulationStart` when OpenKneeboard starts mid-mission).
-  It ends on `dcs/SimulationStop`, or after 30 s with no `dcs/` event while not
-  paused (killing DCS stops the plugin in about 31 s: the 30 s timeout plus the
-  1 s tick), or at app exit. `SimulationPause` and `SimulationResume` toggle the
+* A mission starts on `dcs/SimulationStart`, or on a `dcs/MissionTime` with
+  `secondsSinceStart` above 0 (DCS doesn't resend `SimulationStart` when
+  OpenKneeboard starts mid-mission; the hook sends `MissionTime` about every
+  0.5 s while the simulation runs, so that start comes within about 0.5 s). The
+  hook also sends `MissionTime` from the load screen and just before
+  `SimulationStart`, with model time 0: those never start a mission. After
+  `SimulationStop`, a `MissionTime` (a trailing frame) starts nothing until the
+  next `SimulationStart`, or until 30 s have passed with no `dcs/` event.
+  A mission ends on `dcs/SimulationStop`, or after 30 s with no `dcs/` event
+  while not paused (killing DCS stops the plugin in about 31 s: the 30 s
+  timeout plus the 1 s tick), or at app exit. At app exit the runtime stops
+  every back end and waits up to 3 s, without blocking the UI thread, for them
+  to stop (so `stop()` can flush storage), then logs any still stopping and
+  carries on. `SimulationPause` and `SimulationResume` toggle the
   paused state; a pause never times out.
 * Another `SimulationStart` while a mission is running is a restart (`Restarted`):
   running back ends stop with reason `missionEnded`, the stopped-this-mission set
@@ -185,7 +194,9 @@ approval banner never appears).
 * One worker thread per `PluginBackend`: the only thread that calls `okb_plugin_*`
   on that handle, one call at a time. The UI thread only queues work (`DcsEvent`,
   `PageMessage`, `SetPages`, `Stop`); the worker runs what was queued before
-  `Stop()`, in order, then calls `okb_plugin_stop`.
+  `Stop()`, in order, then calls `okb_plugin_stop`. A queued page request may
+  instead be answered "busy" (the host's queue is full) or "plugin stopped"
+  (refused once `Stop()` was called, or the plugin stopped first).
 * Requests accepted by the host are answered by `page_reply`, or failed with
   "plugin stopped" by `stopped`. A late reply after that is ignored.
 
@@ -229,6 +240,9 @@ For a plugin with a component and the `UITab` permission, its tab pages get:
   isn't valid JSON), `pluginBackendStarted`, and `pluginBackendStopped` (detail
   `{reason, message}`). Messages go only to pages of the same plugin; a message
   addressed to one page is dropped if that page isn't the plugin's.
+* `pluginBackendStarted` is sent when the start is queued, not once it has
+  succeeded: a plugin that fails to start sends `pluginBackendStarted`, then
+  `pluginBackendStopped` with reason `fault`.
 * Once a main-frame document's API exists, the renderer sends
   `okb/onContextCreated`; the browser side then sends `pluginBackendStarted` if
   the back end is already running, so a new or reloaded page doesn't miss it.
@@ -253,8 +267,17 @@ noted. Watch the log for `[plugin ...]` lines.
   (`missionEnded`).
 * Pause for more than 60 s: the plugin keeps running.
 * Kill DCS: the plugin stops within about 31 s.
+* Kill DCS while the mission is paused: the plugin keeps running until app exit
+  or the next mission (a pause never times out). This is the current, known
+  behavior.
+* Start and end a mission with a long load (30 s or more): the plugin starts
+  once, at `SimulationStart`, and stops once (no `Restarted`, no second start
+  from a trailing `MissionTime`).
 * Start OpenKneeboard mid-mission: the plugin starts (on the first
-  `MissionTime`), and gets the cached events.
+  `MissionTime` with model time above 0, within about 0.5 s), and gets the
+  cached events.
+* Exit OpenKneeboard with a plugin running: the log shows it stopped
+  (`appExit`) before exit, and its storage is flushed.
 * Add the plugin's tab mid-mission: it starts. Remove the tab: it stops.
 * Switch profiles mid-mission, with and without the plugin's tab in the new
   profile: it stops or keeps running to match.
