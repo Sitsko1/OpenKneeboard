@@ -1,0 +1,81 @@
+// OpenKneeboard
+//
+// Copyright (c) 2026 Fred Emmott <fred@fredemmott.com>
+//
+// This program is open source; see the LICENSE file in the root of the
+// OpenKneeboard repository.
+#include <OpenKneeboard/PluginDcsEvents.hpp>
+
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <array>
+
+using namespace std::string_view_literals;
+
+namespace OpenKneeboard {
+
+namespace {
+constexpr std::string_view Prefix {"dcs/"};
+
+// Never InstallPath or SavedGamesPath.
+constexpr std::array Forwarded {
+  "Aircraft"sv,
+  "Terrain"sv,
+  "SelfData"sv,
+  "Bullseye"sv,
+  "Origin"sv,
+  "Mission"sv,
+  "MissionTime"sv,
+  "SimulationStart"sv,
+  "Message"sv,
+  "FuelState"sv,
+  "Route"sv,
+};
+}// namespace
+
+std::optional<PluginDcsEvent> ToPluginDcsEvent(
+  std::string_view apiName,
+  std::string_view value) {
+  if (!apiName.starts_with(Prefix)) {
+    return std::nullopt;
+  }
+  const auto name = apiName.substr(Prefix.size());
+  if (std::ranges::find(Forwarded, name) == Forwarded.end()) {
+    return std::nullopt;
+  }
+
+  // Plain strings become JSON strings; everything else is already JSON.
+  if (name == "Mission") {
+    // File name only: the full path leaks the user's profile directory.
+    value = value.substr(value.find_last_of("\\/") + 1);
+    return PluginDcsEvent {std::string {name}, nlohmann::json(std::string {value}).dump()};
+  }
+  if (name == "Aircraft" || name == "Terrain") {
+    return PluginDcsEvent {std::string {name}, nlohmann::json(std::string {value}).dump()};
+  }
+  return PluginDcsEvent {std::string {name}, std::string {value}};
+}
+
+void PluginDcsEventCache::Remember(const PluginDcsEvent& event) {
+  if (event.mName == "Message") {
+    return;
+  }
+  const auto it = std::ranges::find(
+    mEvents, event.mName, &PluginDcsEvent::mName);
+  if (it == mEvents.end()) {
+    mEvents.push_back(event);
+  } else {
+    it->mPayload = event.mPayload;
+  }
+}
+
+std::vector<PluginDcsEvent> PluginDcsEventCache::Snapshot() const {
+  return mEvents;
+}
+
+void PluginDcsEventCache::Clear() {
+  mEvents.clear();
+}
+
+}// namespace OpenKneeboard
