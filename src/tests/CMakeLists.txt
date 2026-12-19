@@ -38,6 +38,7 @@ add_executable(
   PluginInstallText_test.cpp
   PluginManifest_test.cpp
   PluginMission_test.cpp
+  PluginRuntime_test.cpp
   PluginSchedule_test.cpp
   VRSettings_test.cpp
   OpenXRLayerRegistry_test.cpp

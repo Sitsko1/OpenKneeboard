@@ -1,0 +1,317 @@
+// OpenKneeboard
+//
+// Copyright (c) 2026 Fred Emmott <fred@fredemmott.com>
+//
+// This program is open source; see the LICENSE file in the root of the
+// OpenKneeboard repository.
+#include <OpenKneeboard/Filesystem.hpp>
+#include <OpenKneeboard/KneeboardState.hpp>
+#include <OpenKneeboard/Plugin.hpp>
+#include <OpenKneeboard/PluginRuntime.hpp>
+#include <OpenKneeboard/PluginSchedule.hpp>
+#include <OpenKneeboard/PluginStore.hpp>
+#include <OpenKneeboard/PluginTab.hpp>
+#include <OpenKneeboard/TabsList.hpp>
+
+#include <OpenKneeboard/dprint.hpp>
+#include <OpenKneeboard/task/resume_after.hpp>
+
+#include <chrono>
+#include <ranges>
+#include <set>
+
+#ifdef _WIN64
+#include <OpenKneeboard/PluginBackend.hpp>
+
+#include <okb_plugin_ffi.h>
+#endif
+
+namespace OpenKneeboard {
+
+std::shared_ptr<PluginRuntime> PluginRuntime::Create(KneeboardState* kbs) {
+  return std::shared_ptr<PluginRuntime>(new PluginRuntime(kbs));
+}
+
+PluginRuntime::PluginRuntime(KneeboardState* kbs)
+  : mKneeboard(kbs),
+    mUIQueue(
+      winrt::Microsoft::UI::Dispatching::DispatcherQueue::
+        GetForCurrentThread()) {
+  AddEventListener(
+    kbs->evAPIEvent, [this](const APIEvent& ev) { this->OnAPIEvent(ev); });
+  AddEventListener(
+    kbs->evCurrentProfileChangedEvent, [this]() { this->Reschedule(); });
+  AddEventListener(
+    kbs->GetPluginStore()->evTabTypesChanged, [this]() { this->Reschedule(); });
+  // `evTabsChangedEvent`: `KneeboardState` forwards it, as the tabs list is
+  // created after this runtime (plugin tabs need the runtime to load).
+  mTicks = RunTicks(mStopTicks.get_token());
+}
+
+task<void> PluginRuntime::DisposeAsync() {
+  if (mDisposed) {
+    co_return;
+  }
+  mDisposed = true;
+  RemoveAllEventListeners();
+#ifdef _WIN64
+  for (auto& backend: mBackends | std::views::values) {
+    if (!backend.mStopReason) {
+      StopBackend(backend, "appExit");
+    }
+  }
+#endif
+  mStopTicks.request_stop();
+  co_await std::move(mTicks).value();
+}
+
+PluginRuntime::Status PluginRuntime::GetStatus(
+  std::string_view pluginID) const {
+  const auto it = mStatuses.find(pluginID);
+  return it == mStatuses.end() ? Status {} : it->second;
+}
+
+void PluginRuntime::OnTabReloaded(std::string_view pluginID) {
+  if (
+    const auto it = mStoppedThisMission.find(pluginID);
+    it != mStoppedThisMission.end()) {
+    mStoppedThisMission.erase(it);
+  }
+  Reschedule();
+}
+
+void PluginRuntime::OnAPIEvent(const APIEvent& ev) {
+  // Mission changes first, so a back end started now replays the cache and
+  // then gets this event live, not twice.
+  OnMissionChange(mMission.OnAPIEvent(ev.name, PluginMission::Clock::now()));
+
+  const auto event = ToPluginDcsEvent(ev.name, ev.value);
+  if (!event) {
+    return;
+  }
+  mCache.Remember(*event);
+#ifdef _WIN64
+  for (auto& backend: mBackends | std::views::values) {
+    // The host also drops it without `SimDcsRead`.
+    if (!backend.mStopReason && backend.mSimDcsRead) {
+      backend.mHandle->DcsEvent(*event);
+    }
+  }
+#endif
+}
+
+void PluginRuntime::OnMissionChange(PluginMission::Change change) {
+  using enum PluginMission::Change;
+  switch (change) {
+    case None:
+      return;
+    case Started:
+      break;
+    case Restarted:
+#ifdef _WIN64
+      for (auto& backend: mBackends | std::views::values) {
+        if (!backend.mStopReason) {
+          StopBackend(backend, "missionEnded");
+        }
+      }
+#endif
+      break;
+    case Ended:
+      mCache.Clear();
+      mStoppedThisMission.clear();
+      break;
+  }
+  Reschedule();
+}
+
+task<void> PluginRuntime::RunTicks(std::stop_token stop) {
+  while (co_await resume_after(std::chrono::seconds(1), stop)) {
+    co_await mUIThread;
+    if (stop.stop_requested()) {
+      co_return;
+    }
+    OnMissionChange(mMission.OnTick(PluginMission::Clock::now()));
+  }
+}
+
+void PluginRuntime::Reschedule() {
+  if (mDisposed) {
+    return;
+  }
+  const auto installed = mKneeboard->GetPluginStore()->GetPlugins();
+  std::set<std::string> activeTabTypeIDs;
+  if (const auto tabs = mKneeboard->GetTabsList()) {
+    for (auto&& tab: tabs->GetTabs()) {
+      if (const auto pluginTab = std::dynamic_pointer_cast<PluginTab>(tab)) {
+        activeTabTypeIDs.insert(pluginTab->GetPluginTabTypeID());
+      }
+    }
+  }
+  const auto schedule = SchedulePluginBackends(
+    installed,
+    activeTabTypeIDs,
+    mKneeboard->GetAppSettings().mPluginApprovals,
+    mMission.IsRunning(),
+    mStoppedThisMission | std::views::keys
+      | std::ranges::to<std::set<std::string>>());
+
+#ifdef _WIN64
+  for (auto& backend: mBackends | std::views::values) {
+    if (!backend.mStopReason && !schedule.mRun.contains(backend.mPluginID)) {
+      StopBackend(backend, mMission.IsRunning() ? "removed" : "missionEnded");
+    }
+  }
+  for (const auto& plugin: installed) {
+    if (schedule.mRun.contains(plugin.mID) && !FindRunning(plugin.mID)) {
+      StartBackend(plugin);
+    }
+  }
+#endif
+
+  std::set<std::string> current;
+  for (const auto& plugin: installed) {
+    if (!plugin.HasComponent()) {
+      continue;
+    }
+    current.insert(plugin.mID);
+    Status status {State::NotRunning};
+    if (schedule.mApprovalNeeded.contains(plugin.mID)) {
+      status = {State::ApprovalNeeded};
+    } else if (
+      const auto it = mStoppedThisMission.find(plugin.mID);
+      it != mStoppedThisMission.end()) {
+      status = {State::Stopped, it->second};
+    }
+#ifdef _WIN64
+    else if (FindRunning(plugin.mID)) {
+      status = {State::Running};
+    }
+#endif
+    SetStatus(plugin.mID, status);
+  }
+  const auto gone = mStatuses | std::views::keys
+    | std::views::filter([&](const auto& id) { return !current.contains(id); })
+    | std::ranges::to<std::vector<std::string>>();
+  for (const auto& id: gone) {
+    SetStatus(id, {});
+  }
+}
+
+void PluginRuntime::SetStatus(const std::string& pluginID, Status status) {
+  if (GetStatus(pluginID) == status) {
+    return;
+  }
+  if (status.mState == State::None) {
+    mStatuses.erase(pluginID);
+  } else {
+    mStatuses.insert_or_assign(pluginID, std::move(status));
+  }
+  evStatusChanged.Emit(pluginID);
+}
+
+#ifdef _WIN64
+PluginRuntime::Backend* PluginRuntime::FindRunning(std::string_view pluginID) {
+  for (auto& backend: mBackends | std::views::values) {
+    if (backend.mPluginID == pluginID && !backend.mStopReason) {
+      return &backend;
+    }
+  }
+  return nullptr;
+}
+
+void PluginRuntime::StartBackend(const Plugin& plugin) {
+  if (!mHost) {
+    mHost = {okb_plugin_host_create(), &okb_plugin_host_destroy};
+    if (!mHost) {
+      dprint.Error("Couldn't create the plugin host");
+      return;
+    }
+  }
+
+  const auto key = mNextBackendKey++;
+  PluginBackend::Spec spec {
+    .mID = plugin.mID,
+    .mWasm = plugin.mJSONPath.parent_path() / plugin.mComponent->mPath,
+    .mDataDir = Filesystem::GetPluginDataDirectory() / plugin.GetIDHash(),
+    .mPermissionsJSON = ToHostPermissionsJSON(plugin.mPermissions).dump(),
+  };
+  // Thread-safe and non-blocking. Holding `host` keeps the plugin host alive
+  // until every back end that uses it has gone.
+  auto post = [queue = mUIQueue, host = mHost](std::function<void()> fn) {
+    (void)host;
+    queue.TryEnqueue([fn = std::move(fn)]() { fn(); });
+  };
+  // Every callback runs on the UI thread, through `post`.
+  const std::weak_ptr<PluginRuntime> weak = weak_from_this();
+  PluginBackend::Callbacks callbacks {
+    // ponytail: no page routing yet; Task 7 wires these three to the
+    // plugin's pages. Replies can still arrive after `mStopped`.
+    .mPostToPage = [](uint64_t, std::string) {},
+    .mPostToAllPages = [](std::string) {},
+    .mReply = [](uint64_t, std::expected<std::string, std::string>) {},
+    .mStopped =
+      [weak, key](int32_t reason, std::string message) {
+        if (const auto self = weak.lock()) {
+          self->OnBackendStopped(key, reason, std::move(message));
+        }
+      },
+  };
+
+  auto handle = PluginBackend::Create(
+    mHost.get(), std::move(spec), std::move(post), std::move(callbacks));
+  if (plugin.mPermissions.mSimDcsRead) {
+    for (auto&& event: StartupEvents(mCache)) {
+      handle->DcsEvent(std::move(event));
+    }
+  }
+  handle->SetPages({});// Task 7: the plugin's registered pages
+  dprint("[plugin {}] starting back end", plugin.mID);
+  mBackends.emplace(
+    key,
+    Backend {
+      .mPluginID = plugin.mID,
+      .mHandle = std::move(handle),
+      .mSimDcsRead = plugin.mPermissions.mSimDcsRead,
+    });
+}
+
+void PluginRuntime::StopBackend(Backend& backend, std::string reason) {
+  dprint("[plugin {}] stopping back end ({})", backend.mPluginID, reason);
+  backend.mStopReason = std::move(reason);
+  backend.mHandle->Stop();
+}
+
+void PluginRuntime::OnBackendStopped(
+  uint64_t key,
+  int32_t reason,
+  std::string message) {
+  const auto it = mBackends.find(key);
+  if (it == mBackends.end()) {
+    return;
+  }
+  auto backend = std::move(it->second);
+  mBackends.erase(it);
+  if (backend.mStopReason) {
+    dprint(
+      "[plugin {}] back end stopped ({})",
+      backend.mPluginID,
+      *backend.mStopReason);
+    return;
+  }
+
+  // Not requested: a fault. The worker keeps the handle until `Stop()`.
+  backend.mHandle->Stop();
+  if (message.empty()) {
+    message = std::format("stop code {}", reason);
+  }
+  dprint.Warning(
+    "[plugin {}] back end stopped on a fault ({}): {}",
+    backend.mPluginID,
+    reason,
+    message);
+  mStoppedThisMission.insert_or_assign(backend.mPluginID, message);
+  SetStatus(backend.mPluginID, {State::Stopped, message});
+}
+#endif
+
+}// namespace OpenKneeboard

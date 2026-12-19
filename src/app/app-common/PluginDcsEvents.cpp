@@ -83,4 +83,10 @@ std::vector<PluginDcsEvent> PluginDcsEventCache::Snapshot() const {
 
 void PluginDcsEventCache::Clear() { mEvents.clear(); }
 
+// ponytail: Snapshot() already keeps first-seen order with the latest payload;
+// kept as its own seam so the replay contract is pinned by a test.
+std::vector<PluginDcsEvent> StartupEvents(const PluginDcsEventCache& cache) {
+  return cache.Snapshot();
+}
+
 }// namespace OpenKneeboard

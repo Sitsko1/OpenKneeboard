@@ -40,4 +40,8 @@ class PluginDcsEventCache {
   std::vector<PluginDcsEvent> mEvents;
 };
 
+// What a newly started back end receives before live events: the latest
+// payload per name, in first-seen order. Used by PluginRuntime.
+std::vector<PluginDcsEvent> StartupEvents(const PluginDcsEventCache&);
+
 }// namespace OpenKneeboard

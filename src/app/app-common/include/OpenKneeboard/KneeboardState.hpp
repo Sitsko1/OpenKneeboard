@@ -38,6 +38,7 @@ namespace OpenKneeboard {
 enum class UserAction;
 class DirectInputAdapter;
 class PluginStore;
+class PluginRuntime;
 class KneeboardView;
 class InterprocessRenderer;
 class KneeboardView;
@@ -105,6 +106,7 @@ class KneeboardState final
   std::optional<GameProcess> GetMostRecentGame() const;
 
   std::shared_ptr<PluginStore> GetPluginStore() const;
+  std::shared_ptr<PluginRuntime> GetPluginRuntime() const;
 
   std::shared_ptr<TabletInputAdapter> GetTabletInputAdapter() const;
 
@@ -197,6 +199,7 @@ class KneeboardState final
   std::shared_ptr<TabletInputAdapter> mTabletInput;
 
   std::shared_ptr<PluginStore> mPluginStore;
+  std::shared_ptr<PluginRuntime> mPluginRuntime;
 
   std::shared_ptr<APIEventServer> mAPIEventServer;
   RunnerThread mOpenVRThread;

@@ -8,6 +8,8 @@
 #include <OpenKneeboard/ChromiumPageSource.hpp>
 #include <OpenKneeboard/D2DErrorRenderer.hpp>
 #include <OpenKneeboard/IHasDisposeAsync.hpp>
+#include <OpenKneeboard/KneeboardState.hpp>
+#include <OpenKneeboard/PluginRuntime.hpp>
 #include <OpenKneeboard/PluginStore.hpp>
 #include <OpenKneeboard/PluginTab.hpp>
 
@@ -33,6 +35,13 @@ PluginTab::PluginTab(
     mKneeboard(kbs),
     mSettings(settings) {
   mErrorRenderer = std::make_unique<D2DErrorRenderer>(dxr);
+  mStatusToken = AddEventListener(
+    kbs->GetPluginRuntime()->evStatusChanged,
+    [this](const std::string& pluginID) {
+      if (!mPluginID.empty() && pluginID == mPluginID) {
+        this->OnPluginStatusChanged();
+      }
+    });
 }
 
 task<std::shared_ptr<PluginTab>> PluginTab::Create(
@@ -47,7 +56,7 @@ task<std::shared_ptr<PluginTab>> PluginTab::Create(
   co_return ret;
 }
 
-PluginTab::~PluginTab() {}
+PluginTab::~PluginTab() { this->RemoveEventListener(mStatusToken); }
 
 std::string PluginTab::GetGlyph() const {
   static const std::string sDefault = "\uea86";// puzzle
@@ -75,6 +84,8 @@ task<void> PluginTab::Reload() {
   mState = State::Uninit;
   mDelegate = nullptr;
   mTabType = std::nullopt;
+  mPluginID.clear();
+  mStoppedReason.clear();
   co_await this->SetDelegates({});
 
   Plugin plugin {};
@@ -134,6 +145,11 @@ task<void> PluginTab::Reload() {
         mDXResources, mKneeboard, WebPageSourceKind::Plugin, settings);
       co_await this->SetDelegates({mDelegate});
       mState = State::OK;
+      if (plugin.HasComponent()) {
+        mPluginID = plugin.mID;
+        mKneeboard->GetPluginRuntime()->OnTabReloaded(mPluginID);
+        this->OnPluginStatusChanged();
+      }
       co_return;
     }
     default:
@@ -177,8 +193,34 @@ std::string PluginTab::GetPluginTabTypeID() const noexcept {
   return mSettings.mPluginTabTypeID;
 }
 
+void PluginTab::OnPluginStatusChanged() {
+  if (
+    mState == State::Uninit || mState == State::PluginNotFound
+    || mState == State::OpenKneeboardTooOld) {
+    return;
+  }
+  using RuntimeState = PluginRuntime::State;
+  const auto status = mKneeboard->GetPluginRuntime()->GetStatus(mPluginID);
+  auto state = State::OK;
+  if (status.mState == RuntimeState::ApprovalNeeded) {
+    state = State::ApprovalNeeded;
+  } else if (status.mState == RuntimeState::Stopped) {
+    state = State::BackendStopped;
+  }
+  if (state == mState && status.mStoppedReason == mStoppedReason) {
+    return;
+  }
+  mState = state;
+  mStoppedReason = status.mStoppedReason;
+  evNeedsRepaintEvent.Emit();
+}
+
 PageIndex PluginTab::GetPageCount() const {
-  if (mState == State::OK) {
+  // The page is still loaded in the back-end states; only its rendering is
+  // replaced.
+  if (
+    mState == State::OK || mState == State::ApprovalNeeded
+    || mState == State::BackendStopped) {
     return PageSourceWithDelegates::GetPageCount();
   }
   return 1;
@@ -200,6 +242,16 @@ PluginTab::RenderPage(RenderContext ctx, PageID page, PixelRect rect) {
     case State::OpenKneeboardTooOld:
       mErrorRenderer->Render(
         ctx.d2d(), _("Plugin Requires Newer OpenKneeboard"), rect);
+      co_return;
+    case State::ApprovalNeeded:
+      mErrorRenderer->Render(
+        ctx.d2d(),
+        _("Plugin needs approval: open OpenKneeboard to approve it"),
+        rect);
+      co_return;
+    case State::BackendStopped:
+      mErrorRenderer->Render(
+        ctx.d2d(), std::format(_("Plugin stopped: {}"), mStoppedReason), rect);
       co_return;
   }
   std::unreachable();

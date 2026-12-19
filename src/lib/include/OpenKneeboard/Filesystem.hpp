@@ -31,6 +31,7 @@ std::filesystem::path GetRuntimeDirectory();
 std::filesystem::path GetImmutableDataDirectory();
 std::filesystem::path GetSettingsDirectory();
 std::filesystem::path GetInstalledPluginsDirectory();
+std::filesystem::path GetPluginDataDirectory();
 std::filesystem::path GetCurrentExecutablePath();
 
 std::filesystem::path GetKnownFolderPath(const _GUID& knownFolderID);
