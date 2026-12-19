@@ -38,6 +38,7 @@ add_executable(
   PluginInstallText_test.cpp
   PluginManifest_test.cpp
   PluginMission_test.cpp
+  PluginSchedule_test.cpp
   VRSettings_test.cpp
   OpenXRLayerRegistry_test.cpp
   SpirvBlobs_test.cpp
@@ -49,6 +50,7 @@ add_executable(
   ../app/app-common/PluginDcsEvents.cpp
   ../app/app-common/PluginInstallText.cpp
   ../app/app-common/PluginMission.cpp
+  ../app/app-common/PluginSchedule.cpp
   ../app/app-common/VRSettings.cpp
 )
 target_include_directories(
