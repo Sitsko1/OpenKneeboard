@@ -20,6 +20,7 @@
 
 #include <wil/resource.h>
 
+#include <chrono>
 #include <cstdint>
 #include <expected>
 #include <functional>
@@ -137,6 +138,9 @@ class PluginRuntime final : private EventReceiver,
   // Keyed by a runtime-wide counter; kept until `mStopped` arrives.
   std::map<uint64_t, Backend> mBackends;
   uint64_t mNextBackendKey {1};
+  // Set by `OnBackendStopped` once disposing and `mBackends` is empty.
+  wil::unique_event mBackendsGone {wil::EventOptions::ManualReset};
+  static constexpr auto BackendStopTimeout = std::chrono::seconds(3);
   std::shared_ptr<okb_plugin_host> mHost;
 
   Backend* FindRunning(std::string_view pluginID);

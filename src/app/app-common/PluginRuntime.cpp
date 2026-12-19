@@ -62,6 +62,18 @@ task<void> PluginRuntime::DisposeAsync() {
       StopBackend(backend, "appExit");
     }
   }
+  // Give `stop()` time to flush plugin storage (spec 5.3). The UI thread
+  // stays free: it runs the `stopped` callbacks that empty `mBackends`.
+  if (!mBackends.empty()) {
+    const auto stopped =
+      co_await resume_on_signal(mBackendsGone.get(), {}, BackendStopTimeout);
+    co_await mUIThread;
+    if (!stopped) {
+      dprint.Warning(
+        "{} plugin back end(s) still stopping at exit; not waiting",
+        mBackends.size());
+    }
+  }
 #endif
   // Their replies may still come, but nothing waits for them now.
   const auto pending =
@@ -69,6 +81,8 @@ task<void> PluginRuntime::DisposeAsync() {
   for (const auto id: pending) {
     Resolve(id, std::unexpected {std::string {"plugin stopped"}});
   }
+  // Drops each page's `CefRefPtr<CefBrowser>` before CEF shuts down.
+  mPages.clear();
   mStopTicks.request_stop();
   co_await std::move(mTicks).value();
 }
@@ -109,8 +123,8 @@ task<std::expected<nlohmann::json, std::string>> PluginRuntime::SendToBackend(
   [[maybe_unused]] std::string_view pluginID,
   [[maybe_unused]] uint64_t browserID,
   [[maybe_unused]] nlohmann::json message) {
-  std::shared_ptr<PendingRequest> request;
 #ifdef _WIN64
+  std::shared_ptr<PendingRequest> request;
   for (auto& [key, backend]: mBackends) {
     if (backend.mPluginID != pluginID || backend.mStopReason) {
       continue;
@@ -124,12 +138,14 @@ task<std::expected<nlohmann::json, std::string>> PluginRuntime::SendToBackend(
       message.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
     break;
   }
-#endif
   if (!request) {
     co_return std::unexpected {std::string {"not running"}};
   }
   co_await resume_on_signal(request->mDone.get());
   co_return std::move(request->mResult);
+#else
+  co_return std::unexpected {std::string {"not running"}};
+#endif
 }
 
 void PluginRuntime::Resolve(
@@ -181,7 +197,8 @@ void PluginRuntime::OnTabReloaded(std::string_view pluginID) {
 void PluginRuntime::OnAPIEvent(const APIEvent& ev) {
   // Mission changes first, so a back end started now replays the cache and
   // then gets this event live, not twice.
-  OnMissionChange(mMission.OnAPIEvent(ev.name, ev.value, PluginMission::Clock::now()));
+  OnMissionChange(
+    mMission.OnAPIEvent(ev.name, ev.value, PluginMission::Clock::now()));
 
   const auto event = ToPluginDcsEvent(ev.name, ev.value);
   if (!event) {
@@ -240,6 +257,7 @@ void PluginRuntime::Reschedule() {
     return;
   }
   const auto installed = mKneeboard->GetPluginStore()->GetPlugins();
+#ifdef _WIN64
   std::set<std::string> activeTabTypeIDs;
   if (const auto tabs = mKneeboard->GetTabsList()) {
     for (auto&& tab: tabs->GetTabs()) {
@@ -256,7 +274,6 @@ void PluginRuntime::Reschedule() {
     mStoppedThisMission | std::views::keys
       | std::ranges::to<std::set<std::string>>());
 
-#ifdef _WIN64
   for (auto& backend: mBackends | std::views::values) {
     if (!backend.mStopReason && !schedule.mRun.contains(backend.mPluginID)) {
       StopBackend(backend, mMission.IsRunning() ? "removed" : "missionEnded");
@@ -277,16 +294,16 @@ void PluginRuntime::Reschedule() {
       continue;
     }
     current.insert(plugin.mID);
+    // 32-bit: never runs, so no approval banner either.
     Status status {State::NotRunning};
+#ifdef _WIN64
     if (schedule.mApprovalNeeded.contains(plugin.mID)) {
       status = {State::ApprovalNeeded};
     } else if (
       const auto it = mStoppedThisMission.find(plugin.mID);
       it != mStoppedThisMission.end()) {
       status = {State::Stopped, it->second};
-    }
-#ifdef _WIN64
-    else if (FindRunning(plugin.mID)) {
+    } else if (FindRunning(plugin.mID)) {
       status = {State::Running};
     }
 #endif
@@ -381,20 +398,23 @@ void PluginRuntime::StartBackend(const Plugin& plugin) {
 
   auto handle = PluginBackend::Create(
     mHost.get(), std::move(spec), std::move(post), std::move(callbacks));
-  if (plugin.mPermissions.mSimDcsRead) {
+  dprint("[plugin {}] starting back end", plugin.mID);
+  const auto& backend = mBackends
+                          .emplace(
+                            key,
+                            Backend {
+                              .mPluginID = plugin.mID,
+                              .mHandle = std::move(handle),
+                              .mSimDcsRead = plugin.mPermissions.mSimDcsRead,
+                            })
+                          .first->second;
+  // Pages first, so `pages()` is set during `start()` and the replay.
+  PushPages(plugin.mID);
+  if (backend.mSimDcsRead) {
     for (auto&& event: StartupEvents(mCache)) {
-      handle->DcsEvent(std::move(event));
+      backend.mHandle->DcsEvent(std::move(event));
     }
   }
-  dprint("[plugin {}] starting back end", plugin.mID);
-  mBackends.emplace(
-    key,
-    Backend {
-      .mPluginID = plugin.mID,
-      .mHandle = std::move(handle),
-      .mSimDcsRead = plugin.mPermissions.mSimDcsRead,
-    });
-  PushPages(plugin.mID);
   SendPageEvent(plugin.mID, "pluginBackendStarted", nlohmann::json::object());
 }
 
@@ -457,6 +477,9 @@ void PluginRuntime::OnBackendStopped(
   }
   auto backend = std::move(it->second);
   mBackends.erase(it);
+  if (mDisposed && mBackends.empty()) {
+    mBackendsGone.SetEvent();
+  }
   // Requests it never answered; a late reply is ignored.
   const auto unanswered = mPending
     | std::views::filter([key](const auto& pair) {
