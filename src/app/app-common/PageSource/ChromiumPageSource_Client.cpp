@@ -107,6 +107,22 @@ auto jsapi_missing_feature_error(const ExperimentalFeatureView& feature) {
   return jsapi_error("Missing required experimental feature:{}", feature);
 }
 
+void SendAPIEvent(
+  const CefRefPtr<CefBrowser>& browser,
+  std::string_view name,
+  const nlohmann::json& detail) {
+  const auto frame = browser->GetMainFrame();
+  if (!frame) {
+    return;
+  }
+  auto message = CefProcessMessage::Create("okbEvent/apiEvent");
+  auto args = message->GetArgumentList();
+  args->SetString(0, CefString(name.data(), name.size()));
+  args->SetString(
+    1, detail.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+  frame->SendProcessMessage(PID_RENDERER, message);
+}
+
 template <class T>
 struct method_reflection;
 
@@ -263,14 +279,29 @@ CefRefPtr<CefLoadHandler> ChromiumPageSource::Client::GetLoadHandler() {
 }
 
 void ChromiumPageSource::Client::OnLoadStart(
-  CefRefPtr<CefBrowser>,
+  CefRefPtr<CefBrowser> browser,
   CefRefPtr<CefFrame> frame,
   TransitionType) {
+  if (!frame->IsMain() || mPluginID.empty()) {
+    return;
+  }
   // No always-on optional API exists: enable it for each new main-frame
   // document, as a new JS context starts without it.
-  if (frame->IsMain() && !mPluginID.empty()) {
-    this->EnableJSAPI("PluginBackend");
-  }
+  this->EnableJSAPI("PluginBackend");
+  // A new document also missed any earlier `pluginBackendStarted`; this
+  // follows `enableAPI` on the same channel.
+  [](
+    winrt::apartment_context ui,
+    std::weak_ptr<PluginRuntime> weak,
+    std::string pluginID,
+    CefRefPtr<CefBrowser> browser) -> fire_and_forget {
+    co_await ui;// The runtime is UI-thread only.
+    if (
+      const auto runtime = weak.lock();
+      runtime && runtime->IsBackendRunning(pluginID)) {
+      SendAPIEvent(browser, "pluginBackendStarted", nlohmann::json::object());
+    }
+  }(mUIThread, mPluginRuntime, mPluginID, browser);
 }
 
 CefRefPtr<CefRequestHandler> ChromiumPageSource::Client::GetRequestHandler() {
@@ -414,12 +445,14 @@ fire_and_forget ChromiumPageSource::Client::OnJSAsyncRequest(
   CefRefPtr<CefFrame> frame,
   CefProcessId process,
   CefRefPtr<CefProcessMessage> message) {
+  // The await can be unbounded (`SendToPluginBackend`): keep `this` alive.
+  const CefRefPtr<Client> self {this};
   const auto callID = message->GetArgumentList()->GetInt(0);
   const auto args =
     nlohmann::json::parse(message->GetArgumentList()->GetString(1).ToString());
 
-  this->SendJSAsyncResult(
-    frame, process, callID, co_await JSInvoke<TMethod>(this, args));
+  self->SendJSAsyncResult(
+    frame, process, callID, co_await JSInvoke<TMethod>(self.get(), args));
 }
 
 void ChromiumPageSource::Client::SendJSAsyncResult(
@@ -483,18 +516,7 @@ void ChromiumPageSource::Client::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
         {
           .mSendEvent =
             [browser](std::string_view name, const nlohmann::json& detail) {
-              const auto frame = browser->GetMainFrame();
-              if (!frame) {
-                return;
-              }
-              auto message = CefProcessMessage::Create("okbEvent/apiEvent");
-              auto args = message->GetArgumentList();
-              args->SetString(0, CefString(name.data(), name.size()));
-              args->SetString(
-                1,
-                detail.dump(
-                  -1, ' ', false, nlohmann::json::error_handler_t::replace));
-              frame->SendProcessMessage(PID_RENDERER, message);
+              SendAPIEvent(browser, name, detail);
             },
         });
     }(mUIThread, mPluginRuntime, mPluginID, browser);

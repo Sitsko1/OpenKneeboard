@@ -70,6 +70,8 @@ class PluginRuntime final : private EventReceiver,
   };
   void RegisterPage(std::string_view pluginID, uint64_t browserID, PageSink);
   void UnregisterPage(uint64_t browserID);
+  // Not stopping; a new page document asks this to get `pluginBackendStarted`.
+  bool IsBackendRunning(std::string_view pluginID);
   // The plugin's reply, or "not running", "busy", "plugin stopped", the
   // plugin's own error, or "plugin returned invalid JSON".
   task<std::expected<nlohmann::json, std::string>> SendToBackend(

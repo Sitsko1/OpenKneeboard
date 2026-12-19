@@ -81,10 +81,15 @@ void PluginRuntime::RegisterPage(
     browserID, Page {std::string {pluginID}, std::move(sink)});
 #ifdef _WIN64
   PushPages(pluginID);
-  if (FindRunning(pluginID)) {
-    mPages.at(browserID).mSink.mSendEvent(
-      "pluginBackendStarted", nlohmann::json::object());
-  }
+#endif
+}
+
+bool PluginRuntime::IsBackendRunning(
+  [[maybe_unused]] std::string_view pluginID) {
+#ifdef _WIN64
+  return FindRunning(pluginID) != nullptr;
+#else
+  return false;
 #endif
 }
 
@@ -101,9 +106,9 @@ void PluginRuntime::UnregisterPage(uint64_t browserID) {
 }
 
 task<std::expected<nlohmann::json, std::string>> PluginRuntime::SendToBackend(
-  std::string_view pluginID,
-  uint64_t browserID,
-  nlohmann::json message) {
+  [[maybe_unused]] std::string_view pluginID,
+  [[maybe_unused]] uint64_t browserID,
+  [[maybe_unused]] nlohmann::json message) {
   std::shared_ptr<PendingRequest> request;
 #ifdef _WIN64
   for (auto& [key, backend]: mBackends) {
