@@ -16,13 +16,19 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 struct okb_plugin;
 struct okb_plugin_host;
 
 namespace OpenKneeboard {
+
+namespace detail {
+struct PluginCallbackContext;
+}
 
 // One running plugin (x64 only: PluginBackend.cpp is built only there).
 //
@@ -46,13 +52,18 @@ class PluginBackend final : public std::enable_shared_from_this<PluginBackend> {
   struct Callbacks {
     std::function<void(uint64_t page, std::string message)> mPostToPage;
     std::function<void(std::string message)> mPostToAllPages;
+    // Exactly once per `PageMessage` request, always before `mStopped`
+    // (requests made after the stop excepted): the plugin's answer, or an
+    // error such as "busy" or "plugin stopped".
     std::function<
       void(uint64_t request, std::expected<std::string, std::string> reply)>
       mReply;
-    std::function<void(int32_t reason, std::string message)>
-      mStopped;// exactly once
+    // Exactly once, after every reply to a request made before it.
+    std::function<void(int32_t reason, std::string message)> mStopped;
   };
-  // Runs work on the owner's thread.
+  // Runs work on the owner's thread, in the order posted. Called concurrently
+  // from several threads (the worker, the plugin host's threads, and callers
+  // of `PageMessage`), so it must be thread-safe and must not block.
   using Post = std::function<void(std::function<void()>)>;
 
   // `host` must outlive the backend's stop.
@@ -85,7 +96,11 @@ class PluginBackend final : public std::enable_shared_from_this<PluginBackend> {
   std::deque<std::function<void()>> mQueue;
   bool mStopping = false;// no more work is queued
 
-  okb_plugin* mPlugin = nullptr;// worker thread only
+  // Worker thread only.
+  okb_plugin* mPlugin = nullptr;
+  std::shared_ptr<detail::PluginCallbackContext> mContext;
+  // Set if the plugin never started; reported once the queue is drained.
+  std::optional<std::pair<int32_t, std::string>> mNotStarted;
 };
 
 }// namespace OpenKneeboard

@@ -11,26 +11,67 @@
 #include <OpenKneeboard/dprint.hpp>
 #include <OpenKneeboard/utf8.hpp>
 
+#include <algorithm>
 #include <format>
 #include <thread>
+#include <unordered_set>
 
 #include <okb_plugin_ffi.h>
 
 namespace OpenKneeboard {
 
-namespace {
-
-// The C callbacks' `context`: heap-allocated, freed in `stopped`, or by
-// `Start` if the plugin never starts.
-struct CallbackContext {
+// Shared by the worker and the C callbacks.
+struct detail::PluginCallbackContext {
   std::string mID;
   PluginBackend::Post mPost;
   PluginBackend::Callbacks mCallbacks;
+
+  // Requests accepted by the host and not yet answered.
+  std::mutex mMutex;
+  std::unordered_set<uint64_t> mPending;
+  bool mStopped = false;
+
+  // False once `stopped` has run: the request will not be answered.
+  bool Accept(uint64_t request) {
+    std::unique_lock lock(mMutex);
+    if (mStopped) {
+      return false;
+    }
+    mPending.insert(request);
+    return true;
+  }
+
+  // False if `request` was already answered or failed by `stopped`.
+  bool Finish(uint64_t request) {
+    std::unique_lock lock(mMutex);
+    return mPending.erase(request) > 0;
+  }
+
+  void PostReply(uint64_t request, std::expected<std::string, std::string> r) {
+    mPost([f = mCallbacks.mReply, request, r = std::move(r)] {
+      if (f) {
+        f(request, r);
+      }
+    });
+  }
 };
 
-auto& Context(void* context) { return *static_cast<CallbackContext*>(context); }
+namespace {
 
-void OnPostToPage(void* context, uint64_t page, const char* text, size_t len) {
+using CallbackContext = detail::PluginCallbackContext;
+
+// The C callbacks' `context` is a heap `shared_ptr`, freed in `stopped`, or by
+// `Start` if the plugin never starts.
+using ContextHolder = std::shared_ptr<CallbackContext>;
+
+auto& Context(void* context) { return **static_cast<ContextHolder*>(context); }
+
+// noexcept: an exception must terminate rather than unwind into Rust frames.
+void OnPostToPage(
+  void* context,
+  uint64_t page,
+  const char* text,
+  size_t len) noexcept {
   auto& ctx = Context(context);
   ctx.mPost([f = ctx.mCallbacks.mPostToPage, page, m = std::string(text, len)] {
     if (f) {
@@ -39,7 +80,7 @@ void OnPostToPage(void* context, uint64_t page, const char* text, size_t len) {
   });
 }
 
-void OnPostToAllPages(void* context, const char* text, size_t len) {
+void OnPostToAllPages(void* context, const char* text, size_t len) noexcept {
   auto& ctx = Context(context);
   ctx.mPost([f = ctx.mCallbacks.mPostToAllPages, m = std::string(text, len)] {
     if (f) {
@@ -53,22 +94,39 @@ void OnPageReply(
   uint64_t request,
   bool ok,
   const char* text,
-  size_t len) {
+  size_t len) noexcept {
   auto& ctx = Context(context);
+  if (!ctx.Finish(request)) {
+    return;
+  }
   std::expected<std::string, std::string> reply {std::string(text, len)};
   if (!ok) {
     reply = std::unexpected(std::move(*reply));
   }
-  ctx.mPost([f = ctx.mCallbacks.mReply, request, reply = std::move(reply)] {
-    if (f) {
-      f(request, reply);
-    }
-  });
+  ctx.PostReply(request, std::move(reply));
 }
 
-void OnStopped(void* context, int32_t reason, const char* text, size_t len) {
+void OnStopped(
+  void* context,
+  int32_t reason,
+  const char* text,
+  size_t len) noexcept {
   // Nothing calls back after `stopped`.
-  const std::unique_ptr<CallbackContext> ctx(&Context(context));
+  const std::unique_ptr<ContextHolder> holder(
+    static_cast<ContextHolder*>(context));
+  const auto& ctx = *holder;
+  std::vector<uint64_t> pending;
+  {
+    std::unique_lock lock(ctx->mMutex);
+    ctx->mStopped = true;
+    pending.assign(ctx->mPending.begin(), ctx->mPending.end());
+    ctx->mPending.clear();
+  }
+  // `stopped` fails what is outstanding: answer it before `mStopped`.
+  std::ranges::sort(pending);
+  for (const auto request: pending) {
+    ctx->PostReply(request, std::unexpected("plugin stopped"));
+  }
   ctx->mPost(
     [f = ctx->mCallbacks.mStopped, reason, m = std::string(text, len)] {
       if (f) {
@@ -77,7 +135,11 @@ void OnStopped(void* context, int32_t reason, const char* text, size_t len) {
     });
 }
 
-void OnLog(void* context, int32_t level, const char* text, size_t len) {
+void OnLog(
+  void* context,
+  int32_t level,
+  const char* text,
+  size_t len) noexcept {
   const auto& id = Context(context).mID;
   const std::string_view message(text, len);
   if (level >= OKB_PLUGIN_LOG_WARN) {
@@ -119,12 +181,15 @@ void PluginBackend::PageMessage(
   std::string message) {
   const auto queued =
     Enqueue([this, page, request, message = std::move(message)] {
-      if (!mPlugin) {
+      if (!mContext || !mContext->Accept(request)) {
         PostReply(request, "plugin stopped");
         return;
       }
       const auto result = okb_plugin_page_message(
         mPlugin, page, request, message.data(), message.size());
+      if (result != OKB_PLUGIN_OK && !mContext->Finish(request)) {
+        return;// `stopped` has already failed it
+      }
       switch (result) {
         case OKB_PLUGIN_OK:
           return;// `page_reply` or `stopped` answers it
@@ -197,9 +262,15 @@ void PluginBackend::Run() {
     }
     work();
   }
+  if (mNotStarted) {
+    // After the replies to what was queued, as `stopped` would be.
+    PostStopped(mNotStarted->first, std::move(mNotStarted->second));
+    return;
+  }
   // Calls `stopped` before returning, if it has not run already.
   okb_plugin_stop(mPlugin);
   mPlugin = nullptr;
+  mContext.reset();
 }
 
 void PluginBackend::Start() {
@@ -209,12 +280,13 @@ void PluginBackend::Start() {
     stopping = mStopping;
   }
   if (stopping) {
-    PostStopped(OKB_PLUGIN_STOP_REQUESTED, "stopped before it started");
+    mNotStarted.emplace(OKB_PLUGIN_STOP_REQUESTED, "stopped before it started");
     return;
   }
 
   auto context =
-    std::make_unique<CallbackContext>(mSpec.mID, mPost, mCallbacks);
+    std::make_shared<CallbackContext>(mSpec.mID, mPost, mCallbacks);
+  auto holder = std::make_unique<ContextHolder>(context);
   const auto wasm = to_utf8(mSpec.mWasm);
   const auto dataDir = to_utf8(mSpec.mDataDir);
   const okb_plugin_spec spec {
@@ -228,7 +300,7 @@ void PluginBackend::Start() {
     .permissions_json_len = mSpec.mPermissionsJSON.size(),
   };
   const okb_plugin_callbacks callbacks {
-    .context = context.get(),
+    .context = holder.get(),
     .post_to_page = &OnPostToPage,
     .post_to_all_pages = &OnPostToAllPages,
     .page_reply = &OnPageReply,
@@ -241,10 +313,11 @@ void PluginBackend::Start() {
   okb_plugin_string_free(&error);
 
   if (mPlugin) {
-    context.release();// now owned by `OnStopped`
+    holder.release();// now owned by `OnStopped`
+    mContext = std::move(context);
     return;
   }
-  // No callback runs after a failed start; `context` frees itself.
+  // No callback runs after a failed start; `holder` frees itself.
   {
     std::unique_lock lock(mMutex);
     mStopping = true;
@@ -253,7 +326,7 @@ void PluginBackend::Start() {
     message = "the plugin failed to start";
   }
   dprint.Warning("[plugin {}] failed to start: {}", mSpec.mID, message);
-  PostStopped(StopStartFailed, std::move(message));
+  mNotStarted.emplace(StopStartFailed, std::move(message));
 }
 
 void PluginBackend::PostStopped(int32_t reason, std::string message) {

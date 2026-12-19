@@ -75,6 +75,7 @@ class Harness {
         .mStopped =
           [this](int32_t reason, std::string message) {
             Check();
+            mRepliesBeforeStopped = mReplies.size();
             mStopped.emplace_back(reason, std::move(message));
           },
       });
@@ -109,6 +110,7 @@ class Harness {
   std::vector<std::string> mAllPages;
   std::vector<Reply> mReplies;
   std::vector<std::pair<int32_t, std::string>> mStopped;
+  size_t mRepliesBeforeStopped {};
 
  private:
   struct Queue {
@@ -238,4 +240,41 @@ TEST(PluginBackend, CallbacksOnlyThroughPost) {
   ASSERT_TRUE(h.DrainUntil([&] { return !h.mReplies.empty(); }));
   EXPECT_EQ(h.mReplies.front().second, "queued");
   // ~Harness checks that no callback ran outside a drain, or off this thread.
+}
+
+// `stopped` fails what is outstanding; each request still gets one reply,
+// before `mStopped`.
+TEST(PluginBackend, FaultFailsPendingRequests) {
+  Harness h;
+  h.Start();
+  h.mBackend->PageMessage(1, 1, "spin");// stopped by the CPU budget
+  h.mBackend->PageMessage(1, 2, "echo:queued behind spin");
+  ASSERT_TRUE(h.DrainUntil([&] { return !h.mStopped.empty(); }));
+  h.mBackend->Stop();
+  h.DrainFor(500ms);
+  ASSERT_EQ(h.mStopped.size(), 1);
+  EXPECT_EQ(h.mStopped.front().first, OKB_PLUGIN_STOP_CPU_BUDGET);
+  ASSERT_EQ(h.mReplies.size(), 2);
+  EXPECT_EQ(h.mRepliesBeforeStopped, 2);
+  for (uint64_t i = 1; i <= 2; ++i) {
+    EXPECT_EQ(h.mReplies.at(i - 1).first, i);
+    EXPECT_FALSE(h.mReplies.at(i - 1).second.has_value());
+  }
+}
+
+TEST(PluginBackend, StopFailsPendingRequests) {
+  Harness h;
+  h.Start();
+  h.mBackend->PageMessage(1, 1, "spin");
+  h.mBackend->PageMessage(1, 2, "echo:queued behind spin");
+  h.mBackend->Stop();
+  ASSERT_TRUE(h.DrainUntil([&] { return !h.mStopped.empty(); }));
+  h.DrainFor(500ms);
+  ASSERT_EQ(h.mStopped.size(), 1);
+  ASSERT_EQ(h.mReplies.size(), 2);
+  EXPECT_EQ(h.mRepliesBeforeStopped, 2);
+  for (uint64_t i = 1; i <= 2; ++i) {
+    EXPECT_EQ(h.mReplies.at(i - 1).first, i);
+    EXPECT_FALSE(h.mReplies.at(i - 1).second.has_value());
+  }
 }
