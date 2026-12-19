@@ -9,6 +9,7 @@
 #include "ChromiumPageSource_RenderHandler.hpp"
 
 #include <OpenKneeboard/KneeboardState.hpp>
+#include <OpenKneeboard/PluginRuntime.hpp>
 #include <OpenKneeboard/TabletInfo.hpp>
 #include <OpenKneeboard/TabletInputAdapter.hpp>
 
@@ -185,6 +186,10 @@ ChromiumPageSource::Client::Client(
     mViewID(viewID) {
   mRenderHandler = new RenderHandler(pageSource);
   mShutdownEvent.reset(CreateEventW(nullptr, FALSE, FALSE, nullptr));
+  if (!pageSource->mSettings.mPluginID.empty()) {
+    mPluginID = pageSource->mSettings.mPluginID;
+    mPluginRuntime = pageSource->mKneeboard->GetPluginRuntime();
+  }
 }
 
 ChromiumPageSource::Client::~Client() {
@@ -200,6 +205,18 @@ void ChromiumPageSource::Client::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
   const FatalOnUncaughtExceptions exceptionBoundary;
   auto host = browser->GetHost();
   host->CloseDevTools();
+  if (!mPluginID.empty()) {
+    // The runtime is UI-thread only.
+    [](
+      winrt::apartment_context ui,
+      std::weak_ptr<PluginRuntime> weak,
+      int browserID) -> fire_and_forget {
+      co_await ui;
+      if (const auto runtime = weak.lock()) {
+        runtime->UnregisterPage(browserID);
+      }
+    }(mUIThread, mPluginRuntime, browser->GetIdentifier());
+  }
   mBrowser = nullptr;
   mRenderHandler = nullptr;
   SetEvent(mShutdownEvent.get());
@@ -239,6 +256,21 @@ void ChromiumPageSource::Client::OnRenderProcessTerminated(
 
 CefRefPtr<CefDisplayHandler> ChromiumPageSource::Client::GetDisplayHandler() {
   return this;
+}
+
+CefRefPtr<CefLoadHandler> ChromiumPageSource::Client::GetLoadHandler() {
+  return this;
+}
+
+void ChromiumPageSource::Client::OnLoadStart(
+  CefRefPtr<CefBrowser>,
+  CefRefPtr<CefFrame> frame,
+  TransitionType) {
+  // No always-on optional API exists: enable it for each new main-frame
+  // document, as a new JS context starts without it.
+  if (frame->IsMain() && !mPluginID.empty()) {
+    this->EnableJSAPI("PluginBackend");
+  }
 }
 
 CefRefPtr<CefRequestHandler> ChromiumPageSource::Client::GetRequestHandler() {
@@ -341,6 +373,7 @@ bool ChromiumPageSource::Client::OnProcessMessageReceived(
   IMPLEMENT_JS_API(SetPages)
   IMPLEMENT_JS_API(SetPreferredPixelSize)
   IMPLEMENT_JS_API(GetGraphicsTabletInfo)
+  IMPLEMENT_JS_API(SendToPluginBackend)
 #undef IMPLEMENT_JS_API
 
   return CefClient::OnProcessMessageReceived(browser, frame, process, message);
@@ -431,6 +464,41 @@ void ChromiumPageSource::Client::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
   browser->GetHost()->AddDevToolsMessageObserver(this);
   mBrowser = browser;
   mBrowserId = mBrowser->GetIdentifier();
+  if (!mPluginID.empty()) {
+    // The runtime is UI-thread only.
+    [](
+      winrt::apartment_context ui,
+      std::weak_ptr<PluginRuntime> weak,
+      std::string pluginID,
+      CefRefPtr<CefBrowser> browser) -> fire_and_forget {
+      co_await ui;
+      const auto runtime = weak.lock();
+      if (!runtime) {
+        co_return;
+      }
+      const auto browserID = browser->GetIdentifier();
+      runtime->RegisterPage(
+        pluginID,
+        browserID,
+        {
+          .mSendEvent =
+            [browser](std::string_view name, const nlohmann::json& detail) {
+              const auto frame = browser->GetMainFrame();
+              if (!frame) {
+                return;
+              }
+              auto message = CefProcessMessage::Create("okbEvent/apiEvent");
+              auto args = message->GetArgumentList();
+              args->SetString(0, CefString(name.data(), name.size()));
+              args->SetString(
+                1,
+                detail.dump(
+                  -1, ' ', false, nlohmann::json::error_handler_t::replace));
+              frame->SendProcessMessage(PID_RENDERER, message);
+            },
+        });
+    }(mUIThread, mPluginRuntime, mPluginID, browser);
+  }
 }
 
 CefRefPtr<CefBrowser> ChromiumPageSource::Client::GetBrowser() const {
@@ -936,6 +1004,29 @@ task<JSAPIResult> ChromiumPageSource::Client::GetGraphicsTabletInfo() {
     {"InputOrientation", orientation},
     {"SuggestedPixelSize", suggested},
   };
+}
+
+task<JSAPIResult> ChromiumPageSource::Client::SendToPluginBackend(
+  nlohmann::json message) {
+  // Also checked here: a page can call the native API without the shim.
+  if (mPluginID.empty() || !mBrowserId) {
+    co_return jsapi_error("This page has no plugin back end");
+  }
+  const auto pluginID = mPluginID;
+  const auto browserID = static_cast<uint64_t>(*mBrowserId);
+  const auto weak = mPluginRuntime;
+  co_await mUIThread;
+  const auto runtime = weak.lock();
+  if (!runtime) {
+    co_return jsapi_error("not running");
+  }
+  auto reply =
+    co_await runtime->SendToBackend(pluginID, browserID, std::move(message));
+  if (!reply) {
+    co_return std::unexpected {std::move(reply.error())};
+  }
+  // Wrapped, so a falsy reply such as `null` or `0` survives the shim.
+  co_return nlohmann::json {{"reply", std::move(*reply)}};
 }
 
 }// namespace OpenKneeboard

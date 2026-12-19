@@ -8,6 +8,7 @@
 
 #include <OpenKneeboard/APIEvent.hpp>
 #include <OpenKneeboard/Events.hpp>
+#include <OpenKneeboard/PluginBackendReply.hpp>
 #include <OpenKneeboard/PluginDcsEvents.hpp>
 #include <OpenKneeboard/PluginMission.hpp>
 
@@ -17,7 +18,11 @@
 
 #include <winrt/Microsoft.UI.Dispatching.h>
 
+#include <wil/resource.h>
+
 #include <cstdint>
+#include <expected>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -58,6 +63,20 @@ class PluginRuntime final : private EventReceiver,
 
   Event<std::string> evStatusChanged;// plugin ID
 
+  // A plugin tab's browser, which gets `pluginBackend*` events.
+  struct PageSink {
+    std::function<void(std::string_view name, const nlohmann::json& detail)>
+      mSendEvent;
+  };
+  void RegisterPage(std::string_view pluginID, uint64_t browserID, PageSink);
+  void UnregisterPage(uint64_t browserID);
+  // The plugin's reply, or "not running", "busy", "plugin stopped", the
+  // plugin's own error, or "plugin returned invalid JSON".
+  task<std::expected<nlohmann::json, std::string>> SendToBackend(
+    std::string_view pluginID,
+    uint64_t browserID,
+    nlohmann::json message);
+
  private:
   explicit PluginRuntime(KneeboardState*);
   void OnAPIEvent(const APIEvent&);
@@ -74,6 +93,31 @@ class PluginRuntime final : private EventReceiver,
   // Plugins stopped by a fault this mission, with the fault message.
   std::map<std::string, std::string, std::less<>> mStoppedThisMission;
   std::map<std::string, Status, std::less<>> mStatuses;
+
+  struct Page {
+    std::string mPluginID;
+    PageSink mSink;
+  };
+  std::map<uint64_t, Page> mPages;// keyed by browser ID
+  void SendPageEvent(
+    std::string_view pluginID,
+    std::string_view name,
+    const nlohmann::json& detail);
+
+  // Signaled once `mResult` is set.
+  struct PendingRequest {
+    wil::unique_event mDone {wil::EventOptions::ManualReset};
+    std::expected<nlohmann::json, std::string> mResult;
+  };
+  struct Pending {
+    uint64_t mBackendKey {};
+    std::shared_ptr<PendingRequest> mRequest;
+  };
+  // Keyed by a runtime-wide request ID, never reused. Each is resolved once,
+  // by whichever of its reply, `mStopped` or `DisposeAsync` comes first.
+  std::map<uint64_t, Pending> mPending;
+  uint64_t mNextRequestID {1};
+  void Resolve(uint64_t requestID, std::expected<nlohmann::json, std::string>);
 
   std::stop_source mStopTicks;
   std::optional<task<void>> mTicks;
@@ -99,6 +143,11 @@ class PluginRuntime final : private EventReceiver,
   void StartBackend(const Plugin&);
   void StopBackend(Backend&, std::string reason);
   void OnBackendStopped(uint64_t key, int32_t reason, std::string message);
+  void PushPages(std::string_view pluginID);
+  void OnBackendMessage(
+    uint64_t key,
+    std::optional<uint64_t> browserID,
+    std::string message);
 #endif
 };
 

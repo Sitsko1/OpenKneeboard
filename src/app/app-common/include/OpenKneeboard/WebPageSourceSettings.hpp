@@ -25,6 +25,9 @@ struct WebPageSourceSettings {
 
   ///// NOT SAVED - JUST FOR INTERNAL USE (e.g. PluginTab) /////
   std::unordered_map<std::string, std::filesystem::path> mVirtualHosts;
+  // Set for a plugin with a component and `UITab`: its pages get the
+  // `PluginBackend` JS API.
+  std::string mPluginID;
 
   constexpr bool operator==(const WebPageSourceSettings&) const noexcept =
     default;

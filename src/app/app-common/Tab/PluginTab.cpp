@@ -149,6 +149,9 @@ task<void> PluginTab::Load() {
           vhost,
           path);
       }
+      if (plugin.HasComponent() && plugin.mPermissions.mUITab) {
+        settings.mPluginID = plugin.mID;
+      }
 
       mDelegate = co_await ChromiumPageSource::Create(
         mDXResources, mKneeboard, WebPageSourceKind::Plugin, settings);

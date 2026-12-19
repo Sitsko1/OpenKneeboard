@@ -15,6 +15,7 @@
 
 #include <OpenKneeboard/dprint.hpp>
 #include <OpenKneeboard/task/resume_after.hpp>
+#include <OpenKneeboard/task/resume_on_signal.hpp>
 #include <OpenKneeboard/utf8.hpp>
 
 #include <chrono>
@@ -62,8 +63,92 @@ task<void> PluginRuntime::DisposeAsync() {
     }
   }
 #endif
+  // Their replies may still come, but nothing waits for them now.
+  const auto pending =
+    mPending | std::views::keys | std::ranges::to<std::vector<uint64_t>>();
+  for (const auto id: pending) {
+    Resolve(id, std::unexpected {std::string {"plugin stopped"}});
+  }
   mStopTicks.request_stop();
   co_await std::move(mTicks).value();
+}
+
+void PluginRuntime::RegisterPage(
+  std::string_view pluginID,
+  uint64_t browserID,
+  PageSink sink) {
+  mPages.insert_or_assign(
+    browserID, Page {std::string {pluginID}, std::move(sink)});
+#ifdef _WIN64
+  PushPages(pluginID);
+  if (FindRunning(pluginID)) {
+    mPages.at(browserID).mSink.mSendEvent(
+      "pluginBackendStarted", nlohmann::json::object());
+  }
+#endif
+}
+
+void PluginRuntime::UnregisterPage(uint64_t browserID) {
+  const auto it = mPages.find(browserID);
+  if (it == mPages.end()) {
+    return;
+  }
+  const auto pluginID = std::move(it->second.mPluginID);
+  mPages.erase(it);
+#ifdef _WIN64
+  PushPages(pluginID);
+#endif
+}
+
+task<std::expected<nlohmann::json, std::string>> PluginRuntime::SendToBackend(
+  std::string_view pluginID,
+  uint64_t browserID,
+  nlohmann::json message) {
+  std::shared_ptr<PendingRequest> request;
+#ifdef _WIN64
+  for (auto& [key, backend]: mBackends) {
+    if (backend.mPluginID != pluginID || backend.mStopReason) {
+      continue;
+    }
+    const auto id = mNextRequestID++;
+    request = std::make_shared<PendingRequest>();
+    mPending.emplace(id, Pending {key, request});
+    backend.mHandle->PageMessage(
+      browserID,
+      id,
+      message.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+    break;
+  }
+#endif
+  if (!request) {
+    co_return std::unexpected {std::string {"not running"}};
+  }
+  co_await resume_on_signal(request->mDone.get());
+  co_return std::move(request->mResult);
+}
+
+void PluginRuntime::Resolve(
+  uint64_t requestID,
+  std::expected<nlohmann::json, std::string> result) {
+  const auto it = mPending.find(requestID);
+  if (it == mPending.end()) {
+    return;// already resolved: a reply after `mStopped` or `DisposeAsync`
+  }
+  const auto request = std::move(it->second.mRequest);
+  mPending.erase(it);
+  request->mResult = std::move(result);
+  request->mDone.SetEvent();
+}
+
+void PluginRuntime::SendPageEvent(
+  std::string_view pluginID,
+  std::string_view name,
+  const nlohmann::json& detail) {
+  for (auto& page: mPages | std::views::values) {
+    if (page.mPluginID == pluginID) {
+      page.mSink.mSendEvent(name, detail);
+    }
+  }
 }
 
 PluginRuntime::Status PluginRuntime::GetStatus(
@@ -262,11 +347,25 @@ void PluginRuntime::StartBackend(const Plugin& plugin) {
   // Every callback runs on the UI thread, through `post`.
   const std::weak_ptr<PluginRuntime> weak = weak_from_this();
   PluginBackend::Callbacks callbacks {
-    // ponytail: no page routing yet; Task 7 wires these three to the
-    // plugin's pages. Replies can still arrive after `mStopped`.
-    .mPostToPage = [](uint64_t, std::string) {},
-    .mPostToAllPages = [](std::string) {},
-    .mReply = [](uint64_t, std::expected<std::string, std::string>) {},
+    .mPostToPage =
+      [weak, key](uint64_t page, std::string message) {
+        if (const auto self = weak.lock()) {
+          self->OnBackendMessage(key, page, std::move(message));
+        }
+      },
+    .mPostToAllPages =
+      [weak, key](std::string message) {
+        if (const auto self = weak.lock()) {
+          self->OnBackendMessage(key, std::nullopt, std::move(message));
+        }
+      },
+    // Can still arrive after `mStopped`; `Resolve` ignores those.
+    .mReply =
+      [weak](uint64_t request, std::expected<std::string, std::string> reply) {
+        if (const auto self = weak.lock()) {
+          self->Resolve(request, ParseBackendReply(std::move(reply)));
+        }
+      },
     .mStopped =
       [weak, key](int32_t reason, std::string message) {
         if (const auto self = weak.lock()) {
@@ -282,7 +381,6 @@ void PluginRuntime::StartBackend(const Plugin& plugin) {
       handle->DcsEvent(std::move(event));
     }
   }
-  handle->SetPages({});// Task 7: the plugin's registered pages
   dprint("[plugin {}] starting back end", plugin.mID);
   mBackends.emplace(
     key,
@@ -291,6 +389,51 @@ void PluginRuntime::StartBackend(const Plugin& plugin) {
       .mHandle = std::move(handle),
       .mSimDcsRead = plugin.mPermissions.mSimDcsRead,
     });
+  PushPages(plugin.mID);
+  SendPageEvent(plugin.mID, "pluginBackendStarted", nlohmann::json::object());
+}
+
+void PluginRuntime::PushPages(std::string_view pluginID) {
+  const auto backend = FindRunning(pluginID);
+  if (!backend) {
+    return;
+  }
+  std::vector<uint64_t> pages;
+  for (auto&& [id, page]: mPages) {
+    if (page.mPluginID == pluginID) {
+      pages.push_back(id);
+    }
+  }
+  backend->mHandle->SetPages(std::move(pages));
+}
+
+void PluginRuntime::OnBackendMessage(
+  uint64_t key,
+  std::optional<uint64_t> browserID,
+  std::string message) {
+  const auto it = mBackends.find(key);
+  if (it == mBackends.end()) {
+    return;
+  }
+  const auto& pluginID = it->second.mPluginID;
+  auto detail = nlohmann::json::parse(message, nullptr, false);
+  if (detail.is_discarded()) {
+    dprint.Warning(
+      "[plugin {}] message to its pages is not valid JSON; sending it as a "
+      "string",
+      pluginID);
+    detail = std::move(message);
+  }
+  if (!browserID) {
+    SendPageEvent(pluginID, "pluginBackendMessage", detail);
+    return;
+  }
+  // Only to a page of this plugin.
+  if (
+    const auto page = mPages.find(*browserID);
+    page != mPages.end() && page->second.mPluginID == pluginID) {
+    page->second.mSink.mSendEvent("pluginBackendMessage", detail);
+  }
 }
 
 void PluginRuntime::StopBackend(Backend& backend, std::string reason) {
@@ -309,7 +452,20 @@ void PluginRuntime::OnBackendStopped(
   }
   auto backend = std::move(it->second);
   mBackends.erase(it);
+  // Requests it never answered; a late reply is ignored.
+  const auto unanswered = mPending
+    | std::views::filter([key](const auto& pair) {
+                            return pair.second.mBackendKey == key;
+                          })
+    | std::views::keys | std::ranges::to<std::vector<uint64_t>>();
+  for (const auto id: unanswered) {
+    Resolve(id, std::unexpected {std::string {"plugin stopped"}});
+  }
   if (backend.mStopReason) {
+    SendPageEvent(
+      backend.mPluginID,
+      "pluginBackendStopped",
+      {{"reason", *backend.mStopReason}, {"message", ""}});
     dprint(
       "[plugin {}] back end stopped ({})",
       backend.mPluginID,
@@ -332,6 +488,10 @@ void PluginRuntime::OnBackendStopped(
     message);
   mStoppedThisMission.insert_or_assign(backend.mPluginID, message);
   SetStatus(backend.mPluginID, {State::Stopped, message});
+  SendPageEvent(
+    backend.mPluginID,
+    "pluginBackendStopped",
+    {{"reason", "fault"}, {"message", message}});
 }
 #endif
 

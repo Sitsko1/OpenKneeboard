@@ -33,4 +33,32 @@ declare namespace OpenKneeboard {
     interface APIEventsMap {
         "plugin/tab/customAction": PageChangedEvent,
     }
+
+    /* Only for a plugin with a component and the `UITab` permission. */
+    interface PluginBackendMessageEvent extends CustomEvent {
+        /* The message parsed as JSON; the raw string if it isn't valid JSON. */
+        detail: any;
+    }
+    interface PluginBackendStartedEvent extends CustomEvent {
+        detail: {};
+    }
+    interface PluginBackendStoppedEvent extends CustomEvent {
+        detail: {
+            reason: "missionEnded" | "removed" | "appExit" | "fault",
+            /* The fault text, or empty. */
+            message: string,
+        }
+    }
+    interface APIEventsMap {
+        pluginBackendMessage: PluginBackendMessageEvent,
+        pluginBackendStarted: PluginBackendStartedEvent,
+        pluginBackendStopped: PluginBackendStoppedEvent,
+    }
+
+    export interface API {
+        /* Resolves with the back end's reply; rejects with "not running",
+         * "busy", "plugin stopped", "plugin returned invalid JSON", or the
+         * plugin's own error. */
+        SendToPluginBackend?(message: any): Promise<any>;
+    }
 }

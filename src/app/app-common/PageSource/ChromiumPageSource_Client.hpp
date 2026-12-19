@@ -12,6 +12,8 @@
 
 namespace OpenKneeboard {
 
+class PluginRuntime;
+
 struct ExperimentalFeature {
   std::string mName;
   uint64_t mVersion {};
@@ -22,6 +24,7 @@ struct ExperimentalFeature {
 class ChromiumPageSource::Client final : public CefClient,
                                          public CefLifeSpanHandler,
                                          public CefDisplayHandler,
+                                         public CefLoadHandler,
                                          public CefRequestHandler,
                                          public CefResourceRequestHandler,
                                          public CefDevToolsMessageObserver
@@ -51,6 +54,7 @@ class ChromiumPageSource::Client final : public CefClient,
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override;
   CefRefPtr<CefRenderHandler> GetRenderHandler() override;
   CefRefPtr<CefDisplayHandler> GetDisplayHandler() override;
+  CefRefPtr<CefLoadHandler> GetLoadHandler() override;
   CefRefPtr<CefRequestHandler> GetRequestHandler() override;
 
   CefRefPtr<RenderHandler> GetRenderHandlerSubclass();
@@ -100,6 +104,8 @@ class ChromiumPageSource::Client final : public CefClient,
   void OnTitleChange(CefRefPtr<CefBrowser>, const CefString& title) override;
   void OnAfterCreated(CefRefPtr<CefBrowser> browser) override;
   void OnBeforeClose(CefRefPtr<CefBrowser> browser) override;
+  void OnLoadStart(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, TransitionType)
+    override;
 
   CefRefPtr<CefBrowser> GetBrowser() const;
   std::optional<int> GetBrowserID() const;
@@ -127,6 +133,10 @@ class ChromiumPageSource::Client final : public CefClient,
   CefRefPtr<CefBrowser> mBrowser;
   CefRefPtr<RenderHandler> mRenderHandler;
   std::optional<int> mBrowserId;
+
+  // Set for a plugin with a component and `UITab`; fixed after construction.
+  std::string mPluginID;
+  std::weak_ptr<PluginRuntime> mPluginRuntime;
 
   PageID mCurrentPage;
 
@@ -158,5 +168,6 @@ class ChromiumPageSource::Client final : public CefClient,
   task<JSAPIResult> SendMessageToPeers(nlohmann::json message);
   task<JSAPIResult> RequestPageChange(nlohmann::json);
   task<JSAPIResult> GetGraphicsTabletInfo();
+  task<JSAPIResult> SendToPluginBackend(nlohmann::json message);
 };
 }// namespace OpenKneeboard

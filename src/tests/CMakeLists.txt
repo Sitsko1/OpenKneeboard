@@ -48,6 +48,7 @@ add_executable(
   ../app/app-common/AppSettings.cpp
   ../app/app-common/Plugin.cpp
   ../app/app-common/PluginApproval.cpp
+  ../app/app-common/PluginBackendReply.cpp
   ../app/app-common/PluginDcsEvents.cpp
   ../app/app-common/PluginInstallText.cpp
   ../app/app-common/PluginMission.cpp

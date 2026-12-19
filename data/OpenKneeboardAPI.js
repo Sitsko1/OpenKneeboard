@@ -113,6 +113,11 @@ class OpenKneeboardAPI extends EventTarget {
         return this.#AsyncRequest("SendMessageToPeers", { message });
     }
 
+    async #SendToPluginBackend(message) {
+        // Wrapped natively, so a falsy reply survives `asyncRequest`.
+        return (await this.#AsyncRequest("SendToPluginBackend", message)).reply;
+    }
+
     #ActivateAPI(api) {
         switch (api) {
             case "GraphicsTabletInfo":
@@ -120,6 +125,9 @@ class OpenKneeboardAPI extends EventTarget {
                 return;
             case "SetCursorEventsMode":
                 this.SetCursorEventsMode = this.#SetCursorEventsMode;
+                return;
+            case "PluginBackend":
+                this.SendToPluginBackend = this.#SendToPluginBackend;
                 return;
             case "PageBasedContentWithRequestPageChange":
                 this.RequestPageChange = this.#RequestPageChange;
