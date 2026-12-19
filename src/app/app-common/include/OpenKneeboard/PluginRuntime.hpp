@@ -94,6 +94,8 @@ class PluginRuntime final : private EventReceiver,
   std::shared_ptr<okb_plugin_host> mHost;
 
   Backend* FindRunning(std::string_view pluginID);
+  // Running or still stopping.
+  bool HasBackend(std::string_view pluginID) const;
   void StartBackend(const Plugin&);
   void StopBackend(Backend&, std::string reason);
   void OnBackendStopped(uint64_t key, int32_t reason, std::string message);

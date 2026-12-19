@@ -15,6 +15,7 @@
 
 #include <OpenKneeboard/dprint.hpp>
 #include <OpenKneeboard/task/resume_after.hpp>
+#include <OpenKneeboard/utf8.hpp>
 
 #include <chrono>
 #include <ranges>
@@ -77,6 +78,13 @@ void PluginRuntime::OnTabReloaded(std::string_view pluginID) {
     it != mStoppedThisMission.end()) {
     mStoppedThisMission.erase(it);
   }
+#ifdef _WIN64
+  // Restart it, so a reloaded tab gets the installed component; the new
+  // instance starts once this one has stopped.
+  if (const auto backend = FindRunning(pluginID)) {
+    StopBackend(*backend, "removed");
+  }
+#endif
   Reschedule();
 }
 
@@ -108,6 +116,9 @@ void PluginRuntime::OnMissionChange(PluginMission::Change change) {
     case Started:
       break;
     case Restarted:
+      // A new mission. The cache is kept: the hook sends the new mission's
+      // Mission/Terrain/Aircraft/Bullseye before SimulationStart.
+      mStoppedThisMission.clear();
 #ifdef _WIN64
       for (auto& backend: mBackends | std::views::values) {
         if (!backend.mStopReason) {
@@ -161,8 +172,10 @@ void PluginRuntime::Reschedule() {
       StopBackend(backend, mMission.IsRunning() ? "removed" : "missionEnded");
     }
   }
+  // Never two instances at once: one still stopping holds the data directory.
+  // Its `mStopped` reschedules, which starts the new one.
   for (const auto& plugin: installed) {
-    if (schedule.mRun.contains(plugin.mID) && !FindRunning(plugin.mID)) {
+    if (schedule.mRun.contains(plugin.mID) && !HasBackend(plugin.mID)) {
       StartBackend(plugin);
     }
   }
@@ -217,6 +230,11 @@ PluginRuntime::Backend* PluginRuntime::FindRunning(std::string_view pluginID) {
     }
   }
   return nullptr;
+}
+
+bool PluginRuntime::HasBackend(std::string_view pluginID) const {
+  return std::ranges::contains(
+    mBackends | std::views::values, pluginID, &Backend::mPluginID);
 }
 
 void PluginRuntime::StartBackend(const Plugin& plugin) {
@@ -296,13 +314,16 @@ void PluginRuntime::OnBackendStopped(
       "[plugin {}] back end stopped ({})",
       backend.mPluginID,
       *backend.mStopReason);
+    // Starts a replacement that waited for this instance to stop. Never
+    // loops: it starts only what the schedule still wants.
+    Reschedule();
     return;
   }
 
   // Not requested: a fault. The worker keeps the handle until `Stop()`.
   backend.mHandle->Stop();
   if (message.empty()) {
-    message = std::format("stop code {}", reason);
+    message = std::format(_("stop code {}"), reason);
   }
   dprint.Warning(
     "[plugin {}] back end stopped on a fault ({}): {}",
