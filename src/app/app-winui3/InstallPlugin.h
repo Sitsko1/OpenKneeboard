@@ -23,10 +23,19 @@
 namespace OpenKneeboard {
 
 class KneeboardState;
+struct Plugin;
 
 task<void> InstallPlugin(
   audited_weak_ptr<KneeboardState>,
   winrt::Microsoft::UI::Xaml::XamlRoot,
   const wchar_t* const commandLine);
+
+// Shows the same permission text as install; on confirm stores the approval
+// (mPluginApprovals[plugin.mID] = plugin.mPermissions), saves settings and
+// calls GetPluginRuntime()->Reschedule(). Returns whether the user approved.
+task<bool> ApprovePluginPermissions(
+  winrt::Microsoft::UI::Xaml::XamlRoot,
+  KneeboardState*,
+  const Plugin&);
 
 }// namespace OpenKneeboard

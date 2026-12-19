@@ -11,6 +11,7 @@
 // clang-format on
 
 #include "Globals.h"
+#include "InstallPlugin.h"
 
 #include <OpenKneeboard/CreateTabActions.hpp>
 #include <OpenKneeboard/CursorEvent.hpp>
@@ -23,6 +24,9 @@
 #include <OpenKneeboard/IToolbarItemWithVisibility.hpp>
 #include <OpenKneeboard/KneeboardState.hpp>
 #include <OpenKneeboard/KneeboardView.hpp>
+#include <OpenKneeboard/PluginRuntime.hpp>
+#include <OpenKneeboard/PluginStore.hpp>
+#include <OpenKneeboard/PluginTab.hpp>
 #include <OpenKneeboard/TabView.hpp>
 #include <OpenKneeboard/ToolbarAction.hpp>
 #include <OpenKneeboard/ToolbarSeparator.hpp>
@@ -107,6 +111,12 @@ TabPage::TabPage() {
   mErrorRenderer = std::make_unique<D2DErrorRenderer>(mDXR);
 
   this->InitializePointerSource();
+  ApprovalBar().Message(
+    to_hstring(_("This plugin needs your approval before it can run.")));
+  ApproveButton().Content(box_value(to_hstring(_("Approve…"))));
+  AddEventListener(
+    mKneeboard->GetPluginRuntime()->evStatusChanged,
+    [this](const std::string&) { this->UpdateApprovalBar(); });
   AddEventListener(
     mKneeboard->evFrameTimerPreEvent,
     {
@@ -383,6 +393,44 @@ void TabPage::SetTab(const std::shared_ptr<TabView>& state) {
   this->PaintLater();
 
   this->UpdateToolbar();
+  this->UpdateApprovalBar();
+}
+
+void TabPage::UpdateApprovalBar() {
+  mApprovalPlugin.reset();
+  if (mTabView) {
+    const auto tab = std::dynamic_pointer_cast<PluginTab>(
+      mTabView->GetRootTab().lock());
+    if (tab) {
+      for (auto&& plugin: mKneeboard->GetPluginStore()->GetPlugins()) {
+        const auto found = std::ranges::any_of(
+          plugin.mTabTypes, [id = tab->GetPluginTabTypeID()](auto& type) {
+            return type.mID == id;
+          });
+        if (
+          found
+          && mKneeboard->GetPluginRuntime()->GetStatus(plugin.mID).mState
+            == PluginRuntime::State::ApprovalNeeded) {
+          mApprovalPlugin = plugin;
+          break;
+        }
+      }
+    }
+  }
+  ApprovalBar().IsOpen(mApprovalPlugin.has_value());
+}
+
+OpenKneeboard::fire_and_forget TabPage::OnApproveClick(
+  const IInspectable&,
+  const RoutedEventArgs&) {
+  if (!mApprovalPlugin) {
+    co_return;
+  }
+  // Copy: the bar may update (and clear the member) while the dialog is open
+  const auto plugin = *mApprovalPlugin;
+  co_await mUIThread;
+  co_await ApprovePluginPermissions(
+    this->XamlRoot(), mKneeboard.get(), plugin);
 }
 
 OpenKneeboard::fire_and_forget TabPage::UpdateToolbar() {

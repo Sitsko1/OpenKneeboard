@@ -10,11 +10,13 @@
 #include <OpenKneeboard/CursorEvent.hpp>
 #include <OpenKneeboard/DXResources.hpp>
 #include <OpenKneeboard/Events.hpp>
+#include <OpenKneeboard/Plugin.hpp>
 #include <OpenKneeboard/Pixels.hpp>
 #include <OpenKneeboard/TabView.hpp>
 #include <OpenKneeboard/ThreadGuard.hpp>
 
 #include <memory>
+#include <optional>
 #include <mutex>
 #include <queue>
 #include <vector>
@@ -59,6 +61,9 @@ struct TabPage : TabPageT<TabPage>, EventReceiver {
     const IInspectable&,
     const SizeChangedEventArgs&) noexcept;
   void OnPointerEvent(const IInspectable&, const PointerEventArgs&) noexcept;
+  OpenKneeboard::fire_and_forget OnApproveClick(
+    const IInspectable&,
+    const RoutedEventArgs&);
 
   task<void> PaintNow(
     std::source_location loc = std::source_location::current()) noexcept;
@@ -84,6 +89,9 @@ struct TabPage : TabPageT<TabPage>, EventReceiver {
   void EnqueuePointerPoint(const PointerPoint&);
   void EnqueueCursorEvent(const CursorEvent&);
   void FlushCursorEvents();
+
+  void UpdateApprovalBar();
+  std::optional<Plugin> mApprovalPlugin;
 
   void SetTab(const std::shared_ptr<TabView>&);
   OpenKneeboard::fire_and_forget UpdateToolbar();

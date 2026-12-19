@@ -21,6 +21,7 @@
 #include <OpenKneeboard/PluginApproval.hpp>
 #include <OpenKneeboard/PluginComponentValidate.hpp>
 #include <OpenKneeboard/PluginInstallText.hpp>
+#include <OpenKneeboard/PluginRuntime.hpp>
 #include <OpenKneeboard/PluginStore.hpp>
 #include <OpenKneeboard/PluginTab.hpp>
 #include <OpenKneeboard/TabsList.hpp>
@@ -305,6 +306,15 @@ static PluginInstallAction GetPluginInstallAction(
   return PluginInstallAction::Update;
 }
 
+static std::string PermissionDialogText(
+  const std::string& header,
+  const Plugin::Permissions& permissions) {
+  if (PermissionLines(permissions).empty()) {
+    return "\n\n" + DescribePermissions(permissions);
+  }
+  return std::format("\n\n{}\n{}", header, DescribePermissions(permissions));
+}
+
 static task<void> InstallPlugin(
   audited_weak_ptr<KneeboardState> weakKneeboard,
   XamlRoot xamlRoot,
@@ -448,19 +458,14 @@ static task<void> InstallPlugin(
         _("Do you want to install the plugin '{}'?"),
         displayName);
       if (plugin.HasComponent()) {
-        const auto lines = PermissionLines(plugin.mPermissions);
         if (!displayAuthor.empty()) {
           text = std::format(
             _("Do you want to install the plugin '{}' by {}?"),
             displayName,
             displayAuthor);
         }
-        text += lines.empty()
-          ? "\n\n" + DescribePermissions(plugin.mPermissions)
-          : std::format(
-              "\n\n{}\n{}",
-              _("This plugin will be able to:"),
-              DescribePermissions(plugin.mPermissions));
+        text += PermissionDialogText(
+          _("This plugin will be able to:"), plugin.mPermissions);
       }
       dialog.Content(winrt::box_value(to_hstring(text)));
       dialog.PrimaryButtonText(_(L"Install"));
@@ -484,10 +489,8 @@ static task<void> InstallPlugin(
         displayName,
         displayVersion);
       if (plugin.HasComponent() && !PermissionLines(newPermissions).empty()) {
-        text += std::format(
-          "\n\n{}\n{}",
-          _("This update also asks to:"),
-          DescribePermissions(newPermissions));
+        text += PermissionDialogText(
+          _("This update also asks to:"), newPermissions);
       }
       dialog.Content(winrt::box_value(to_hstring(text)));
       dialog.PrimaryButtonText(_(L"Update"));
@@ -911,4 +914,34 @@ task<void> InstallPlugin(
 
   co_return;
 }
+task<bool> ApprovePluginPermissions(
+  XamlRoot xamlRoot,
+  KneeboardState* kneeboard,
+  const Plugin& plugin) {
+  ContentDialog dialog;
+  dialog.XamlRoot(xamlRoot);
+  dialog.Title(winrt::box_value(to_hstring(_(L"Approve Plugin?"))));
+  dialog.Content(
+    winrt::box_value(to_hstring(
+      std::format(
+        _("Do you want to allow the plugin '{}' to run?"),
+        PluginDisplayText(plugin.mMetadata.mPluginName))
+      + PermissionDialogText(
+        _("This plugin will be able to:"), plugin.mPermissions))));
+  dialog.PrimaryButtonText(_(L"Approve"));
+  dialog.CloseButtonText(_(L"Cancel"));
+  dialog.DefaultButton(ContentDialogButton::Close);
+
+  if (co_await dialog.ShowAsync() != ContentDialogResult::Primary) {
+    co_return false;
+  }
+
+  auto settings = kneeboard->GetAppSettings();
+  settings.mPluginApprovals[plugin.mID] = plugin.mPermissions;
+  co_await kneeboard->SetAppSettings(settings);
+  // Saving settings doesn't reschedule plugins
+  kneeboard->GetPluginRuntime()->Reschedule();
+  co_return true;
+}
+
 }// namespace OpenKneeboard
