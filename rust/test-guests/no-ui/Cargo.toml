@@ -1,0 +1,12 @@
+[package]
+name = "no-ui"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# Newest stable on crates.io at the time of writing: 0.64.1.
+wit-bindgen = "=0.64.1"

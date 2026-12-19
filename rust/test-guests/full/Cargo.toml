@@ -1,0 +1,13 @@
+[package]
+name = "full"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wit-bindgen = "=0.64.1"
+# wasi:http bindings (outgoing-handler); newest 0.14.x.
+wasi = "0.14.7"

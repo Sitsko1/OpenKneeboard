@@ -1,0 +1,20 @@
+[package]
+name = "okb-plugin-ffi"
+version = "0.1.0"
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+# C ABI over okb-plugin-host, shipped as OpenKneeboard-PluginHost.dll and loaded
+# only by the app. A cdylib, not a staticlib: the app already links okb-ffi as a
+# staticlib, and two Rust staticlibs in one MSVC link clash. x64 only.
+[lib]
+crate-type = ["cdylib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+okb-plugin-host = { path = "../okb-plugin-host" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

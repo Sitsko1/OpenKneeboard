@@ -12,6 +12,8 @@
 
 #include <OpenKneeboard/json.hpp>
 
+#include <filesystem>
+#include <optional>
 #include <string>
 #include <variant>
 #include <vector>
@@ -75,9 +77,36 @@ struct Plugin {
     bool operator==(const TabType&) const noexcept = default;
   };
 
+  // v2.json only: a WebAssembly component. `mPath` is stored as given
+  // (relative to the plugin directory).
+  struct Component {
+    std::string mPath;
+
+    bool operator==(const Component&) const noexcept = default;
+  };
+
+  struct Permissions {
+    struct NetHttp {
+      std::vector<std::string> mHosts;
+
+      bool operator==(const NetHttp&) const noexcept = default;
+    };
+
+    bool mUITab {false};
+    bool mStoragePluginDir {false};
+    std::optional<NetHttp> mNetHttp;
+    bool mSimDcsRead {false};
+
+    bool operator==(const Permissions&) const noexcept = default;
+  };
+
   std::string mID;
   Metadata mMetadata;
   std::vector<TabType> mTabTypes;
+  std::optional<Component> mComponent;
+  Permissions mPermissions;
+
+  bool HasComponent() const noexcept { return mComponent.has_value(); }
 
   std::string GetIDHash() const noexcept;
   std::filesystem::path mJSONPath;
@@ -86,5 +115,12 @@ struct Plugin {
 };
 
 OPENKNEEBOARD_DECLARE_SPARSE_JSON(Plugin);
+OPENKNEEBOARD_DECLARE_SPARSE_JSON(Plugin::Permissions::NetHttp);
+OPENKNEEBOARD_DECLARE_SPARSE_JSON(Plugin::Permissions);
+
+/// The object `okb_plugin_start`/`okb_plugin_validate` expect as
+/// `permissions_json`: `UITab`, `StoragePluginDir`, `SimDcsRead` always
+/// present; `NetHttp: { Hosts }` present only when granted.
+nlohmann::json ToHostPermissionsJSON(const Plugin::Permissions&);
 
 }// namespace OpenKneeboard
