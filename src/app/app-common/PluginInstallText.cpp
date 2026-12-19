@@ -207,8 +207,9 @@ std::pair<std::optional<char32_t>, size_t> DecodeUTF8(std::string_view s) {
 }
 
 bool IsHiddenOrControl(char32_t c) {
+  // U+2028/U+2029 are line and paragraph separators: forced line breaks.
   return c < 0x20 || (c >= 0x7F && c <= 0x9F) || (c >= 0x200B && c <= 0x200F)
-    || (c >= 0x202A && c <= 0x202E) || (c >= 0x2066 && c <= 0x2069)
+    || (c >= 0x2028 && c <= 0x202E) || (c >= 0x2066 && c <= 0x2069)
     || c == 0xFEFF;
 }
 
