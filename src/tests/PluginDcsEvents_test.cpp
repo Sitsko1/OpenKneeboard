@@ -7,15 +7,14 @@
 #include <OpenKneeboard/DCSEvents.hpp>
 #include <OpenKneeboard/PluginDcsEvents.hpp>
 
-#include <nlohmann/json.hpp>
-
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 
 using namespace OpenKneeboard;
 using DCSEvents::EVT_SELF_DATA;
 
 TEST(PluginDcsEvents, ForwardsAllowListedNamesWithoutPrefix) {
-  for (const char* name :
+  for (const char* name:
        {"Aircraft",
         "Terrain",
         "SelfData",
@@ -34,7 +33,7 @@ TEST(PluginDcsEvents, ForwardsAllowListedNamesWithoutPrefix) {
 }
 
 TEST(PluginDcsEvents, DropsPathsAndUnknown) {
-  for (const char* name :
+  for (const char* name:
        {"dcs/InstallPath",
         "dcs/SavedGamesPath",
         "dcs/SimulationStop",
@@ -47,12 +46,21 @@ TEST(PluginDcsEvents, DropsPathsAndUnknown) {
 }
 
 TEST(PluginDcsEvents, WrapsPlainStrings) {
-  EXPECT_EQ(ToPluginDcsEvent("dcs/Aircraft", "F-16C_50")->mPayload, "\"F-16C_50\"");
-  EXPECT_EQ(ToPluginDcsEvent("dcs/Terrain", "Caucasus")->mPayload, "\"Caucasus\"");
+  EXPECT_EQ(
+    ToPluginDcsEvent("dcs/Aircraft", "F-16C_50")->mPayload, "\"F-16C_50\"");
+  EXPECT_EQ(
+    ToPluginDcsEvent("dcs/Terrain", "Caucasus")->mPayload, "\"Caucasus\"");
   const auto tricky = R"(a"b\c)";
   EXPECT_EQ(
     nlohmann::json::parse(ToPluginDcsEvent("dcs/Aircraft", tricky)->mPayload),
     tricky);
+}
+
+TEST(PluginDcsEvents, InvalidUtf8DoesNotThrow) {
+  std::optional<PluginDcsEvent> e;
+  ASSERT_NO_THROW(e = ToPluginDcsEvent("dcs/Aircraft", "Op\xE9ration"));
+  ASSERT_TRUE(e.has_value());
+  EXPECT_TRUE(nlohmann::json::parse(e->mPayload).is_string());
 }
 
 TEST(PluginDcsEvents, MissionIsFileNameOnly) {
@@ -61,7 +69,8 @@ TEST(PluginDcsEvents, MissionIsFileNameOnly) {
       "dcs/Mission", R"(C:\Users\x\Saved Games\DCS\Missions\Op Red.miz)")
       ->mPayload,
     "\"Op Red.miz\"");
-  EXPECT_EQ(ToPluginDcsEvent("dcs/Mission", "/a/b/c.miz")->mPayload, "\"c.miz\"");
+  EXPECT_EQ(
+    ToPluginDcsEvent("dcs/Mission", "/a/b/c.miz")->mPayload, "\"c.miz\"");
 }
 
 TEST(PluginDcsEvents, JsonPayloadsPassThrough) {

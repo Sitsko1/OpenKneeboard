@@ -32,6 +32,13 @@ constexpr std::array Forwarded {
   "FuelState"sv,
   "Route"sv,
 };
+
+// DCS strings are not guaranteed to be UTF-8; replace invalid bytes rather
+// than throwing.
+std::string ToJsonString(std::string_view value) {
+  return nlohmann::json(std::string {value})
+    .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+}
 }// namespace
 
 std::optional<PluginDcsEvent> ToPluginDcsEvent(
@@ -49,10 +56,10 @@ std::optional<PluginDcsEvent> ToPluginDcsEvent(
   if (name == "Mission") {
     // File name only: the full path leaks the user's profile directory.
     value = value.substr(value.find_last_of("\\/") + 1);
-    return PluginDcsEvent {std::string {name}, nlohmann::json(std::string {value}).dump()};
+    return PluginDcsEvent {std::string {name}, ToJsonString(value)};
   }
   if (name == "Aircraft" || name == "Terrain") {
-    return PluginDcsEvent {std::string {name}, nlohmann::json(std::string {value}).dump()};
+    return PluginDcsEvent {std::string {name}, ToJsonString(value)};
   }
   return PluginDcsEvent {std::string {name}, std::string {value}};
 }
@@ -61,8 +68,8 @@ void PluginDcsEventCache::Remember(const PluginDcsEvent& event) {
   if (event.mName == "Message") {
     return;
   }
-  const auto it = std::ranges::find(
-    mEvents, event.mName, &PluginDcsEvent::mName);
+  const auto it =
+    std::ranges::find(mEvents, event.mName, &PluginDcsEvent::mName);
   if (it == mEvents.end()) {
     mEvents.push_back(event);
   } else {
@@ -74,8 +81,6 @@ std::vector<PluginDcsEvent> PluginDcsEventCache::Snapshot() const {
   return mEvents;
 }
 
-void PluginDcsEventCache::Clear() {
-  mEvents.clear();
-}
+void PluginDcsEventCache::Clear() { mEvents.clear(); }
 
 }// namespace OpenKneeboard
