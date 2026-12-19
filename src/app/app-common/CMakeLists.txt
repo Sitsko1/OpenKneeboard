@@ -119,6 +119,7 @@ ok_add_library(
   PluginComponentValidate.cpp
   PluginDcsEvents.cpp
   PluginInstallText.cpp
+  PluginMission.cpp
   PluginStore.cpp
   ProcessShutdownBlock.cpp
   ProfileSettings.cpp
@@ -291,6 +292,7 @@ ok_add_library(
   include/OpenKneeboard/PluginComponentValidate.hpp
   include/OpenKneeboard/PluginDcsEvents.hpp
   include/OpenKneeboard/PluginInstallText.hpp
+  include/OpenKneeboard/PluginMission.hpp
   include/OpenKneeboard/PluginStore.hpp
   include/OpenKneeboard/ProcessShutdownBlock.hpp
   include/OpenKneeboard/ProfileSettings.hpp
