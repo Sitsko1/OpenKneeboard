@@ -201,7 +201,7 @@ Exports (the host calls these):
 Imports (you call these):
 
 - `host.log(level, message)`: write to the OpenKneeboard log as `[plugin ...]`. Stdout and stderr go to the log too.
-- `host.set-timer-interval(ms)`: 0 turns the timer off. The host enforces a minimum of 100 ms.
+- `host.set-timer-interval(ms)`: 0 turns the timer off. A nonzero value below 100 ms is raised to 100 ms.
 - `host.now-ms()`: wall-clock time in milliseconds since the Unix epoch.
 - `ui.post-to-page(page, message)`: send a message to one page, by its ID (a CEF browser ID that is valid while the page is open).
 - `ui.post-to-all-pages(message)`: send a message to every open page of this plugin.
@@ -274,8 +274,10 @@ Payloads are JSON text:
 | `Bullseye` | `{"x":10,"y":20}`. Note that `y` is the world `z` (east). |
 | `FuelState` | `{"fuel_internal":1200.5,"fuel_external":0}`, as `LoGetEngineInfo()` returns them. Units depend on the module. Omitted when engine info is unavailable. |
 | `Route` | As `LoGetRoute()` returns it: `{"goto_point":{"world_point":{"x":2,"y":0,"z":2}},"route":[{"world_point":{"x":1,"y":100,"z":1}}, ...]}`. Sent only when it changes. `y` is altitude in meters. |
-| `MissionTime` | `{"secondsSinceStart":12.5}` |
-| `Origin`, `SimulationStart`, `Message` | Sent as the hook produces them. The samples don't use them. |
+| `MissionTime` | `{"startTime":..., "secondsSinceStart":12.5, "currentTime":..., "utcOffset":...}`. `currentTime` is `startTime` plus `secondsSinceStart`. |
+| `SimulationStart` | `{"missionStartTime":...}` |
+| `Origin` | `{"latitude":...,"longitude":...}`: the geographic position of world point (0, 0). |
+| `Message` | `{"message":"...","messageType":"radio","missionTime":...}`. `messageType` is `radio`, `show` or `trigger`. `missionTime` is the mission start time plus model time. |
 
 Export restrictions: on a multiplayer server that restricts exports, `LoGetRoute` returns nothing, so `Route` never arrives. Other data may be missing too. Plugins should show a "waiting" state and not treat missing data as an error.
 
@@ -346,7 +348,7 @@ Name the component whatever `Component.Path` says; the samples copy theirs to `p
 
 ## Using `net.http`
 
-A plugin with `NetHttp` can call hosts in its `Hosts` list through `wasi:http`. Calls to other hosts fail. A request takes at most 10 seconds and a response body at most 8 MiB. This GET is from the `full` test guest in `rust/test-guests/full`:
+A plugin with `NetHttp` can call hosts in its `Hosts` list through `wasi:http`. Calls to other hosts fail. A request takes at most 10 seconds and a response body at most 8 MiB. This GET is adapted from the `full` test guest in `rust/test-guests/full`:
 
 ```rust
 fn fetch(authority: &str, path: &str) -> Result<String, String> {
@@ -375,7 +377,7 @@ fn fetch(authority: &str, path: &str) -> Result<String, String> {
 }
 ```
 
-It X and `"NetHttp": { "Hosts": ["api.example.com"] }` in `Permissions`. Host I/O time does not count against the 100 ms call budget, but it is bounded. The loop above stops at the first error, which includes the end of the body.
+It needs the `NetHttp` permission with the host listed: `"NetHttp": { "Hosts": ["api.example.com"] }`. Host I/O time does not count against the 100 ms call budget, but it is bounded. The loop above stops at the first error, which includes the end of the body.
 
 ## The samples
 
