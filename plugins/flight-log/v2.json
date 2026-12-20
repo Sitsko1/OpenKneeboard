@@ -1,0 +1,28 @@
+{
+  "ID": "9f25bff4-32c3-4be1-8b34-bb3933f4b915",
+  "Metadata": {
+    "PluginName": "Flight Log (sample)",
+    "PluginReadableVersion": "1",
+    "PluginSemanticVersion": "1.0.0",
+    "OKBMinimumVersion": "1.13",
+    "Author": "OpenKneeboard samples"
+  },
+  "Component": { "Path": "plugin.wasm" },
+  "Permissions": {
+    "UITab": true,
+    "SimDcsRead": true,
+    "StoragePluginDir": true
+  },
+  "TabTypes": [
+    {
+      "ID": "9f25bff4-32c3-4be1-8b34-bb3933f4b915;log",
+      "Name": "Flight Log",
+      "Glyph": "\uE9D9",
+      "Implementation": "WebBrowser",
+      "ImplementationArgs": {
+        "URI": "plugin://index.html",
+        "InitialSize": { "Width": 800, "Height": 1200 }
+      }
+    }
+  ]
+}

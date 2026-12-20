@@ -2,7 +2,7 @@
 # workspace; it is not a member of ../rust/Cargo.toml.
 [workspace]
 resolver = "3"
-members = ["common", "fuel-ladder", "moving-map"]
+members = ["common", "flight-log", "fuel-ladder", "moving-map"]
 
 [workspace.package]
 edition = "2024"
