@@ -89,6 +89,7 @@ OPENKNEEBOARD_DEFINE_SPARSE_JSON(
   mLastRunVersion,
   mAlwaysShowDeveloperTools,
   mOpenXRLayer,
-  mPluginApprovals)
+  mPluginApprovals,
+  mUnits)
 
 }// namespace OpenKneeboard

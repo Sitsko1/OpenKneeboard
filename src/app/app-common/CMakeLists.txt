@@ -230,6 +230,7 @@ ok_add_library(
   UILayers/include/OpenKneeboard/TabViewUILayer.hpp
   UILayers/include/OpenKneeboard/UILayerBase.hpp
   UISettings.cpp
+  UnitsSettings.cpp
   UserActionHandler.cpp
   UserInput/DirectInputAdapter.cpp
   UserInput/DirectInputDevice.cpp
