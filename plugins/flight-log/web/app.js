@@ -4,19 +4,12 @@ const $ = (id) => document.getElementById(id);
 let sorties = [];
 let selected = null; // list index of the selected sortie
 let track = []; // its full track
-const meters = new Map(); // list index -> distance flown, from each fetched track
+let loaded = false; // a list has arrived from the back end
 
 const mmss = (s) => {
   const t = Math.max(0, Math.round(s));
   return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
 };
-
-// Distance flown, from the sampled track points (x, z in meters).
-function flown(pts) {
-  let m = 0;
-  for (let i = 1; i < pts.length; i++) m += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-  return m;
-}
 
 function drawTrack() {
   const c = $("map");
@@ -44,6 +37,7 @@ function drawTrack() {
 }
 
 function renderRows() {
+  $("msg").textContent = loaded ? "No sorties recorded yet" : "Start a DCS mission to load the log";
   $("msg").hidden = sorties.length > 0;
   $("content").hidden = sorties.length === 0;
   const rows = $("rows");
@@ -51,12 +45,12 @@ function renderRows() {
   for (const s of sorties) {
     const tr = document.createElement("tr");
     tr.className = s.index === selected ? "selected" : "";
-    const d = meters.has(s.index) ? distance(meters.get(s.index)) : null;
+    const d = distance(s.distance_m ?? 0);
     const cells = [
       s.mission ?? "-",
       s.aircraft ?? "-",
       mmss(s.end_s - s.start_s),
-      d ? `${d.value.toFixed(1)} ${d.unit}` : "",
+      `${d.value.toFixed(1)} ${d.unit}`,
     ];
     for (const text of cells) {
       const td = document.createElement("td");
@@ -74,7 +68,6 @@ function select(index) {
     .then((s) => {
       if (selected !== index) return; // a newer click won
       track = s.track;
-      meters.set(index, flown(track));
       renderRows();
       drawTrack();
     })
@@ -83,6 +76,7 @@ function select(index) {
 
 function onMessage(msg) {
   if (msg?.type !== "sorties") return;
+  loaded = true;
   sorties = msg.sorties;
   if (!sorties.some((s) => s.index === selected)) {
     selected = null;
@@ -90,21 +84,14 @@ function onMessage(msg) {
   }
   renderRows();
   drawTrack();
-  // Distances come from the tracks, so fetch the ones not seen yet.
-  for (const { index } of sorties) {
-    if (meters.has(index)) continue;
-    OpenKneeboard.SendToPluginBackend({ type: "get", index })
-      .then((s) => {
-        meters.set(index, flown(s.track));
-        renderRows();
-      })
-      .catch(() => {});
-  }
 }
 
 const refresh = () =>
-  OpenKneeboard.SendToPluginBackend({ type: "list" }).then(onMessage).catch(() => {});
+  OpenKneeboard.SendToPluginBackend({ type: "list" }).then(onMessage).catch(() => renderRows()); // "not running": keep the start hint
 
 OpenKneeboard.addEventListener("pluginBackendMessage", (ev) => onMessage(ev.detail));
 OpenKneeboard.addEventListener("pluginBackendStarted", refresh);
+OpenKneeboard.addEventListener("pluginBackendStopped", () => {
+  if (!loaded) renderRows();
+});
 initUnits(() => renderRows()).then(refresh);

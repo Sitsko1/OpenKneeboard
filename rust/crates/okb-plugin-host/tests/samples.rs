@@ -195,7 +195,12 @@ fn flight_log_writes_on_stop() {
     let host = Host::new().unwrap();
     let (handle, sink) = start(&host, "flight_log", &data);
     handle.dcs_event("SimulationStart".into(), "{}".into());
-    // A sortie with no track and no elapsed time is dropped, so advance time.
+    // A sortie with no track and no elapsed time is dropped, so advance time
+    // from 0, as a real start does.
+    handle.dcs_event(
+        "MissionTime".into(),
+        r#"{"startTime":0,"secondsSinceStart":0,"currentTime":36000,"utcOffset":4}"#.into(),
+    );
     handle.dcs_event(
         "MissionTime".into(),
         r#"{"startTime":0,"secondsSinceStart":10,"currentTime":36000,"utcOffset":4}"#.into(),
@@ -208,6 +213,11 @@ fn flight_log_writes_on_stop() {
     let current: Value = serde_json::from_str(&sink.reply(1).unwrap()).unwrap();
     assert_eq!(current["end_s"], 10.0, "{current}");
     handle.stop();
+
+    // The page is told about the new sortie even though the mission "ended"
+    // by the back end stopping.
+    let listed = sink.wait_posted(|v| v["type"] == "sorties");
+    assert_eq!(listed["sorties"].as_array().unwrap().len(), 1, "{listed}");
 
     let text = std::fs::read_to_string(data.join("sorties.jsonl")).unwrap();
     let lines: Vec<&str> = text.lines().collect();

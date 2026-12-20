@@ -9,13 +9,15 @@ let rowKey = "";
 const show = (v) => (state.fuelUnitsKnown ? fuel(v).value : v);
 const store = (v) => (state.fuelUnitsKnown ? fuelToKg(v) : v);
 const unitName = () => (state.fuelUnitsKnown ? fuel(0).unit : "raw");
-const fmt = (v) => String(Math.round(show(v) * 10) / 10);
+// Raw values may be fractions: keep 4 significant digits, not 0.1 steps.
+const fmt = (v) => String(state.fuelUnitsKnown ? Math.round(show(v) * 10) / 10 : Number(show(v).toPrecision(4)));
 
-function sendPlan() {
-  const planned = [...$("rows").querySelectorAll("input")].map((i) => {
-    const v = parseFloat(i.value);
-    return Number.isFinite(v) ? store(v) : null;
-  });
+function sendPlan(edited) {
+  // Only the edited row changes; the others keep their unrounded values.
+  const planned = [...state.plan];
+  while (planned.length <= edited) planned.push(null);
+  const v = parseFloat($("rows").querySelectorAll("input")[edited].value);
+  planned[edited] = Number.isFinite(v) ? store(v) : null;
   OpenKneeboard.SendToPluginBackend({ type: "plan", planned }).then(onMessage).catch(() => {});
 }
 
@@ -60,7 +62,7 @@ function render() {
       const tr = document.createElement("tr");
       const input = document.createElement("input");
       input.type = "number";
-      input.onchange = sendPlan;
+      input.onchange = () => sendPlan(i);
       const cells = [document.createElement("td"), document.createElement("td"), document.createElement("td")];
       cells[0].textContent = String(i + 1);
       cells[1].append(input);
@@ -79,7 +81,10 @@ function render() {
     if (i === state.current && state.delta !== null) {
       const ahead = state.delta >= 0;
       cell.className = ahead ? "ahead" : "behind";
-      cell.textContent = `${ahead ? "+" : "-"}${fmt(Math.abs(state.delta))} ${unitName()} ${ahead ? "ahead" : "behind"}`;
+      cell.textContent =
+        state.delta === 0
+          ? "on plan"
+          : `${ahead ? "+" : "-"}${fmt(Math.abs(state.delta))} ${unitName()} ${ahead ? "ahead" : "behind"}`;
     } else {
       cell.className = "";
       cell.textContent = "";
@@ -99,4 +104,9 @@ const refresh = () =>
 
 OpenKneeboard.addEventListener("pluginBackendMessage", (ev) => onMessage(ev.detail));
 OpenKneeboard.addEventListener("pluginBackendStarted", refresh);
+OpenKneeboard.addEventListener("pluginBackendStopped", () => {
+  state = null; // back to "waiting", no stale fuel shown as live
+  $("msg").hidden = false;
+  $("content").hidden = true;
+});
 initUnits(() => state && render()).then(refresh);

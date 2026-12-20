@@ -36,6 +36,8 @@ enum PageMessage {
 
 /// Minimum mission seconds between history samples.
 const SAMPLE_INTERVAL_S: f64 = 30.0;
+/// History kept: 4 hours at the sample interval.
+const MAX_HISTORY: usize = 480;
 
 impl Ladder {
     /// Returns true if the status changed. Unparseable payloads keep the
@@ -45,6 +47,10 @@ impl Ladder {
         match name {
             "Aircraft" => {
                 if let Some(a) = parse_json_string(payload) {
+                    // A different aircraft's fuel history is meaningless.
+                    if self.aircraft.as_ref().is_some_and(|old| *old != a) {
+                        self.history.clear();
+                    }
                     self.aircraft = Some(a);
                 }
             }
@@ -79,6 +85,9 @@ impl Ladder {
             .is_none_or(|&(last, _)| t - last >= SAMPLE_INTERVAL_S);
         if let (true, Some(total)) = (due, self.total()) {
             self.history.push((t, total));
+            if self.history.len() > MAX_HISTORY {
+                self.history.remove(0);
+            }
         }
     }
 
@@ -192,6 +201,34 @@ mod tests {
         assert_eq!(times, [0.0, 31.0, 65.0]);
         l.apply("MissionTime", r#"{"secondsSinceStart":5}"#);
         assert_eq!(l.saved().history, [(5.0, 1200.0)]);
+    }
+
+    #[test]
+    fn history_is_capped() {
+        let mut l = Ladder::default();
+        l.apply("FuelState", FUEL);
+        for i in 0..(MAX_HISTORY + 20) {
+            l.apply(
+                "MissionTime",
+                &format!(r#"{{"secondsSinceStart":{}}}"#, i * 30),
+            );
+        }
+        let h = l.saved().history;
+        assert_eq!(h.len(), MAX_HISTORY);
+        assert_eq!(h[0].0, 20.0 * 30.0);
+    }
+
+    #[test]
+    fn aircraft_change_clears_history() {
+        let mut l = Ladder::default();
+        l.apply("Aircraft", r#""F-16C""#);
+        l.apply("FuelState", FUEL);
+        l.apply("MissionTime", r#"{"secondsSinceStart":1}"#);
+        // The first Aircraft after a restart keeps the restored history.
+        l.apply("Aircraft", r#""F-16C""#);
+        assert_eq!(l.saved().history.len(), 1);
+        l.apply("Aircraft", r#""FA-18C_hornet""#);
+        assert!(l.saved().history.is_empty());
     }
 
     #[test]

@@ -19,6 +19,8 @@ pub struct FlightLog {
     mission: Option<String>,
     aircraft: Option<String>,
     last_sample_s: Option<f64>,
+    /// The open sortie's start comes from the first MissionTime.
+    start_unset: bool,
 }
 
 /// Minimum mission seconds between track points.
@@ -27,6 +29,7 @@ const SAMPLE_INTERVAL_S: f64 = 30.0;
 impl FlightLog {
     fn open(&mut self, start_s: f64) {
         self.last_sample_s = None;
+        self.start_unset = false;
         self.current = Some(Sortie {
             mission: self.mission.clone(),
             aircraft: self.aircraft.clone(),
@@ -46,12 +49,20 @@ impl FlightLog {
             "SimulationStart" => {
                 let closed = self.finish();
                 self.open(0.0);
+                // A replayed start (back-end restart) is mid-mission.
+                self.start_unset = true;
                 return closed;
             }
             "MissionTime" => {
                 if let Some(t) = parse_mission_seconds(payload) {
                     match &mut self.current {
-                        Some(s) => s.end_s = t,
+                        Some(s) => {
+                            if self.start_unset {
+                                self.start_unset = false;
+                                s.start_s = t;
+                            }
+                            s.end_s = t;
+                        }
                         // Time 0 is the load screen or the instant before
                         // SimulationStart, not a mid-mission start.
                         None if t > 0.0 => self.open(t),
@@ -100,6 +111,14 @@ impl FlightLog {
     }
 }
 
+/// Horizontal (x, z) length of the track in meters.
+fn distance_m(track: &[[f64; 3]]) -> f64 {
+    track
+        .windows(2)
+        .map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]))
+        .sum()
+}
+
 /// The list reply, newest first. `index` is the position in `sorties`.
 pub fn summaries(sorties: &[Sortie]) -> String {
     let list: Vec<_> = sorties
@@ -114,6 +133,7 @@ pub fn summaries(sorties: &[Sortie]) -> String {
                 "start_s": s.start_s,
                 "end_s": s.end_s,
                 "points": s.track.len(),
+                "distance_m": distance_m(&s.track),
             })
         })
         .collect();
@@ -157,10 +177,23 @@ mod tests {
     fn restart_closes_open_sortie() {
         let mut l = FlightLog::default();
         assert!(l.apply("SimulationStart", "{}").is_none());
+        l.apply("MissionTime", &time(0.0)); // a real start reports time ~0
         l.apply("MissionTime", &time(100.0));
         let closed = l.apply("SimulationStart", "{}").unwrap();
         assert_eq!(closed.end_s, 100.0);
         assert_eq!(l.current().unwrap().end_s, 0.0);
+    }
+
+    #[test]
+    fn replayed_start_uses_first_mission_time() {
+        // A back-end restart replays the cached SimulationStart, then the
+        // latest MissionTime: the sortie starts there, not at 0.
+        let mut l = FlightLog::default();
+        l.apply("SimulationStart", "{}");
+        l.apply("MissionTime", &time(1200.0));
+        l.apply("MissionTime", &time(1260.0));
+        let s = l.finish().unwrap();
+        assert_eq!((s.start_s, s.end_s), (1200.0, 1260.0));
     }
 
     #[test]
@@ -174,6 +207,7 @@ mod tests {
     fn no_self_data_gives_empty_track() {
         let mut l = FlightLog::default();
         l.apply("SimulationStart", "{}");
+        l.apply("MissionTime", &time(0.0));
         l.apply("MissionTime", &time(5.0));
         assert!(l.finish().unwrap().track.is_empty());
     }
@@ -191,6 +225,20 @@ mod tests {
         assert_eq!(v["sorties"][0]["mission"], "b");
         assert_eq!(v["sorties"][0]["index"], 1);
         assert_eq!(v["sorties"][1]["mission"], "a");
+        assert_eq!(v["sorties"][0]["distance_m"], 0.0);
+    }
+
+    #[test]
+    fn distance_is_horizontal_track_length() {
+        let s = Sortie {
+            mission: None,
+            aircraft: None,
+            start_s: 0.0,
+            end_s: 1.0,
+            track: vec![[0.0, 0.0, 100.0], [3.0, 4.0, 900.0], [3.0, 14.0, 0.0]],
+        };
+        let v: serde_json::Value = serde_json::from_str(&summaries(&[s])).unwrap();
+        assert_eq!(v["sorties"][0]["distance_m"], 15.0);
     }
 
     #[test]
@@ -199,6 +247,7 @@ mod tests {
         l.apply("MissionTime", &time(0.0));
         assert!(l.current().is_none());
         assert!(l.apply("SimulationStart", "{}").is_none());
+        l.apply("MissionTime", &time(0.0));
         l.apply("MissionTime", &time(10.0));
         let s = l.finish().unwrap();
         assert_eq!((s.start_s, s.end_s), (0.0, 10.0));

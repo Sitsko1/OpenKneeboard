@@ -42,6 +42,8 @@ mod glue {
         fn stop() {
             if let Some(s) = STATE.with_borrow_mut(|l| l.finish()) {
                 store(&s);
+                // Pages stay open after the mission ends: show the new sortie.
+                openkneeboard::plugin::ui::post_to_all_pages(&summaries(&read_all()));
             }
         }
 

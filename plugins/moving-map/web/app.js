@@ -154,7 +154,7 @@ function draw() {
 
 function sendSettings(patch) {
   const settings = { ...state.settings, ...patch };
-  OpenKneeboard.SendToPluginBackend({ type: "settings", settings });
+  OpenKneeboard.SendToPluginBackend({ type: "settings", settings }).catch(() => {});
 }
 
 function onMessage(msg) {
@@ -174,5 +174,9 @@ tileInput.onchange = () => state && sendSettings({ tile_url: tileInput.value.tri
 
 OpenKneeboard.addEventListener("pluginBackendMessage", (ev) => onMessage(ev.detail));
 OpenKneeboard.addEventListener("pluginBackendStarted", refresh);
+OpenKneeboard.addEventListener("pluginBackendStopped", () => {
+  state = null; // don't show stale data as live
+  draw();
+});
 addEventListener("resize", draw);
 initUnits(draw).then(refresh);

@@ -193,7 +193,7 @@ Use the `plugin` world, or `plugin-no-ui` if the plugin has no `UITab` permissio
 Exports (the host calls these):
 
 - `start()`: the back end has loaded. Read your files and set a timer here.
-- `stop()`: the back end is about to stop. Flush files here.
+- `stop()`: the back end is about to stop. Flush files here. Events still queued when the back end stops are discarded.
 - `on-page-message(page, message)`: a page called `SendToPluginBackend`. Return `ok(reply)`, where the reply must be JSON text, or `err(text)` to reject the page's promise with your text.
 - `on-dcs-event(name, payload)`: a forwarded DCS event; see [DCS events](#dcs-events). Only called with `SimDcsRead`.
 - `on-timer()`: the timer set with `set-timer-interval` fired.
@@ -385,9 +385,9 @@ Three sample plugins live in `plugins/`. Each is a Rust back end with an HTML fr
 
 | Sample | Source | Shows |
 |---|---|---|
-| Moving Map | `plugins/moving-map/` | Own ship, route and bullseye on a canvas, from `SelfData`, `Route` and `Bullseye`. Saves its settings. |
-| Fuel Ladder | `plugins/fuel-ladder/` | Planned fuel per waypoint against the actual total, from `FuelState` and `Route`. Keeps its plan through tab switches. |
-| Flight Log | `plugins/flight-log/` | Records each sortie's track and lists the sorties. |
+| Moving Map | `plugins/moving-map/` | Own ship, route and bullseye on a canvas, from `SelfData`, `Route` and `Bullseye`. Saves its settings. The tile backdrop is approximate: a fixed zoom of 10 that doesn't follow the scale. |
+| Fuel Ladder | `plugins/fuel-ladder/` | Planned fuel per waypoint against the actual total, from `FuelState` and `Route`. Keeps its plan through tab switches. A plan isn't tied to an aircraft. |
+| Flight Log | `plugins/flight-log/` | Records each sortie's track and lists the sorties. A back-end restart in the middle of a mission starts a new sortie. |
 
 Shared code is in `plugins/common/` (DCS payload parsers, file storage, fuel units, and the page-side `units.js`). `plugins/` is its own Cargo workspace, not part of `rust/`.
 

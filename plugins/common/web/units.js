@@ -6,12 +6,13 @@ const KG_PER = { lb: 0.45359237, kg: 1 };
 let units = { distance: "nm", altitude: "ft", speed: "kt", fuel: "lb" };
 
 export async function initUnits(onChange) {
-  units = await OpenKneeboard.GetUnits();
+  // Subscribe first, so a change during the await isn't lost.
   OpenKneeboard.addEventListener("unitsChanged", (ev) => {
     units = ev.detail;
-    onChange(units);
+    onChange?.(units);
   });
-  onChange(units);
+  units = await OpenKneeboard.GetUnits();
+  onChange?.(units);
   return units;
 }
 
