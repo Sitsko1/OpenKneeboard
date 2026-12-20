@@ -10,6 +10,10 @@ parent: Web Dashboards
 Unlike most experimental APIs, it does not need to be explicitly enabled - creating or registering a plugin is sufficient opt-in.
 
 
+## Back ends (v2)
+
+A plugin can also ship a WebAssembly back end that runs while DCS runs and talks to its pages; see [Plugin back ends (v2)](./plugins-v2.md). Everything below describes `v1.json`, which still works.
+
 ## Table of Contents
 {: .no_toc, .text-delta }
 
