@@ -83,7 +83,10 @@ void PluginStore::LoadPluginsFromFilesystem() {
     if (!entry.is_directory()) {
       continue;
     }
-    const auto jsonPath = entry.path() / "v1.json";
+    auto jsonPath = entry.path() / "v2.json";
+    if (!std::filesystem::exists(jsonPath)) {
+      jsonPath = entry.path() / "v1.json";
+    }
     if (!std::filesystem::exists(jsonPath)) {
       continue;
     }
@@ -134,5 +137,6 @@ void PluginStore::Append(const Plugin& plugin) {
     plugin.mID,
     plugin.mMetadata.mPluginReadableVersion,
     plugin.mJSONPath);
+  evTabTypesChanged.Emit();
 }
 }// namespace OpenKneeboard

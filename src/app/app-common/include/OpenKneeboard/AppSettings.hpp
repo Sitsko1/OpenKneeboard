@@ -6,6 +6,7 @@
 // OpenKneeboard repository.
 #pragma once
 
+#include <OpenKneeboard/Plugin.hpp>
 #include <OpenKneeboard/UISettings.hpp>
 
 #include <OpenKneeboard/json_fwd.hpp>
@@ -15,6 +16,8 @@
 #include <Windows.h>
 
 #include <filesystem>
+#include <map>
+#include <string>
 
 namespace OpenKneeboard {
 
@@ -51,6 +54,8 @@ struct AppSettings final {
   std::string mLastRunVersion;
   bool mAlwaysShowDeveloperTools {false};
   OpenXRLayerImplementation mOpenXRLayer {OpenXRLayerImplementation::Cpp};
+  /// Plugin ID -> permissions the user has approved
+  std::map<std::string, Plugin::Permissions> mPluginApprovals;
 
   struct Deprecated {
     struct DualKneeboardSettings final {

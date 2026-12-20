@@ -13,6 +13,7 @@
 #include <OpenKneeboard/KneeboardState.hpp>
 #include <OpenKneeboard/KneeboardView.hpp>
 #include <OpenKneeboard/OpenXRMode.hpp>
+#include <OpenKneeboard/PluginRuntime.hpp>
 #include <OpenKneeboard/PluginStore.hpp>
 #include <OpenKneeboard/SHM/ActiveConsumers.hpp>
 #include <OpenKneeboard/SteamVRKneeboard.hpp>
@@ -53,6 +54,10 @@ std::shared_ptr<PluginStore> KneeboardState::GetPluginStore() const {
   return mPluginStore;
 }
 
+std::shared_ptr<PluginRuntime> KneeboardState::GetPluginRuntime() const {
+  return mPluginRuntime;
+}
+
 KneeboardState::KneeboardState(HWND hwnd, const audited_ptr<DXResources>& dxr)
   : mHwnd(hwnd),
     mDXResources(dxr) {
@@ -76,6 +81,8 @@ task<void> KneeboardState::Init() {
     std::bind_front(&KneeboardState::AfterFrame, this));
 
   mPluginStore = std::make_shared<PluginStore>();
+  // Before the tabs: plugin tabs read their back end's state as they load.
+  mPluginRuntime = PluginRuntime::Create(this);
   mTabsList = co_await TabsList::Create(mDXResources, this, mSettings.mTabs);
   AddEventListener(
     mTabsList->evSettingsChangedEvent,
@@ -89,7 +96,9 @@ task<void> KneeboardState::Init() {
     if (mAppWindowView) {
       mAppWindowView->SetTabs(tabs);
     }
+    mPluginRuntime->Reschedule();
   });
+  mPluginRuntime->Reschedule();
 
   mDirectInput = DirectInputAdapter::Create(mHwnd, mSettings.mDirectInput);
   AddEventListener(mDirectInput->evUserActionEvent, [this](auto action) {
@@ -293,6 +302,8 @@ task<void> KneeboardState::DisposeAsync() noexcept {
   }
 
   const auto keepAlive = shared_from_this();
+
+  co_await mPluginRuntime->DisposeAsync();
 
   auto children = mTabsList->GetTabs() | std::views::transform([](auto it) {
                     return std::dynamic_pointer_cast<IHasDisposeAsync>(it);

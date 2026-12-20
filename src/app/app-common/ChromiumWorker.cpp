@@ -137,6 +137,10 @@ class BrowserApp final : public CefApp,
         ret,
         exception);
     }
+
+    // The page's API is ready for `okbEvent/*`.
+    frame->SendProcessMessage(
+      PID_BROWSER, CefProcessMessage::Create("okb/onContextCreated"));
   }
 
   void OnContextReleased(

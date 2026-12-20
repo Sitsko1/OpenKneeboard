@@ -1,0 +1,43 @@
+[package]
+name = "okb-plugin-host"
+version = "0.1.0"
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Test-only instantiate helper; enabled for this crate's own integration tests
+# through the dev-dependency self-feature below.
+testing = []
+
+[dependencies]
+# wasmtime, wasmtime-wasi and wasmtime-wasi-http are pinned to one version:
+# 51.0.1 (newest stable on crates.io; 52.0.0-rc.1 is a prerelease).
+# Default features off: they include cache (directories, dirs-sys, the
+# MPL-2.0 option-ext), profiling (ittapi), wat, GC, threads and debugging,
+# none of which the host uses (tests parse text with the `wat` crate).
+# call-hook: host-call time is excluded from the CPU budget (instance.rs).
+wasmtime = { version = "=51.0.1", default-features = false, features = [
+  "call-hook",
+  "component-model",
+  "cranelift",
+  "parallel-compilation",
+  "runtime",
+  "std",
+] }
+wasmtime-wasi = "=51.0.1"
+wasmtime-wasi-http = "=51.0.1"
+# The AsyncWrite trait that wasmtime-wasi's stdout streams are written against.
+tokio = "1"
+# Types of wasmtime-wasi-http's outgoing-request hook (already in its tree).
+http = "1"
+http-body-util = "0.1"
+
+[dev-dependencies]
+okb-plugin-host = { path = ".", features = ["testing"] }
+# Unit tests build modules from WAT text.
+wasmtime = { version = "=51.0.1", default-features = false, features = ["wat"] }
+wat = "1"
