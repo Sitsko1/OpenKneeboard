@@ -1,0 +1,28 @@
+{
+  "ID": "6b679039-8f84-42f7-89bb-3c798aa33c18",
+  "Metadata": {
+    "PluginName": "Moving Map (sample)",
+    "PluginReadableVersion": "1",
+    "PluginSemanticVersion": "1.0.0",
+    "OKBMinimumVersion": "1.13",
+    "Author": "OpenKneeboard samples"
+  },
+  "Component": { "Path": "plugin.wasm" },
+  "Permissions": {
+    "UITab": true,
+    "SimDcsRead": true,
+    "StoragePluginDir": true
+  },
+  "TabTypes": [
+    {
+      "ID": "6b679039-8f84-42f7-89bb-3c798aa33c18;map",
+      "Name": "Moving Map",
+      "Glyph": "\uE707",
+      "Implementation": "WebBrowser",
+      "ImplementationArgs": {
+        "URI": "plugin://index.html",
+        "InitialSize": { "Width": 1024, "Height": 1024 }
+      }
+    }
+  ]
+}

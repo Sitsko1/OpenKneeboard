@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Moving Map</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #111; color: #eee; font: 14px sans-serif; }
+  #tiles, #map { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #tiles img { position: absolute; width: 256px; height: 256px; }
+  #bar { position: absolute; top: 4px; left: 4px; display: flex; gap: 4px; align-items: center; }
+  #bar button { width: 2em; }
+  #waiting { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 24px; }
+</style>
+</head>
+<body>
+<div id="tiles"></div>
+<canvas id="map"></canvas>
+<div id="bar">
+  <button id="zoomIn">+</button><button id="zoomOut">-</button>
+  <input id="tileUrl" size="40" placeholder="Tile URL, e.g. https://example.com/{z}/{x}/{y}.png">
+</div>
+<div id="waiting">Waiting for DCS position data</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
