@@ -94,24 +94,37 @@ function drawScaleBar(scale) {
   ctx.fillText(`${step} ${distance(1).unit}`, x, y - 10);
 }
 
+// Tiles are a fixed zoom-10 approximate backdrop, not tied to the map scale.
+let tileKey = "";
+
 function drawTiles(ship, tileUrl) {
-  tiles.replaceChildren();
-  if (!tileUrl) return;
-  // Slippy-map tiles at a fixed zoom, placed by own-ship lat/lon.
+  if (!tileUrl) {
+    tileKey = "";
+    tiles.replaceChildren();
+    return;
+  }
   const n = 2 ** TILE_ZOOM;
   const latRad = (ship.lat * Math.PI) / 180;
   const fx = ((ship.lon + 180) / 360) * n;
   const fy = ((1 - Math.asinh(Math.tan(latRad)) / Math.PI) / 2) * n;
+  const key = `${tileUrl}|${Math.floor(fx)}|${Math.floor(fy)}`;
+  const rebuild = key !== tileKey;
+  tileKey = key;
+  if (rebuild) tiles.replaceChildren();
+  let i = 0;
   for (let dx = -2; dx <= 2; dx++) {
-    for (let dy = -2; dy <= 2; dy++) {
-      const img = document.createElement("img");
-      img.src = tileUrl
-        .replace("{z}", TILE_ZOOM)
-        .replace("{x}", Math.floor(fx) + dx)
-        .replace("{y}", Math.floor(fy) + dy);
+    for (let dy = -2; dy <= 2; dy++, i++) {
+      let img = tiles.children[i];
+      if (!img) {
+        img = document.createElement("img");
+        img.src = tileUrl
+          .replace("{z}", TILE_ZOOM)
+          .replace("{x}", Math.floor(fx) + dx)
+          .replace("{y}", Math.floor(fy) + dy);
+        tiles.append(img);
+      }
       img.style.left = `${canvas.width / 2 + (Math.floor(fx) + dx - fx) * 256}px`;
       img.style.top = `${canvas.height / 2 + (Math.floor(fy) + dy - fy) * 256}px`;
-      tiles.append(img);
     }
   }
 }
@@ -122,6 +135,7 @@ function draw() {
   const ship = state?.ownShip;
   waiting.hidden = !!ship;
   if (!ship) {
+    tileKey = "";
     tiles.replaceChildren();
     return;
   }
@@ -146,14 +160,16 @@ function sendSettings(patch) {
 function onMessage(msg) {
   if (msg?.type !== "state") return;
   state = msg;
-  tileInput.value = state.settings.tile_url ?? "";
+  if (document.activeElement !== tileInput) tileInput.value = state.settings.tile_url ?? "";
   draw();
 }
 
-const refresh = () => OpenKneeboard.SendToPluginBackend({ type: "get" }).then(onMessage);
+const refresh = () =>
+  OpenKneeboard.SendToPluginBackend({ type: "get" }).then(onMessage).catch(() => {});
+const clampScale = (v) => Math.min(1000, Math.max(1, v));
 
-document.getElementById("zoomIn").onclick = () => state && sendSettings({ scale_m_per_px: state.settings.scale_m_per_px / 2 });
-document.getElementById("zoomOut").onclick = () => state && sendSettings({ scale_m_per_px: state.settings.scale_m_per_px * 2 });
+document.getElementById("zoomIn").onclick = () => state && sendSettings({ scale_m_per_px: clampScale(state.settings.scale_m_per_px / 2) });
+document.getElementById("zoomOut").onclick = () => state && sendSettings({ scale_m_per_px: clampScale(state.settings.scale_m_per_px * 2) });
 tileInput.onchange = () => state && sendSettings({ tile_url: tileInput.value.trim() || null });
 
 OpenKneeboard.addEventListener("pluginBackendMessage", (ev) => onMessage(ev.detail));

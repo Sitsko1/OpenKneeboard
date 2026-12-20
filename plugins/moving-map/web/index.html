@@ -9,7 +9,9 @@
   #tiles img { position: absolute; width: 256px; height: 256px; }
   #bar { position: absolute; top: 4px; left: 4px; display: flex; gap: 4px; align-items: center; }
   #bar button { width: 2em; }
-  #waiting { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 24px; }
+  #waiting { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 24px; pointer-events: none; }
+  #waiting[hidden] { display: none; }
+  #bar { z-index: 1; }
 </style>
 </head>
 <body>
