@@ -307,6 +307,15 @@ std::filesystem::path GetInstalledPluginsDirectory() {
   return sPath;
 }
 
+std::filesystem::path GetPluginDataDirectory() {
+  static LazyPath sPath {[]() {
+    const auto ret = GetLocalAppDataDirectory() / "PluginData";
+    std::filesystem::create_directories(ret);
+    return ret;
+  }};
+  return sPath;
+}
+
 void OpenExplorerWithSelectedFile(const std::filesystem::path& path) {
   if (!std::filesystem::exists(path)) {
     dprint("{} - path '{}' does not exist (yet?)", __FUNCTION__, path);

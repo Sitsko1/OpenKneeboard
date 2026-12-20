@@ -8,16 +8,27 @@
   mc:Ignorable="d"
   Background="{ThemeResource SystemChromeMediumLowColor}"
   Foreground="{ThemeResource TextFillColorPrimary}">
-  <Grid RowDefinitions="Auto,*">
+  <Grid RowDefinitions="Auto,Auto,*">
     <CommandBar
       x:Name="CommandBar"
       Grid.Row="0" />
+
+    <InfoBar
+      x:Name="ApprovalBar"
+      Grid.Row="1"
+      Severity="Warning"
+      IsOpen="False"
+      IsClosable="False">
+      <InfoBar.ActionButton>
+        <Button x:Name="ApproveButton" Click="OnApproveClick" />
+      </InfoBar.ActionButton>
+    </InfoBar>
 
     <SwapChainPanel
       x:Name="Canvas"
       Margin="12"
       SizeChanged="OnCanvasSizeChanged"
-      Grid.Row="1"
+      Grid.Row="2"
     />
   </Grid>
 </Page>

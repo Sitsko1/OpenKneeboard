@@ -49,6 +49,7 @@ state = {
   bullseye = nil,
   origin = nil,
   utcOffset = nil,
+  routeJSON = nil,
 }
 
 function updateGeo()
@@ -119,6 +120,33 @@ function sendState()
     events[#events+1] = {"MissionTime", net.lua2json(missionTime)}
   end
 
+  -- These may be missing or return nil under export restrictions
+  if Export.LoGetEngineInfo then
+    local ok, e = pcall(Export.LoGetEngineInfo)
+    if ok and type(e) == "table" and e.fuel_internal then
+      events[#events+1] = {"FuelState", net.lua2json({
+        fuel_internal = e.fuel_internal,
+        fuel_external = e.fuel_external,
+      })}
+    end
+  end
+  if Export.LoGetRoute then
+    -- An error here would break `sendState()`, and so every DCS event.
+    local ok, routeJSON = pcall(function()
+      local route = Export.LoGetRoute()
+      if route == nil then
+        return nil
+      end
+      return net.lua2json(route)
+    end)
+    if ok and routeJSON ~= nil then
+      if routeJSON ~= state.routeJSON then
+        state.routeJSON = routeJSON
+        events[#events+1] = {"Route", routeJSON}
+      end
+    end
+  end
+
   OpenKneeboard.sendMulti(events)
 end
 
@@ -165,6 +193,7 @@ function useTrackFileAsMission()
 end
 
 function callbacks.onMissionLoadBegin()
+  state.routeJSON = nil
   local haveMiz, mizOrError = pcall(DCS.getMissionFilename)
   if haveMiz and not mizOrError then
     haveMiz = false
@@ -188,7 +217,21 @@ function callbacks.onMissionLoadBegin()
   sendState()
 end
 
+function callbacks.onSimulationStop()
+  state.routeJSON = nil
+  OpenKneeboard.send("SimulationStop", net.lua2json({}))
+end
+
+function callbacks.onSimulationPause()
+  OpenKneeboard.send("SimulationPause", net.lua2json({}))
+end
+
+function callbacks.onSimulationResume()
+  OpenKneeboard.send("SimulationResume", net.lua2json({}))
+end
+
 function callbacks.onSimulationStart()
+  state.routeJSON = nil
   updateGeo()
 
   if not state.utcOffset then

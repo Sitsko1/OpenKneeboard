@@ -12,6 +12,8 @@
 
 namespace OpenKneeboard {
 
+class PluginRuntime;
+
 struct ExperimentalFeature {
   std::string mName;
   uint64_t mVersion {};
@@ -128,6 +130,10 @@ class ChromiumPageSource::Client final : public CefClient,
   CefRefPtr<RenderHandler> mRenderHandler;
   std::optional<int> mBrowserId;
 
+  // Set for a plugin with a component and `UITab`; fixed after construction.
+  std::string mPluginID;
+  std::weak_ptr<PluginRuntime> mPluginRuntime;
+
   PageID mCurrentPage;
 
   CursorEventsMode mCursorEventsMode {CursorEventsMode::MouseEmulation};
@@ -158,5 +164,6 @@ class ChromiumPageSource::Client final : public CefClient,
   task<JSAPIResult> SendMessageToPeers(nlohmann::json message);
   task<JSAPIResult> RequestPageChange(nlohmann::json);
   task<JSAPIResult> GetGraphicsTabletInfo();
+  task<JSAPIResult> SendToPluginBackend(nlohmann::json message);
 };
 }// namespace OpenKneeboard

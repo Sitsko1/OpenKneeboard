@@ -58,6 +58,9 @@ class PluginTab final : public TabBase,
     Uninit,
     PluginNotFound,
     OpenKneeboardTooOld,
+    // Loaded, but the plugin's back end needs approval or stopped on a fault.
+    ApprovalNeeded,
+    BackendStopped,
   };
 
   PluginTab(
@@ -76,6 +79,15 @@ class PluginTab final : public TabBase,
   std::shared_ptr<IPageSource> mDelegate;
 
   std::optional<Plugin::TabType> mTabType;
+
+  // Set only for a loaded plugin with a component (not `v1.json`).
+  std::string mPluginID;
+  std::string mStoppedReason;
+  EventHandlerToken mStatusToken;
+
+  // `Reload()` without telling the runtime; used on creation.
+  task<void> Load();
+  void OnPluginStatusChanged();
 };
 
 OPENKNEEBOARD_DECLARE_SPARSE_JSON(PluginTab::Settings);

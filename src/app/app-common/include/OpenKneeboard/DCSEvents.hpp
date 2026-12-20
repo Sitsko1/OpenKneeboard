@@ -19,6 +19,12 @@ enum class Coalition {
   Blue = 2,
 };
 inline constexpr char EVT_AIRCRAFT[] = "dcs/Aircraft";
+inline constexpr char EVT_BULLSEYE[] = "dcs/Bullseye";
+inline constexpr char EVT_FUEL_STATE[] = "dcs/FuelState";
+inline constexpr char EVT_ROUTE[] = "dcs/Route";
+inline constexpr char EVT_SIMULATION_STOP[] = "dcs/SimulationStop";
+inline constexpr char EVT_SIMULATION_PAUSE[] = "dcs/SimulationPause";
+inline constexpr char EVT_SIMULATION_RESUME[] = "dcs/SimulationResume";
 inline constexpr char EVT_INSTALL_PATH[] = "dcs/InstallPath";
 inline constexpr char EVT_MISSION[] = "dcs/Mission";
 inline constexpr char EVT_MISSION_TIME[] = "dcs/MissionTime";

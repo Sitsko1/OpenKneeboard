@@ -108,6 +108,10 @@ CefRefPtr<ChromiumPageSource::Client> ChromiumPageSource::CreateClient(
      Client::GetSupportedExperimentalFeatures()},
     {"VirtualHosts", nlohmann::json::object({})},
   };
+  if (!mSettings.mPluginID.empty()) {
+    // Read as each new document's API is created.
+    initData["PluginBackend"] = true;
+  }
   extraData->SetString("InitData", initData.dump());
   extraData->SetBool("IntegrateWithSimHub", mSettings.mIntegrateWithSimHub);
   extraData->SetBool(

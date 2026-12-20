@@ -34,8 +34,12 @@ add_executable(
   OpenXRLayerParity_test.cpp
   OpenXRLayerIsolation_test.cpp
   PluginApproval_test.cpp
+  PluginDcsEvents_test.cpp
   PluginInstallText_test.cpp
   PluginManifest_test.cpp
+  PluginMission_test.cpp
+  PluginRuntime_test.cpp
+  PluginSchedule_test.cpp
   VRSettings_test.cpp
   OpenXRLayerRegistry_test.cpp
   SpirvBlobs_test.cpp
@@ -44,7 +48,11 @@ add_executable(
   ../app/app-common/AppSettings.cpp
   ../app/app-common/Plugin.cpp
   ../app/app-common/PluginApproval.cpp
+  ../app/app-common/PluginBackendReply.cpp
+  ../app/app-common/PluginDcsEvents.cpp
   ../app/app-common/PluginInstallText.cpp
+  ../app/app-common/PluginMission.cpp
+  ../app/app-common/PluginSchedule.cpp
   ../app/app-common/VRSettings.cpp
 )
 target_include_directories(
@@ -102,10 +110,17 @@ gtest_discover_tests(
   PROPERTIES RESOURCE_LOCK ActiveConsumers
 )
 
-# PluginHostFFI_test runs the plugin host DLL (x64 only) on the `minimal` test
-# guest, built as okb-plugin-host's tests/common/mod.rs::guest builds it.
+# PluginHostFFI_test and PluginBackend_test run the plugin host DLL (x64 only)
+# on the `minimal` test guest, built as okb-plugin-host's
+# tests/common/mod.rs::guest builds it.
 if (BUILD_IS_64BIT)
-  target_sources(OpenKneeboard-Tests PRIVATE PluginHostFFI_test.cpp)
+  target_sources(
+    OpenKneeboard-Tests
+    PRIVATE
+    PluginHostFFI_test.cpp
+    PluginBackend_test.cpp
+    ../app/app-common/PluginBackend.cpp
+  )
   set(TEST_GUESTS_DIR "${CMAKE_CURRENT_BINARY_DIR}/test-guests")
   set(TEST_GUEST_MINIMAL "${TEST_GUESTS_DIR}/wasm32-wasip2/release/minimal.wasm")
   # ponytail: always runs; cargo makes the no-change case a fast no-op.

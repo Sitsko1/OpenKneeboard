@@ -116,8 +116,13 @@ ok_add_library(
   PageSource/include/OpenKneeboard/PlainTextPageSource.hpp
   Plugin.cpp
   PluginApproval.cpp
+  PluginBackendReply.cpp
   PluginComponentValidate.cpp
+  PluginDcsEvents.cpp
   PluginInstallText.cpp
+  PluginMission.cpp
+  PluginRuntime.cpp
+  PluginSchedule.cpp
   PluginStore.cpp
   ProcessShutdownBlock.cpp
   ProfileSettings.cpp
@@ -287,8 +292,14 @@ ok_add_library(
   include/OpenKneeboard/OpenXRMode.hpp
   include/OpenKneeboard/Plugin.hpp
   include/OpenKneeboard/PluginApproval.hpp
+  include/OpenKneeboard/PluginBackend.hpp
+  include/OpenKneeboard/PluginBackendReply.hpp
   include/OpenKneeboard/PluginComponentValidate.hpp
+  include/OpenKneeboard/PluginDcsEvents.hpp
   include/OpenKneeboard/PluginInstallText.hpp
+  include/OpenKneeboard/PluginMission.hpp
+  include/OpenKneeboard/PluginRuntime.hpp
+  include/OpenKneeboard/PluginSchedule.hpp
   include/OpenKneeboard/PluginStore.hpp
   include/OpenKneeboard/ProcessShutdownBlock.hpp
   include/OpenKneeboard/ProfileSettings.hpp
@@ -436,6 +447,7 @@ if (BUILD_IS_64BIT)
   add_dependencies(OpenKneeboard-PluginHost OpenKneeboard-PluginHost-Files)
 
   target_link_libraries(OpenKneeboard-App-Common PRIVATE OpenKneeboard-PluginHost)
+  target_sources(OpenKneeboard-App-Common PRIVATE PluginBackend.cpp)
 endif ()
 
 ok_add_library(OpenKneeboard::App::Common ALIAS OpenKneeboard-App-Common)

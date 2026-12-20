@@ -137,5 +137,6 @@ void PluginStore::Append(const Plugin& plugin) {
     plugin.mID,
     plugin.mMetadata.mPluginReadableVersion,
     plugin.mJSONPath);
+  evTabTypesChanged.Emit();
 }
 }// namespace OpenKneeboard
