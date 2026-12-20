@@ -1,0 +1,28 @@
+{
+  "ID": "d4915537-d0ea-4fcd-a024-d2d0edd6c365",
+  "Metadata": {
+    "PluginName": "Fuel Ladder (sample)",
+    "PluginReadableVersion": "1",
+    "PluginSemanticVersion": "1.0.0",
+    "OKBMinimumVersion": "1.13",
+    "Author": "OpenKneeboard samples"
+  },
+  "Component": { "Path": "plugin.wasm" },
+  "Permissions": {
+    "UITab": true,
+    "SimDcsRead": true,
+    "StoragePluginDir": true
+  },
+  "TabTypes": [
+    {
+      "ID": "d4915537-d0ea-4fcd-a024-d2d0edd6c365;ladder",
+      "Name": "Fuel Ladder",
+      "Glyph": "\uE9D9",
+      "Implementation": "WebBrowser",
+      "ImplementationArgs": {
+        "URI": "plugin://index.html",
+        "InitialSize": { "Width": 800, "Height": 1200 }
+      }
+    }
+  ]
+}
