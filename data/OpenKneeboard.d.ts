@@ -50,9 +50,14 @@ declare namespace OpenKneeboard {
         fuel: "lb" | "kg";
     }
 
+    export interface UnitsChangedEvent extends CustomEvent {
+        detail: Units;
+    }
+
     interface APIEventsMap {
-        /* Extended by experimental features. */
-        unitsChanged: Units;
+        /* `unitsChanged` is part of the base API; experimental features add
+        * further entries. */
+        unitsChanged: UnitsChangedEvent;
     }
 
     interface APIEventHandler<T extends keyof APIEventsMap> {

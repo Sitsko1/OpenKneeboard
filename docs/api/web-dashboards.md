@@ -178,7 +178,7 @@ The promise resolves to an object like the following:
 
 ```js
 // Syntax:
-OpenKneeboard.GetUnits(): Promise<Object>;
+OpenKneeboard.GetUnits(): Promise<Units>; // see below for the Units shape
 
 // Example:
 const units = await OpenKneeboard.GetUnits();
