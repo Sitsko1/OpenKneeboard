@@ -44,7 +44,7 @@ impl FlightLog {
     pub fn apply(&mut self, name: &str, payload: &str) -> Option<Sortie> {
         match name {
             "SimulationStart" => {
-                let closed = self.current.take();
+                let closed = self.finish();
                 self.open(0.0);
                 return closed;
             }
@@ -52,7 +52,10 @@ impl FlightLog {
                 if let Some(t) = parse_mission_seconds(payload) {
                     match &mut self.current {
                         Some(s) => s.end_s = t,
-                        None => self.open(t),
+                        // Time 0 is the load screen or the instant before
+                        // SimulationStart, not a mid-mission start.
+                        None if t > 0.0 => self.open(t),
+                        None => {}
                     }
                 }
             }
@@ -88,9 +91,12 @@ impl FlightLog {
         None
     }
 
-    /// Closes the open sortie, for `stop()`.
+    /// Closes the open sortie, for `stop()`. A sortie in which nothing
+    /// happened (no track, no time passed) is dropped.
     pub fn finish(&mut self) -> Option<Sortie> {
-        self.current.take()
+        self.current
+            .take()
+            .filter(|s| !s.track.is_empty() || s.end_s != s.start_s)
     }
 }
 
@@ -185,5 +191,41 @@ mod tests {
         assert_eq!(v["sorties"][0]["mission"], "b");
         assert_eq!(v["sorties"][0]["index"], 1);
         assert_eq!(v["sorties"][1]["mission"], "a");
+    }
+
+    #[test]
+    fn time_zero_before_start_makes_no_bogus_sortie() {
+        let mut l = FlightLog::default();
+        l.apply("MissionTime", &time(0.0));
+        assert!(l.current().is_none());
+        assert!(l.apply("SimulationStart", "{}").is_none());
+        l.apply("MissionTime", &time(10.0));
+        let s = l.finish().unwrap();
+        assert_eq!((s.start_s, s.end_s), (0.0, 10.0));
+        assert!(s.track.is_empty());
+    }
+
+    #[test]
+    fn double_start_drops_empty_first() {
+        let mut l = FlightLog::default();
+        l.apply("SimulationStart", "{}");
+        assert!(l.apply("SimulationStart", "{}").is_none());
+    }
+
+    #[test]
+    fn throttle_resets_after_restart() {
+        let mut l = FlightLog::default();
+        l.apply("SimulationStart", "{}");
+        l.apply("SelfData", &self_data(1.0));
+        l.apply("SimulationStart", "{}");
+        l.apply("SelfData", &self_data(2.0));
+        assert_eq!(l.finish().unwrap().track.len(), 1);
+    }
+
+    #[test]
+    fn self_data_without_sortie_is_ignored() {
+        let mut l = FlightLog::default();
+        l.apply("SelfData", &self_data(1.0));
+        assert!(l.current().is_none());
     }
 }
