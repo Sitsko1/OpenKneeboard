@@ -13,6 +13,7 @@ const unitName = () => (state.fuelUnitsKnown ? fuel(0).unit : "raw");
 const fmt = (v) => String(state.fuelUnitsKnown ? Math.round(show(v) * 10) / 10 : Number(show(v).toPrecision(4)));
 
 function sendPlan(edited) {
+  if (!state) return; // back end stopped; nothing to edit against
   // Only the edited row changes; the others keep their unrounded values.
   const planned = [...state.plan];
   while (planned.length <= edited) planned.push(null);
