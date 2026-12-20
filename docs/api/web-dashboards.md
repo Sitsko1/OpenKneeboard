@@ -172,6 +172,41 @@ The promise resolves to an object like the following:
 - `IsStableRelease`: true for builds made on GitHub Actions from a stable release tag; false for all other builds.
 - `IsTaggedVersion`: true for builds made on GitHub Actions from a release tag, false for all other builds. This differs from `IsStableRelease` for tagged pre-release builds; for example, an automated build of `v1.9.0-rc1` would be a tagged version, but not a stable release.
 
+### GetUnits
+
+*This requires OpenKneeboard v1.13 and above.*
+
+```js
+// Syntax:
+OpenKneeboard.GetUnits(): Promise<Object>;
+
+// Example:
+const units = await OpenKneeboard.GetUnits();
+OpenKneeboard.addEventListener("unitsChanged", (ev) => {
+  const units = ev.detail;
+});
+```
+
+The promise resolves to the units the user chose in OpenKneeboard's settings:
+
+```json
+{
+  "distance": "nm",
+  "altitude": "ft",
+  "speed": "kt",
+  "fuel": "lb"
+}
+```
+
+- `distance`: `"nm"` (default), `"km"` or `"mi"`
+- `altitude`: `"ft"` (default) or `"m"`
+- `speed`: `"kt"` (default), `"kmh"` or `"mph"`
+- `fuel`: `"lb"` (default) or `"kg"`
+
+`GetUnits()` always returns the current settings. When the user changes a unit, a `unitsChanged` event is fired, with the same object as its `detail`.
+
+Plugins may keep their own unit choice in their own settings and use it instead.
+
 The two forms of version number are used because:
 - Some Windows features only support the 4-numbers form
 - The string version is much more understandable to people than the 4-numbers form

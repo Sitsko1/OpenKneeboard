@@ -107,6 +107,7 @@ class ChromiumPageSource::Client final : public CefClient,
   std::optional<int> GetBrowserID() const;
 
   void PostCustomAction(std::string_view actionID, const nlohmann::json& arg);
+  void SendUnitsChanged(const nlohmann::json& units);
   void PostCursorEvent(const CursorEvent& ev);
 
   PageID GetCurrentPage() const;
@@ -164,6 +165,7 @@ class ChromiumPageSource::Client final : public CefClient,
   task<JSAPIResult> SendMessageToPeers(nlohmann::json message);
   task<JSAPIResult> RequestPageChange(nlohmann::json);
   task<JSAPIResult> GetGraphicsTabletInfo();
+  task<JSAPIResult> GetUnits();
   task<JSAPIResult> SendToPluginBackend(nlohmann::json message);
 };
 }// namespace OpenKneeboard
