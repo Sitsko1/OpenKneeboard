@@ -4,7 +4,7 @@
 
 **Goal:** Ship three sample plugins (moving map, fuel ladder, flight log) and the plugin author docs, on top of a new app-wide units setting that every web page can read.
 
-**Architecture:** `UnitsSettings` joins `AppSettings`, gets a Units page in Settings, and reaches pages through `OpenKneeboard.GetUnits()` plus a `unitsChanged` event. The samples are a separate wasm32-wasip2 Cargo workspace in `rust/samples/`. Shared parsing, conversion and storage code lives in `sample-common`, and each sample keeps its logic in plain modules that are tested natively, with the WIT glue compiled only for wasm. Back ends work in SI units (meters, m/s, kg). Pages convert for display with a shared `units.js` that follows the app setting only (the samples have no overrides).
+**Architecture:** `UnitsSettings` joins `AppSettings`, gets a Units page in Settings, and reaches pages through `OpenKneeboard.GetUnits()` plus a `unitsChanged` event. The samples are a separate wasm32-wasip2 Cargo workspace in `plugins/`, one folder per plugin. Shared parsing, conversion and storage code lives in the `sample-common` crate in `plugins/common/`, and each sample keeps its logic in plain modules that are tested natively, with the WIT glue compiled only for wasm. Back ends work in SI units (meters, m/s, kg). Pages convert for display with a shared `units.js` that follows the app setting only (the samples have no overrides).
 
 **Tech Stack:** C++23 / C++/WinRT (app-common, app-winui3), CEF process messages, GoogleTest. Rust 1.99.1, wit-bindgen `=0.64.1`, serde/serde_json, target `wasm32-wasip2`. Plain HTML, JS and canvas. PowerShell (packaging), GitHub Actions. Jekyll docs.
 
@@ -19,12 +19,12 @@
 - Back ends send SI values only (meters, m/s, kg, radians). Pages convert.
 - Samples (spec 5.9): Rust guests for `wasm32-wasip2`, with HTML front ends, packaged as `.OpenKneeboardPlugin`. They are built in CI and **not** installed by default, they need no `net.http`, and they use no default tile server.
 - Sample permissions are exactly `UITab`, `SimDcsRead` and `StoragePluginDir`. `OKBMinimumVersion` is `"1.13"`. Each sample's `ID` is a UUID generated once by the implementer and written into its `v2.json`. Per `plugins.md`, an ID may not reference openkneeboard.com, fredemmott.com or GitHub user names.
-- `rust/samples/` is its own workspace and not a member of `rust/Cargo.toml`, the same as `rust/test-guests`. It inherits `rust/rust-toolchain.toml`.
+- Layout: each plugin sits directly in `plugins/<plugin name>/` (`plugins/moving-map/`, `plugins/fuel-ladder/`, `plugins/flight-log/`), with no `samples` subfolder. Shared code is in `plugins/common/`. `plugins/Cargo.toml` is its own workspace, not a member of `rust/Cargo.toml`. `plugins/rust-toolchain.toml` is a byte-for-byte copy of `rust/rust-toolchain.toml`, and CI fails if they differ.
 - Settings JSON stays backward compatible: a settings file without `Units` loads as the defaults.
 - Stage files by explicit path. Never commit `build-tests/`, `build-tests-32/`, `build-tests-configure.log`, `.superpowers/` or `target/`.
 - Commit messages end with:
   `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`
-- Gates: C++: `cmake --build build-tests --config Debug --target OpenKneeboard-App-WinUI3 OpenKneeboard-Tests`, then `ctest --test-dir build-tests -C Debug` (don't run them while the app is running). Rust (in `rust/`): `cargo fmt --check`, `cargo clippy --all-targets`, `cargo nextest run`. Samples: `cargo fmt --check --manifest-path rust/samples/Cargo.toml`, `cargo test --manifest-path rust/samples/Cargo.toml`, `cargo build --release --target wasm32-wasip2 --manifest-path rust/samples/Cargo.toml`.
+- Gates: C++: `cmake --build build-tests --config Debug --target OpenKneeboard-App-WinUI3 OpenKneeboard-Tests`, then `ctest --test-dir build-tests -C Debug` (don't run them while the app is running). Rust (in `rust/`): `cargo fmt --check`, `cargo clippy --all-targets`, `cargo nextest run`. Samples: `cargo fmt --check --manifest-path plugins/Cargo.toml`, `cargo test --manifest-path plugins/Cargo.toml`, `cargo build --release --target wasm32-wasip2 --manifest-path plugins/Cargo.toml`.
 
 ## Review Focus
 
@@ -44,8 +44,8 @@
 - `src/app/app-winui3/UnitsSettingsPage.{idl,xaml,xaml.h,xaml.cpp}`, `SettingsPage.xaml`, `SettingsPage.xaml.cpp`, `src/app/app-winui3/CMakeLists.txt`: Settings UI.
 - `src/app/app-common/PageSource/ChromiumPageSource.cpp`, `ChromiumPageSource_Client.{hpp,cpp}`, `data/OpenKneeboardAPI.js`, `data/OpenKneeboard.d.ts`: JS API.
 - `src/tests/UnitsSettings_test.cpp`, `src/tests/CMakeLists.txt`: C++ tests.
-- `rust/samples/Cargo.toml` (workspace), `rust/samples/sample-common/` (rlib), `rust/samples/web-common/units.js`, `rust/samples/package.ps1`.
-- `rust/samples/{moving-map,fuel-ladder,flight-log}/`: `Cargo.toml`, `src/lib.rs` (wasm-only glue), `src/<logic>.rs`, `v2.json`, `web/index.html`, `web/app.js`.
+- `plugins/Cargo.toml` (workspace), `plugins/rust-toolchain.toml`, `plugins/common/` (the `sample-common` rlib, plus `web/units.js`), `plugins/package.ps1`.
+- `plugins/{moving-map,fuel-ladder,flight-log}/`: `Cargo.toml`, `src/lib.rs` (wasm-only glue), `src/<logic>.rs`, `v2.json`, `web/index.html`, `web/app.js`.
 - `rust/crates/okb-plugin-host/tests/samples.rs`, `tests/common/mod.rs`: host-level sample tests.
 - `.github/workflows/ci.yml`: samples build, test and artifacts.
 - `docs/api/web-dashboards/plugins-v2.md` (new), `docs/api/web-dashboards/plugins.md`, `docs/api/web-dashboards.md`, `docs/internals/plugin-host.md`.
@@ -137,10 +137,10 @@ TEST(UnitsSettings, AppSettingsRoundTrip) {
 ### Task 4: Samples workspace, `sample-common`, `units.js` and packaging
 
 **Files:**
-- Create: `rust/samples/Cargo.toml`, `rust/samples/sample-common/{Cargo.toml,src/lib.rs,src/dcs.rs,src/fuel.rs,src/storage.rs}`, `rust/samples/web-common/units.js`, `rust/samples/package.ps1`
+- Create: `plugins/Cargo.toml`, `plugins/rust-toolchain.toml` (copy of `rust/rust-toolchain.toml`), `plugins/common/{Cargo.toml,src/lib.rs,src/dcs.rs,src/fuel.rs,src/storage.rs}`, `plugins/common/web/units.js`, `plugins/package.ps1`
 
 **Interfaces:**
-- Workspace: `resolver = "3"`, `edition = "2024"`, `members = ["sample-common", "moving-map", "fuel-ladder", "flight-log"]`. Add the members as their tasks create them; Task 4 lists only `sample-common`. Workspace deps: `serde = { version = "1", features = ["derive"] }`, `serde_json = "1"`, `wit-bindgen = "=0.64.1"`.
+- Workspace: `resolver = "3"`, `edition = "2024"`, `members = ["common", "moving-map", "fuel-ladder", "flight-log"]`. Add the members as their tasks create them; Task 4 lists only `common`. Workspace deps: `serde = { version = "1", features = ["derive"] }`, `serde_json = "1"`, `wit-bindgen = "=0.64.1"`.
 - Produces (`sample_common::dcs`), all `#[derive(Clone, Debug, PartialEq, serde::Serialize)]`, each parser `-> Option<T>` (`None` for JSON that doesn't parse or a missing field):
   - `struct OwnShip { x: f64, z: f64, alt_m: f64, heading_rad: f64, lat: f64, lon: f64 }`; `fn parse_self_data(payload: &str) -> Option<OwnShip>`. This uses `Position.x`, `Position.z`, `LatLongAlt.Alt`, `Heading`, `LatLongAlt.Lat` and `LatLongAlt.Long`.
   - `struct Waypoint { x: f64, z: f64, alt_m: f64 }`; `struct Route { waypoints: Vec<Waypoint>, current: Option<usize> }`; `fn parse_route(payload: &str) -> Option<Route>`. It reads `route[i].world_point.{x,y,z}` (y is altitude) and sets `current` to the index in `route` whose `world_point` equals `goto_point.world_point`.
@@ -149,8 +149,8 @@ TEST(UnitsSettings, AppSettingsRoundTrip) {
   - `fn parse_mission_seconds(payload: &str) -> Option<f64>` (`secondsSinceStart`); `fn parse_json_string(payload: &str) -> Option<String>`, for `Aircraft`, `Terrain` and `Mission`.
 - Produces (`sample_common::fuel`): `enum FuelUnits { Kilograms, Pounds, Fraction { capacity_kg: f64 } }`; `const FUEL_UNITS: &[(&str, FuelUnits)]` (aircraft name, as in `Aircraft`, mapped to units), empty until Task 9 fills it from recorded values; `fn to_kg(aircraft: &str, raw: f64) -> Option<f64>`, which is `None` for an aircraft not in the table.
 - Produces (`sample_common::storage`): `fn read_json<T: DeserializeOwned>(name: &str) -> Option<T>` (from `/data/<name>`; `None` if missing or invalid); `fn write_json<T: Serialize>(name: &str, value: &T) -> std::io::Result<()>` (writes `/data/<name>.tmp`, then renames it over `/data/<name>`); `fn append_line(name: &str, line: &str) -> std::io::Result<()>`. The data directory is the const `DATA_DIR: &str = "/data"`, and the functions take a `&Path` root in a `*_in` variant so they can be tested natively against a temp dir (`read_json_in(root, name)` etc.).
-- Produces (`web-common/units.js`, an ES module): `export async function initUnits(onChange)`, which calls `OpenKneeboard.GetUnits()`, stores the result, subscribes to `unitsChanged`, calls `onChange(units)` each time and returns the units. Also `export function distance(m)`, `altitude(m)`, `speed(mps)` and `fuel(kg)`, each returning `{value: number, unit: string}` in the current units, and `export function fuelToKg(value)` (the inverse, used for input). Factors: 1 nm = 1852 m, 1 mi = 1609.344 m, 1 ft = 0.3048 m, 1 kt = 0.514444 m/s, 1 mph = 0.44704 m/s, 1 lb = 0.45359237 kg.
-- Produces (`package.ps1`): `param([string]$OutDir = "$PSScriptRoot/target/plugins")`. It builds the workspace (release, wasm32-wasip2), then for each sample directory that has a `v2.json` it stages `v2.json`, `plugin.wasm` (copied from `target/wasm32-wasip2/release/<crate_name with _>.wasm`), every file in `<sample>/web/` and `web-common/units.js`, all at the zip root. It compresses that to `<OutDir>/<sample>.OpenKneeboardPlugin` and exits non-zero if the cargo build fails.
+- Produces (`common/web/units.js`, an ES module): `export async function initUnits(onChange)`, which calls `OpenKneeboard.GetUnits()`, stores the result, subscribes to `unitsChanged`, calls `onChange(units)` each time and returns the units. Also `export function distance(m)`, `altitude(m)`, `speed(mps)` and `fuel(kg)`, each returning `{value: number, unit: string}` in the current units, and `export function fuelToKg(value)` (the inverse, used for input). Factors: 1 nm = 1852 m, 1 mi = 1609.344 m, 1 ft = 0.3048 m, 1 kt = 0.514444 m/s, 1 mph = 0.44704 m/s, 1 lb = 0.45359237 kg.
+- Produces (`package.ps1`): `param([string]$OutDir = "$PSScriptRoot/target/plugins")`. It builds the workspace (release, wasm32-wasip2), then for each plugin folder under `plugins/` that has a `v2.json` it stages `v2.json`, `plugin.wasm` (copied from `target/wasm32-wasip2/release/<crate_name with _>.wasm`), every file in `<plugin>/web/` and `common/web/units.js`, all at the zip root. It compresses that to `<OutDir>/<plugin>.OpenKneeboardPlugin` and exits non-zero if the cargo build fails.
 
 - [ ] **Step 1: Write the failing tests** (native, in each module's `#[cfg(test)]`). Use these payloads as fixtures:
   - `parse_self_data(r#"{"Position":{"x":100.5,"y":2000,"z":-50},"LatLongAlt":{"Lat":41.6,"Long":41.6,"Alt":2000},"Heading":1.5708}"#)` gives `OwnShip { x: 100.5, z: -50.0, alt_m: 2000.0, heading_rad: 1.5708, lat: 41.6, lon: 41.6 }`. `parse_self_data("null")` and `parse_self_data("{}")` give `None`.
@@ -161,7 +161,7 @@ TEST(UnitsSettings, AppSettingsRoundTrip) {
   - `to_kg("NoSuchAircraft", 1.0)` gives `None`.
   - Storage: `write_json_in(tmp, "a.json", &vec![1, 2])` then `read_json_in::<Vec<i32>>(tmp, "a.json")` gives `Some(vec![1, 2])`. A missing file and the file content `"{"` both give `None`. No `a.json.tmp` is left behind.
   - Add `tempfile = "3"` as a dev-dependency.
-- [ ] **Step 2: Run** `cargo test --manifest-path rust/samples/Cargo.toml`. Expect RED (missing items).
+- [ ] **Step 2: Run** `cargo test --manifest-path plugins/Cargo.toml`. Expect RED (missing items).
 - [ ] **Step 3: Implement** the modules with `serde_json::Value` lookups; there is no need for full typed payload structs.
 - [ ] **Step 4: Run** the samples gates. Expect PASS. `package.ps1` produces nothing yet (there are no samples): check that it exits 0.
 - [ ] **Step 5: Commit** the listed files: `feat(samples): sample workspace, shared parsing, units.js and packaging`.
@@ -169,13 +169,13 @@ TEST(UnitsSettings, AppSettingsRoundTrip) {
 ### Task 5: Moving map sample
 
 **Files:**
-- Create: `rust/samples/moving-map/{Cargo.toml,v2.json,src/lib.rs,src/map.rs,web/index.html,web/app.js}`
-- Modify: `rust/samples/Cargo.toml` (member)
+- Create: `plugins/moving-map/{Cargo.toml,v2.json,src/lib.rs,src/map.rs,web/index.html,web/app.js}`
+- Modify: `plugins/Cargo.toml` (member)
 
 **Interfaces:**
 - Consumes: `sample_common::dcs::*`, `storage` (Task 4); `units.js` (Task 4).
 - `Cargo.toml`: `crate-type = ["cdylib", "rlib"]`; deps `sample-common`, `serde`, `serde_json`; `wit-bindgen` under `[target.'cfg(target_family = "wasm")'.dependencies]`.
-- `lib.rs`: `pub mod map;`, then `#[cfg(target_family = "wasm")] mod glue { wit_bindgen::generate!({ path: "../../crates/okb-plugin-host/wit", world: "plugin" }); ... export!(...) }`. Each later sample's `lib.rs` follows this pattern.
+- `lib.rs`: `pub mod map;`, then `#[cfg(target_family = "wasm")] mod glue { wit_bindgen::generate!({ path: "../../rust/crates/okb-plugin-host/wit", world: "plugin" }); ... export!(...) }`. Each later sample's `lib.rs` follows this pattern.
 - Produces (`map.rs`): `#[derive(Default, Serialize)] pub struct MapState { own_ship: Option<OwnShip>, route: Option<Route>, bullseye: Option<Point>, settings: MapSettings }`; `#[derive(Clone, Serialize, Deserialize, PartialEq)] pub struct MapSettings { scale_m_per_px: f64 /* default 50.0 */, grid_m: f64 /* default 10_000.0 */, tile_url: Option<String> /* default None */ }`; `impl MapState { pub fn apply(&mut self, name: &str, payload: &str) -> bool /* true if the snapshot changed */; pub fn snapshot(&self) -> String /* JSON: {"type":"state","ownShip":..,"route":..,"bullseye":..,"settings":..} */; pub fn handle_page(&mut self, message: &str) -> Result<String, String>; }`.
 - Page protocol: `{"type":"get"}` replies with `snapshot()`. `{"type":"settings","settings":{...}}` replaces the settings, and the glue writes `settings.json` and posts `snapshot()` to all pages. Anything else is `Err("unknown message")`.
 - Glue: `start()` loads `settings.json` with `storage::read_json`. `on_dcs_event` calls `apply` and, if it returns true, `ui::post_to_all_pages(snapshot())`. `stop()` does nothing (settings are written when they change).
@@ -187,7 +187,7 @@ TEST(UnitsSettings, AppSettingsRoundTrip) {
   - `apply("SelfData", "null")` returns false and keeps the previous `ownShip` (Review Focus 3).
   - A fresh `MapState`'s snapshot has `"ownShip": null` and `"route": null`.
   - `handle_page(r#"{"type":"settings","settings":{"scale_m_per_px":25,"grid_m":5000,"tile_url":null}}"#)` makes the snapshot contain `scale_m_per_px: 25.0`. `handle_page("{}")` gives `Err("unknown message")`.
-- [ ] **Step 2: Run** `cargo test -p moving-map --manifest-path rust/samples/Cargo.toml`. Expect RED.
+- [ ] **Step 2: Run** `cargo test -p moving-map --manifest-path plugins/Cargo.toml`. Expect RED.
 - [ ] **Step 3: Implement** `map.rs`, the glue, `v2.json` (UUID `ID`; `Metadata.PluginName: "Moving Map (sample)"`; `Component.Path: "plugin.wasm"`; the permissions from Global Constraints; one tab type `"<ID>;map"` with `"WebBrowser"`, `"URI": "plugin://index.html"` and `InitialSize` 1024×1024) and the page.
 - [ ] **Step 4: Run** the samples gates and `package.ps1`. Expect PASS and `moving-map.OpenKneeboardPlugin`.
 - [ ] **Step 5: Commit** the listed files: `feat(samples): moving map`.
@@ -195,8 +195,8 @@ TEST(UnitsSettings, AppSettingsRoundTrip) {
 ### Task 6: Fuel ladder sample
 
 **Files:**
-- Create: `rust/samples/fuel-ladder/{Cargo.toml,v2.json,src/lib.rs,src/ladder.rs,web/index.html,web/app.js}`
-- Modify: `rust/samples/Cargo.toml` (member)
+- Create: `plugins/fuel-ladder/{Cargo.toml,v2.json,src/lib.rs,src/ladder.rs,web/index.html,web/app.js}`
+- Modify: `plugins/Cargo.toml` (member)
 
 **Interfaces:**
 - Consumes: Task 4 (`parse_*`, `fuel::to_kg`, `storage`), the Task 5 `lib.rs` pattern.
@@ -214,7 +214,7 @@ TEST(UnitsSettings, AppSettingsRoundTrip) {
   - `MissionTime` at 0, 10, 31 and 65 s with fuel present gives 3 history entries (0, 31, 65). A `MissionTime` back at 5 s then clears the history to `[(5, ..)]`.
   - `restore(saved())` round-trips the plan and history.
   - `handle_page(r#"{"type":"plan","planned":[null,900]}"#)` sets the plan.
-- [ ] **Step 2: Run** `cargo test -p fuel-ladder --manifest-path rust/samples/Cargo.toml`. Expect RED.
+- [ ] **Step 2: Run** `cargo test -p fuel-ladder --manifest-path plugins/Cargo.toml`. Expect RED.
 - [ ] **Step 3: Implement** `ladder.rs`, the glue, `v2.json` (`PluginName: "Fuel Ladder (sample)"`, tab `"<ID>;ladder"`, 800×1200) and the page.
 - [ ] **Step 4: Run** the samples gates and `package.ps1`. Expect PASS.
 - [ ] **Step 5: Commit** the listed files: `feat(samples): fuel ladder`.
@@ -222,8 +222,8 @@ TEST(UnitsSettings, AppSettingsRoundTrip) {
 ### Task 7: Flight log sample
 
 **Files:**
-- Create: `rust/samples/flight-log/{Cargo.toml,v2.json,src/lib.rs,src/log.rs,web/index.html,web/app.js}`
-- Modify: `rust/samples/Cargo.toml` (member)
+- Create: `plugins/flight-log/{Cargo.toml,v2.json,src/lib.rs,src/log.rs,web/index.html,web/app.js}`
+- Modify: `plugins/Cargo.toml` (member)
 
 **Interfaces:**
 - Consumes: Task 4, the Task 5 pattern.
@@ -241,7 +241,7 @@ TEST(UnitsSettings, AppSettingsRoundTrip) {
   - A `MissionTime` of 50 s with no `SimulationStart` opens a sortie with `start_s == 50.0` (the mid-mission start).
   - A mission where `SelfData` is never sent gives a sortie with an empty `track`.
   - `summaries` lists the newest first.
-- [ ] **Step 2: Run** `cargo test -p flight-log --manifest-path rust/samples/Cargo.toml`. Expect RED.
+- [ ] **Step 2: Run** `cargo test -p flight-log --manifest-path plugins/Cargo.toml`. Expect RED.
 - [ ] **Step 3: Implement** `log.rs`, the glue, `v2.json` (`PluginName: "Flight Log (sample)"`, tab `"<ID>;log"`, 800×1200) and the page.
 - [ ] **Step 4: Run** the samples gates and `package.ps1`. Expect PASS and three `.OpenKneeboardPlugin` files.
 - [ ] **Step 5: Commit** the listed files: `feat(samples): flight log`.
@@ -254,7 +254,7 @@ TEST(UnitsSettings, AppSettingsRoundTrip) {
 
 **Interfaces:**
 - Consumes: `Host`, `PluginSpec`, `PluginSink`, `validate_component`, `Permissions` (okb-plugin-host); the three samples.
-- Produces (`common`): `pub fn sample(name: &str) -> PathBuf`, which builds `../../samples/Cargo.toml` once per process with the same command and environment scrubbing as `guest()`, into `<CARGO_TARGET_TMPDIR>/samples`, and returns `wasm32-wasip2/release/<name>.wasm`. Factor the shared build into `fn build_once(manifest, subdir) -> PathBuf`, keeping `guest()`'s signature.
+- Produces (`common`): `pub fn sample(name: &str) -> PathBuf`, which builds `../../../plugins/Cargo.toml` (relative to `CARGO_MANIFEST_DIR`) once per process with the same command and environment scrubbing as `guest()`, into `<CARGO_TARGET_TMPDIR>/samples`, and returns `wasm32-wasip2/release/<name>.wasm`. Factor the shared build into `fn build_once(manifest, subdir) -> PathBuf`, keeping `guest()`'s signature.
 - Test helper: `fn permissions_from_manifest(path: &Path) -> Permissions`, which reads `v2.json` `Permissions` (`UITab`, `StoragePluginDir`, `SimDcsRead`, `NetHttp.Hosts`).
 
 - [ ] **Step 1: Write the tests** in `samples.rs`. The sink collects `post_to_all_pages` messages and replies, waiting with timeouts as `storage.rs`'s `Sink` does.
@@ -263,7 +263,7 @@ TEST(UnitsSettings, AppSettingsRoundTrip) {
   - `fuel_ladder_round_trip`: send `FuelState` and `Route`, then `page_message` `{"type":"get"}`, and the reply JSON has `type == "status"`.
   - `flight_log_writes_on_stop`: send `SimulationStart` and `MissionTime` and `stop()` the handle, then `<data_dir>/sorties.jsonl` has exactly one line, which parses as JSON with a `start_s` field.
 - [ ] **Step 2: Run** `cargo nextest run -p okb-plugin-host --test samples` in `rust/`. Expect PASS (the samples exist). If a test fails, fix the sample, not the test.
-- [ ] **Step 3: CI:** in the `rust` job, after `cargo fmt --check`, add the steps `cargo fmt --check --manifest-path samples/Cargo.toml`, `cargo test --manifest-path samples/Cargo.toml` and `./samples/package.ps1`. Then add `actions/upload-artifact@v7` with `name: sample-plugins`, `path: rust/samples/target/plugins/*.OpenKneeboardPlugin` and `if-no-files-found: error`. The installer is not touched.
+- [ ] **Step 3: CI:** in the `rust` job, after `cargo fmt --check`, add the steps `cargo fmt --check --manifest-path ../plugins/Cargo.toml`, `cargo test --manifest-path ../plugins/Cargo.toml`, `../plugins/package.ps1`, and a check that `../plugins/rust-toolchain.toml` matches `rust-toolchain.toml` (`if ((Get-FileHash rust-toolchain.toml).Hash -ne (Get-FileHash ../plugins/rust-toolchain.toml).Hash) { throw "plugins/rust-toolchain.toml differs from rust/rust-toolchain.toml" }`). Then add `actions/upload-artifact@v7` with `name: sample-plugins`, `path: plugins/target/plugins/*.OpenKneeboardPlugin` and `if-no-files-found: error`. The installer is not touched.
 - [ ] **Step 4: Run** all Rust and samples gates. Expect PASS.
 - [ ] **Step 5: Commit** the listed files: `test(samples): host-level sample tests; build sample plugins in CI`.
 
@@ -271,7 +271,7 @@ TEST(UnitsSettings, AppSettingsRoundTrip) {
 
 **Files:**
 - Create: `docs/api/web-dashboards/plugins-v2.md`
-- Modify: `docs/api/web-dashboards/plugins.md` (a short "Back ends (v2)" note near the top that links to the new page), `docs/internals/plugin-host.md` (a "Phase 3c manual checklist" section), `rust/samples/sample-common/src/fuel.rs` (table entries from the recorded results)
+- Modify: `docs/api/web-dashboards/plugins.md` (a short "Back ends (v2)" note near the top that links to the new page), `docs/internals/plugin-host.md` (a "Phase 3c manual checklist" section), `plugins/common/src/fuel.rs` (table entries from the recorded results)
 
 - [ ] **Step 1: Write `plugins-v2.md`** (front matter `parent: Web Dashboards`, with the same experimental banner as `plugins.md`). Sections:
   - Overview: what a back end is and when it runs (the lifecycle summary from `plugin-host.md`).
@@ -284,7 +284,7 @@ TEST(UnitsSettings, AppSettingsRoundTrip) {
   - DCS events: the forwarded list, each payload's shape (from `plugin-host.md` "Forwarded DCS events" and the Task 4 fixtures), and the export-restriction caveat.
   - Units: `GetUnits()` and `unitsChanged`, back ends in SI, and how a plugin may override the setting in its own settings.
   - Building a component in Rust: target, wit-bindgen version, the `cfg(target_family = "wasm")` glue pattern, and `crate-type`.
-  - Packaging: the zip layout, and `rust/samples/package.ps1` as a reference.
+  - Packaging: the zip layout, and `plugins/package.ps1` as a reference.
   - A `net.http` example: a short Rust snippet using `wasi:http` through the `NetHttp.Hosts` allow-list, as in `rust/test-guests/full`.
   - The samples: what each one shows, where to get them (CI artifact `sample-plugins`), and their source paths.
 - [ ] **Step 2: Write the "Phase 3c manual checklist"** in `plugin-host.md`:
