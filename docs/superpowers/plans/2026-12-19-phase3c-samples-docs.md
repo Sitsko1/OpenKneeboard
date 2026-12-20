@@ -137,7 +137,7 @@ TEST(UnitsSettings, AppSettingsRoundTrip) {
 ### Task 4: Samples workspace, `sample-common`, `units.js` and packaging
 
 **Files:**
-- Create: `plugins/Cargo.toml`, `plugins/rust-toolchain.toml` (copy of `rust/rust-toolchain.toml`), `plugins/common/{Cargo.toml,src/lib.rs,src/dcs.rs,src/fuel.rs,src/storage.rs}`, `plugins/common/web/units.js`, `plugins/package.ps1`
+- Create: `plugins/Cargo.toml`, `plugins/rust-toolchain.toml` (copy of `rust/rust-toolchain.toml`), `plugins/common/{Cargo.toml,src/lib.rs,src/dcs.rs,src/fuel.rs,src/storage.rs}`, `plugins/common/web/units.js`, `plugins/package.ps1`, `plugins/.gitignore` (`/target/`: nothing ignores it today)
 
 **Interfaces:**
 - Workspace: `resolver = "3"`, `edition = "2024"`, `members = ["common", "moving-map", "fuel-ladder", "flight-log"]`. Add the members as their tasks create them; Task 4 lists only `common`. Workspace deps: `serde = { version = "1", features = ["derive"] }`, `serde_json = "1"`, `wit-bindgen = "=0.64.1"`.
