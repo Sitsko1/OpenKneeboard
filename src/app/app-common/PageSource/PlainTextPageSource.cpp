@@ -392,6 +392,10 @@ void PlainTextPageSource::OnSettingsChanged() {
   // With a font/size change, may no longer correlate
   mPageIDs.clear();
   mPages.clear();
+  // Lay out all the text again; otherwise `UpdateLayout()` sees unchanged
+  // content and leaves no pages.
+  mLastLayoutContent.clear();
+  mFirstModifiedOffset = std::size_t {0};
 
   UpdateLayout();
 }

@@ -11,6 +11,7 @@
 // clang-format on
 
 #include "Globals.h"
+#include "InstallPlugin.h"
 
 #include <OpenKneeboard/AppSettings.hpp>
 #include <OpenKneeboard/Filesystem.hpp>
@@ -66,6 +67,15 @@ PluginsSettingsPage::PluginsSettingsPage() {
 
 PluginsSettingsPage::~PluginsSettingsPage() { this->RemoveAllEventListeners(); }
 
+void PluginsSettingsPage::OnNavigatedTo(
+  const winrt::Microsoft::UI::Xaml::Navigation::NavigationEventArgs& args) {
+  const auto id = unbox_value_or<hstring>(args.Parameter(), {});
+  if (!id.empty()) {
+    mFocusPluginID = to_string(id);
+    Refresh();
+  }
+}
+
 OpenKneeboard::fire_and_forget PluginsSettingsPage::Refresh() {
   co_await mUIThread;
   auto list = PluginList().Children();
@@ -99,7 +109,14 @@ OpenKneeboard::fire_and_forget PluginsSettingsPage::Refresh() {
     if (!plugin.HasComponent()) {
       permissions = _("Adds tabs only; nothing to approve.");
     } else {
-      permissions = approved ? _("Approved to:") : _("Not approved. Asks to:");
+      auto status = MakeText(
+        approved ? _("Approved") : _("Not approved"), L"BodyStrongTextBlockStyle");
+      status.Style(Resources()
+                     .Lookup(box_value(
+                       approved ? L"ApprovedTextStyle" : L"NotApprovedTextStyle"))
+                     .as<winrt::Microsoft::UI::Xaml::Style>());
+      card.Children().Append(status);
+      permissions = approved ? _("Allowed to:") : _("Asks to:");
       for (const auto& line: PermissionLines(plugin.mPermissions)) {
         permissions += "\n\u2022 " + line;
       }
@@ -109,6 +126,20 @@ OpenKneeboard::fire_and_forget PluginsSettingsPage::Refresh() {
     StackPanel buttons;
     buttons.Orientation(Orientation::Horizontal);
     buttons.Spacing(8);
+    if (plugin.HasComponent() && !approved) {
+      Button approve;
+      approve.Content(box_value(_(L"Approve\u2026")));
+      approve.Style(Application::Current()
+                      .Resources()
+                      .Lookup(box_value(L"AccentButtonStyle"))
+                      .as<winrt::Microsoft::UI::Xaml::Style>());
+      approve.Click([weak = get_weak(), plugin](auto&&, auto&&) {
+        if (auto self = weak.get()) {
+          self->Approve(plugin);
+        }
+      });
+      buttons.Children().Append(approve);
+    }
     if (approval != approvals.end()) {
       Button revoke;
       revoke.Content(box_value(_(L"Revoke approval")));
@@ -135,7 +166,17 @@ OpenKneeboard::fire_and_forget PluginsSettingsPage::Refresh() {
       card.Children().Append(buttons);
     }
     list.Append(card);
+    if (plugin.mID == mFocusPluginID) {
+      mFocusPluginID.clear();
+      card.Loaded([](auto&& sender, auto&&) {
+        sender.template as<UIElement>().StartBringIntoView();
+      });
+    }
   }
+}
+
+OpenKneeboard::fire_and_forget PluginsSettingsPage::Approve(Plugin plugin) {
+  co_await ApprovePluginPermissions(this->XamlRoot(), mKneeboard.get(), plugin);
 }
 
 OpenKneeboard::fire_and_forget PluginsSettingsPage::Revoke(Plugin plugin) {

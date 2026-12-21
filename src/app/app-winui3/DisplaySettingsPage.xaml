@@ -57,16 +57,17 @@
         <Slider
           Header="Brightness"
           Value="{x:Bind TintBrightness}"
-          IsEnabled="{x:Bind TintEnabled,Mode=OneWay}"
+          Visibility="{x:Bind TintEnabled,Mode=OneWay}"
           TickPlacement="Outside"
           TickFrequency="5"
           ThumbToolTipValueConverter="{StaticResource PercentConverter}"/>
         <TextBlock
           Text="Tint color (white means no tint)"
+          Visibility="{x:Bind TintEnabled,Mode=OneWay}"
           Style="{ThemeResource BodyTextBlockStyle}"/>
         <ColorPicker
           Color="{x:Bind Tint}"
-          IsEnabled="{x:Bind TintEnabled,Mode=OneWay}"
+          Visibility="{x:Bind TintEnabled,Mode=OneWay}"
           ColorSpectrumShape="Ring"/>
       </StackPanel>
       <TextBlock
