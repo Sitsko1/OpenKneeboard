@@ -10,6 +10,7 @@
 #include "PluginsSettingsPage.g.cpp"
 // clang-format on
 
+#include "FilePicker.h"
 #include "Globals.h"
 #include "InstallPlugin.h"
 
@@ -175,6 +176,25 @@ OpenKneeboard::fire_and_forget PluginsSettingsPage::Refresh() {
       });
     }
   }
+}
+
+OpenKneeboard::fire_and_forget PluginsSettingsPage::OnInstallClick(
+  Windows::Foundation::IInspectable,
+  Windows::Foundation::IInspectable) {
+  constexpr winrt::guid thisCall {
+    0x6f2c1a4e,
+    0x0d3b,
+    0x4c8e,
+    {0x9a, 0x51, 0x2e, 0x7f, 0x43, 0xb8, 0x16, 0xd2}};
+  FilePicker picker(gMainWindow);
+  picker.SettingsIdentifier(thisCall);
+  picker.SuggestedStartLocation(FOLDERID_Downloads);
+  picker.AppendFileType(_(L"OpenKneeboard plugin"), {L".OpenKneeboardPlugin"});
+  const auto path = picker.PickSingleFile();
+  if (!path) {
+    co_return;
+  }
+  co_await InstallPluginFromPath(mKneeboard, this->XamlRoot(), *path);
 }
 
 OpenKneeboard::fire_and_forget PluginsSettingsPage::Approve(Plugin plugin) {

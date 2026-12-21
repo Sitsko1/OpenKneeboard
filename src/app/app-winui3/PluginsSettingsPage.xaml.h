@@ -25,6 +25,10 @@ struct PluginsSettingsPage : PluginsSettingsPageT<PluginsSettingsPage>,
   PluginsSettingsPage();
   ~PluginsSettingsPage();
 
+  OpenKneeboard::fire_and_forget OnInstallClick(
+    Windows::Foundation::IInspectable,
+    Windows::Foundation::IInspectable);
+
   void OnNavigatedTo(
     const winrt::Microsoft::UI::Xaml::Navigation::NavigationEventArgs&);
 

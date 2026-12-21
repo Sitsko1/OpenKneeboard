@@ -709,7 +709,7 @@ static task<void> InstallPlugin(
   }
 }
 
-static task<void> InstallPluginFromPath(
+task<void> InstallPluginFromPath(
   audited_weak_ptr<KneeboardState> kneeboard,
   XamlRoot xamlRoot,
   std::filesystem::path path) {

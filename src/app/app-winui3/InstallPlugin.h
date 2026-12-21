@@ -17,6 +17,7 @@
 
 #include <winrt/microsoft.ui.xaml.h>
 
+#include <filesystem>
 #include <future>
 #include <memory>
 
@@ -29,6 +30,12 @@ task<void> InstallPlugin(
   audited_weak_ptr<KneeboardState>,
   winrt::Microsoft::UI::Xaml::XamlRoot,
   const wchar_t* const commandLine);
+
+// The same install flow as `--plugin <path>`.
+task<void> InstallPluginFromPath(
+  audited_weak_ptr<KneeboardState>,
+  winrt::Microsoft::UI::Xaml::XamlRoot,
+  std::filesystem::path);
 
 // Shows the same permission text as install; on confirm stores the approval
 // (mPluginApprovals[plugin.mID] = plugin.mPermissions), saves settings and
