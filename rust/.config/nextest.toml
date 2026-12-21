@@ -1,5 +1,6 @@
 # Plugin host tests that assert on wall-clock time (the 100 ms CPU budget is
-# wall time minus host time, and timers count real time). Run each one alone,
+# wall time minus host time, timers count real time, and `stop` waits for the
+# worker for only 1.2 s before dropping its last posts). Run each one alone,
 # so a loaded machine - CI runs these under coverage instrumentation next to
 # tests compiling WebAssembly - can't starve its threads and fail the bound.
 [[profile.default.overrides]]
@@ -8,5 +9,6 @@ filter = '''package(okb-plugin-host) & (
     | test(=timer_respects_minimum)
     | test(=stop_does_not_wait_behind_the_backlog)
     | test(=slow_http_not_counted_against_budget)
+    | test(=flight_log_writes_on_stop)
 )'''
 threads-required = 'num-test-threads'
