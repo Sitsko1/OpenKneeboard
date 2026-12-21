@@ -9,7 +9,7 @@
   Background="{ThemeResource SystemChromeMediumLowColor}">
   <ScrollViewer>
     <StackPanel Orientation="Vertical"
-                Margin="12"
+                Margin="24"
                 Spacing="12">
       <TextBlock
         Style="{ThemeResource TitleTextBlockStyle}">
@@ -27,29 +27,24 @@
           Quick-start guide
         </HyperlinkButton>
         <HyperlinkButton
-          NavigateUri="https://go.openkneeboard.com/docs">
+          NavigateUri="https://github.com/Sitsko1/OpenKneeboard/tree/master/docs">
           Documentation
         </HyperlinkButton>
         <HyperlinkButton
-          NavigateUri="https://go.openkneeboard.com/troubleshooting">
+          NavigateUri="https://github.com/Sitsko1/OpenKneeboard/tree/master/docs/troubleshooting">
           Troubleshooting guides
         </HyperlinkButton>
         <HyperlinkButton
-          NavigateUri="https://go.openkneeboard.com/discord">
-          Discord
-        </HyperlinkButton>
-        <HyperlinkButton
-          NavigateUri="https://go.openkneeboard.com/issues">
-          Bug Reports and Feature Requests
+          NavigateUri="https://github.com/Sitsko1/OpenKneeboard/issues">
+          Bug reports and feature requests
         </HyperlinkButton>
         <TextBlock
           Foreground="{ThemeResource TextFillColorSecondary}"
-          Style="{ThemeResource CaptionTextBlockStyle}">
-          I make OpenKneeboard for my own use, and I share it in the hope others find it 
-          useful; I’m not able to commit to support, bug fixes, or feature development. While 
-          I try to be active, please do not @mention, email, or DM me for individual help - if
-          the troubleshooting guides don't solve a problem, use the #openkneeboard-help
-          channel in Discord instead.
+          Style="{ThemeResource CaptionTextBlockStyle}"
+          TextWrapping="Wrap">
+          This build comes from a fork of OpenKneeboard. If the troubleshooting
+          guides don't solve a problem, open an issue on GitHub rather than
+          asking in the upstream OpenKneeboard channels.
         </TextBlock>
         <TextBlock
           Foreground="{ThemeResource TextFillColorSecondary}"
@@ -121,7 +116,7 @@
           x:Name="Licenses">
           <TextBlock>
             No copyright files found; please file a bug if this is a
-            released verison.
+            released version.
           </TextBlock>
         </StackPanel>
       </Expander>

@@ -1,0 +1,41 @@
+// OpenKneeboard
+//
+// Copyright (c) 2026 Fred Emmott <fred@fredemmott.com>
+//
+// This program is open source; see the LICENSE file in the root of the
+// OpenKneeboard repository.
+#pragma once
+
+// clang-format off
+#include "pch.h"
+// clang-format on
+
+#include "PluginsSettingsPage.g.h"
+
+#include <OpenKneeboard/Events.hpp>
+#include <OpenKneeboard/Plugin.hpp>
+
+namespace OpenKneeboard {
+class KneeboardState;
+};
+
+namespace winrt::OpenKneeboardApp::implementation {
+struct PluginsSettingsPage : PluginsSettingsPageT<PluginsSettingsPage>,
+                             OpenKneeboard::EventReceiver {
+  PluginsSettingsPage();
+  ~PluginsSettingsPage();
+
+ private:
+  winrt::apartment_context mUIThread {};
+  OpenKneeboard::audited_ptr<OpenKneeboard::KneeboardState> mKneeboard;
+
+  OpenKneeboard::fire_and_forget Refresh();
+  OpenKneeboard::fire_and_forget Revoke(OpenKneeboard::Plugin);
+  OpenKneeboard::fire_and_forget Uninstall(OpenKneeboard::Plugin);
+};
+}// namespace winrt::OpenKneeboardApp::implementation
+namespace winrt::OpenKneeboardApp::factory_implementation {
+struct PluginsSettingsPage : PluginsSettingsPageT<
+                               PluginsSettingsPage,
+                               implementation::PluginsSettingsPage> {};
+}// namespace winrt::OpenKneeboardApp::factory_implementation

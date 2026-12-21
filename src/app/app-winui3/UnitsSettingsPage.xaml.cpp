@@ -34,6 +34,17 @@ UnitsSettingsPage::UnitsSettingsPage() {
 
 UnitsSettingsPage::~UnitsSettingsPage() { this->RemoveAllEventListeners(); }
 
+OpenKneeboard::fire_and_forget UnitsSettingsPage::RestoreDefaults(
+  Windows::Foundation::IInspectable,
+  Windows::Foundation::IInspectable) noexcept {
+  auto settings = mKneeboard->GetAppSettings();
+  if (settings.mUnits == UnitsSettings {}) {
+    co_return;
+  }
+  settings.mUnits = {};
+  co_await mKneeboard->SetAppSettings(settings);
+}
+
 #define UNITS_PROPERTY(NAME, FIELD, TYPE) \
   uint8_t UnitsSettingsPage::NAME() const noexcept { \
     return static_cast<uint8_t>(mKneeboard->GetAppSettings().mUnits.FIELD); \

@@ -173,42 +173,6 @@ OpenKneeboard::fire_and_forget AdvancedSettingsPage::LoopBookmarks(
   co_await mKneeboard->SetUISettings(s);
 }
 
-bool AdvancedSettingsPage::InGameHeader() const noexcept {
-  return mKneeboard->GetUISettings().mInGameUI.mHeaderEnabled;
-}
-
-OpenKneeboard::fire_and_forget AdvancedSettingsPage::InGameHeader(
-  bool value) noexcept {
-  auto s = mKneeboard->GetUISettings();
-  s.mInGameUI.mHeaderEnabled = value;
-  co_await mKneeboard->SetUISettings(s);
-}
-
-bool AdvancedSettingsPage::InGameFooter() const noexcept {
-  return mKneeboard->GetUISettings().mInGameUI.mFooterEnabled;
-}
-
-OpenKneeboard::fire_and_forget AdvancedSettingsPage::InGameFooter(
-  bool value) noexcept {
-  auto s = mKneeboard->GetUISettings();
-  s.mInGameUI.mFooterEnabled = value;
-  co_await mKneeboard->SetUISettings(s);
-}
-
-bool AdvancedSettingsPage::InGameFooterFrameCount() const noexcept {
-  return mKneeboard->GetUISettings().mInGameUI.mFooterFrameCountEnabled;
-}
-
-OpenKneeboard::fire_and_forget AdvancedSettingsPage::InGameFooterFrameCount(
-  bool value) noexcept {
-  auto s = mKneeboard->GetUISettings();
-  if (value == s.mInGameUI.mFooterFrameCountEnabled) {
-    co_return;
-  }
-  s.mInGameUI.mFooterFrameCountEnabled = value;
-  co_await mKneeboard->SetUISettings(s);
-}
-
 uint32_t AdvancedSettingsPage::MinimumPenRadius() {
   return mKneeboard->GetDoodlesSettings().mPen.mMinimumRadius;
 }
@@ -253,24 +217,6 @@ OpenKneeboard::fire_and_forget AdvancedSettingsPage::EraseSensitivity(
   co_await mKneeboard->SetDoodlesSettings(ds);
 }
 
-float AdvancedSettingsPage::TextPageFontSize() {
-  return mKneeboard->GetTextSettings().mFontSize;
-}
-
-OpenKneeboard::fire_and_forget AdvancedSettingsPage::TextPageFontSize(
-  float value) {
-  auto s = mKneeboard->GetTextSettings();
-  s.mFontSize = value;
-  co_await mKneeboard->SetTextSettings(s);
-}
-
-OpenKneeboard::fire_and_forget AdvancedSettingsPage::RestoreTextDefaults(
-  Windows::Foundation::IInspectable,
-  Windows::Foundation::IInspectable) noexcept {
-  co_await mKneeboard->ResetTextSettings();
-  mPropertyChangedEvent(*this, PropertyChangedEventArgs(L""));
-}
-
 OpenKneeboard::fire_and_forget AdvancedSettingsPage::RestoreDoodleDefaults(
   Windows::Foundation::IInspectable,
   Windows::Foundation::IInspectable) noexcept {
@@ -303,57 +249,6 @@ OpenKneeboard::fire_and_forget AdvancedSettingsPage::Quirk_OpenXR_Upscaling(
   }
   vrsValue = value;
   co_await mKneeboard->SetVRSettings(vrs);
-}
-
-bool AdvancedSettingsPage::TintEnabled() {
-  return mKneeboard->GetUISettings().mTint.mEnabled;
-}
-
-OpenKneeboard::fire_and_forget AdvancedSettingsPage::TintEnabled(bool value) {
-  auto settings = mKneeboard->GetUISettings();
-  if (settings.mTint.mEnabled == value) {
-    co_return;
-  }
-  settings.mTint.mEnabled = value;
-  co_await mKneeboard->SetUISettings(settings);
-}
-
-winrt::Windows::UI::Color AdvancedSettingsPage::Tint() {
-  auto tint = mKneeboard->GetUISettings().mTint;
-  return {
-    .A = 0xff,
-    .R = static_cast<uint8_t>(std::lround(tint.mRed * 0xff)),
-    .G = static_cast<uint8_t>(std::lround(tint.mGreen * 0xff)),
-    .B = static_cast<uint8_t>(std::lround(tint.mBlue * 0xff)),
-  };
-}
-
-OpenKneeboard::fire_and_forget AdvancedSettingsPage::Tint(
-  Windows::UI::Color value) {
-  auto settings = mKneeboard->GetUISettings();
-  const auto originalTint = settings.mTint;
-  auto& tint = settings.mTint;
-  tint.mRed = (1.0f * value.R) / 0xff;
-  tint.mGreen = (1.0f * value.G) / 0xff;
-  tint.mBlue = (1.0f * value.B) / 0xff;
-  if (tint == originalTint) {
-    co_return;
-  }
-  co_await mKneeboard->SetUISettings(settings);
-}
-
-float AdvancedSettingsPage::TintBrightness() {
-  return mKneeboard->GetUISettings().mTint.mBrightness * 100.0f;
-}
-
-OpenKneeboard::fire_and_forget AdvancedSettingsPage::TintBrightness(
-  float value) {
-  auto settings = mKneeboard->GetUISettings();
-  if (settings.mTint.mBrightness == value / 100.0f) {
-    co_return;
-  }
-  settings.mTint.mBrightness = value / 100.0f;
-  co_await mKneeboard->SetUISettings(settings);
 }
 
 }// namespace winrt::OpenKneeboardApp::implementation

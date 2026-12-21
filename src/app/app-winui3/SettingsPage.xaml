@@ -1,4 +1,4 @@
-﻿<Page
+<Page
   x:Class="OpenKneeboardApp.SettingsPage"
   xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -8,7 +8,7 @@
   mc:Ignorable="d"
   Background="{ThemeResource SystemChromeMediumLowColor}">
   <ScrollViewer VerticalScrollMode="Auto">
-    <StackPanel Margin="16">
+    <StackPanel Margin="24">
       <TextBlock
         Style="{StaticResource TitleTextBlockStyle}"
         Text="Settings"
@@ -49,7 +49,7 @@
                   Grid.Row="0"
                   Text="{x:Bind Title}"
                   Style="{StaticResource BodyStrongTextBlockStyle}"
-                  TextWrapping="NoWrap"/>
+                  TextWrapping="Wrap"/>
                 <TextBlock
                   Margin="8,0,0,0"
                   Grid.Row="1"
@@ -70,6 +70,13 @@
             Title="Virtual Reality">
             Adjust how OpenKneeboard appears in games and applications when using a virtual reality headset.
           </local:SettingsSubpageData>
+          <!-- E706 Brightness -->
+          <local:SettingsSubpageData
+            x:Name="DisplayItem"
+            Glyph="&#xE706;"
+            Title="Display">
+            Tint, brightness, text size, and the in-game toolbar.
+          </local:SettingsSubpageData>
           <!-- F571 PrintAllPages -->
           <local:SettingsSubpageData
             x:Name="TabsItem"
@@ -89,9 +96,16 @@
             x:Name="UnitsItem"
             Glyph="&#xE8EF;"
             Title="Units">
-            Units for distance, altitude, speed and fuel in plugins and web dashboards
+            Units for distance, altitude, speed, and fuel in plugins and web dashboards.
           </local:SettingsSubpageData>
           <!-- E9E9 Equalizer-->
+          <!-- EA86 Puzzle -->
+          <local:SettingsSubpageData
+            x:Name="PluginsItem"
+            Glyph="&#xEA86;"
+            Title="Plugins">
+            Installed plugins, their permissions, and uninstalling them.
+          </local:SettingsSubpageData>
           <local:SettingsSubpageData
             x:Name="AdvancedItem"
             Glyph="&#xE9E9;"

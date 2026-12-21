@@ -19,6 +19,8 @@ class PluginStore final {
   std::vector<Plugin> GetPlugins() const noexcept;
   std::vector<Plugin::TabType> GetTabTypes() const noexcept;
   void Append(const Plugin&);
+  // Forget a loaded plugin; deleting its files is the caller's job.
+  void Remove(std::string_view pluginID);
 
   Event<> evTabTypesChanged;
 

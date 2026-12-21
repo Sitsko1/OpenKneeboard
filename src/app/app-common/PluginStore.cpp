@@ -139,4 +139,10 @@ void PluginStore::Append(const Plugin& plugin) {
     plugin.mJSONPath);
   evTabTypesChanged.Emit();
 }
+
+void PluginStore::Remove(std::string_view pluginID) {
+  if (std::erase_if(mPlugins, [&](const auto& p) { return p.mID == pluginID; })) {
+    evTabTypesChanged.Emit();
+  }
+}
 }// namespace OpenKneeboard

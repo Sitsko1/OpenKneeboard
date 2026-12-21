@@ -284,9 +284,9 @@ OpenKneeboard::fire_and_forget TabsSettingsPage::RemoveTab(
   dialog.Content(box_value(to_hstring(
     std::format(_("Do you want to remove the '{}' tab?"), tab->GetTitle()))));
 
-  dialog.PrimaryButtonText(to_hstring(_("Yes")));
-  dialog.CloseButtonText(to_hstring(_("No")));
-  dialog.DefaultButton(ContentDialogButton::Primary);
+  dialog.PrimaryButtonText(to_hstring(_("Remove tab")));
+  dialog.CloseButtonText(to_hstring(_("Cancel")));
+  dialog.DefaultButton(ContentDialogButton::Close);
 
   auto result = co_await dialog.ShowAsync();
   if (result != ContentDialogResult::Primary) {

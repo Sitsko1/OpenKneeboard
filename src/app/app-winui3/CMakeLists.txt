@@ -17,6 +17,7 @@ ok_add_executable(
   BooleanToVisibilityConverter.cpp BooleanToVisibilityConverter.h BooleanToVisibilityConverter.idl
   CheckDCSHooks.cpp CheckDCSHooks.h
   CheckForUpdates.cpp CheckForUpdates.h
+  DisplaySettingsPage.idl DisplaySettingsPage.xaml DisplaySettingsPage.xaml.cpp DisplaySettingsPage.xaml.h
   DegreesValueConverter.cpp DegreesValueConverter.h DegreesValueConverter.idl
   ExecutableIconFactory.cpp ExecutableIconFactory.h
   FilePicker.cpp FilePicker.h
@@ -33,6 +34,7 @@ ok_add_executable(
   MetersNumberFormatter.cpp MetersNumberFormatter.h MetersNumberFormatter.idl
   MultiplierValueConverter.cpp MultiplierValueConverter.h MultiplierValueConverter.idl
   PercentValueConverter.cpp PercentValueConverter.h PercentValueConverter.idl
+  PluginsSettingsPage.idl PluginsSettingsPage.xaml PluginsSettingsPage.xaml.cpp PluginsSettingsPage.xaml.h
   ProfilesPage.idl ProfilesPage.xaml ProfilesPage.xaml.cpp ProfilesPage.xaml.h
   RenameTabDialog.idl RenameTabDialog.xaml RenameTabDialog.xaml.cpp RenameTabDialog.xaml.h
   SettingsPage.idl SettingsPage.xaml SettingsPage.xaml.cpp SettingsPage.xaml.h
