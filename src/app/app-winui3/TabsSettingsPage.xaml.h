@@ -110,6 +110,9 @@ struct TabUIData : TabUIDataT<TabUIData>,
   bool HasDebugInformation() const;
   hstring DebugInformation() const;
 
+  hstring Problem() const;
+  bool HasProblem() const;
+
  protected:
   std::weak_ptr<OpenKneeboard::ITab> mTab;
 };

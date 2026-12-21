@@ -20,6 +20,8 @@
 #include <OpenKneeboard/PluginInstallText.hpp>
 #include <OpenKneeboard/PluginRuntime.hpp>
 #include <OpenKneeboard/PluginStore.hpp>
+#include <OpenKneeboard/PluginTab.hpp>
+#include <OpenKneeboard/TabsList.hpp>
 
 #include <OpenKneeboard/utf8.hpp>
 
@@ -211,6 +213,19 @@ OpenKneeboard::fire_and_forget PluginsSettingsPage::Uninstall(Plugin plugin) {
     co_await mKneeboard->SetAppSettings(settings);
   }
   mKneeboard->GetPluginRuntime()->Reschedule();
+
+  // Its open tabs switch to "Plugin Not Installed".
+  for (const auto& tab: mKneeboard->GetTabsList()->GetTabs()) {
+    const auto pluginTab = std::dynamic_pointer_cast<PluginTab>(tab);
+    if (
+      pluginTab
+      && std::ranges::contains(
+        plugin.mTabTypes,
+        pluginTab->GetPluginTabTypeID(),
+        &Plugin::TabType::mID)) {
+      co_await pluginTab->Reload();
+    }
+  }
 
   std::error_code ec;
   std::filesystem::remove_all(plugin.mJSONPath.parent_path(), ec);

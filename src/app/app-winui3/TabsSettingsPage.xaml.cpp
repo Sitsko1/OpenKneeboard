@@ -653,6 +653,17 @@ hstring TabUIData::DebugInformation() const {
   return winrt::to_hstring(hdi->GetDebugInformation());
 }
 
+hstring TabUIData::Problem() const {
+  const auto tab = std::dynamic_pointer_cast<PluginTab>(mTab.lock());
+  if (tab && tab->IsPluginMissing()) {
+    return to_hstring(
+      _("Plugin not installed. Reinstall the plugin, or remove this tab."));
+  }
+  return {};
+}
+
+bool TabUIData::HasProblem() const { return !Problem().empty(); }
+
 uint64_t TabUIData::InstanceID() const {
   const auto tab = mTab.lock();
   if (!tab) {

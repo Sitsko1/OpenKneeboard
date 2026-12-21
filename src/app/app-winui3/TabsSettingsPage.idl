@@ -12,6 +12,9 @@ namespace OpenKneeboardApp {
   UInt64 InstanceID;
   String Title;
   Boolean HasDebugInformation { get; };
+  // Empty unless something is wrong with the tab, such as a missing plugin.
+  String Problem { get; };
+  Boolean HasProblem { get; };
   String DebugInformation { get; };
 }
 
