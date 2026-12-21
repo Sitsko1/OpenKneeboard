@@ -1,0 +1,120 @@
+<Page
+  x:Class="OpenKneeboardApp.DisplaySettingsPage"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:local="using:OpenKneeboardApp"
+  xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  mc:Ignorable="d"
+  Background="{ThemeResource SystemChromeMediumLowColor}">
+  <Page.Resources>
+    <local:PercentValueConverter x:Key="PercentConverter"/>
+  </Page.Resources>
+  <ScrollViewer VerticalScrollMode="Auto"
+                Padding="24">
+    <StackPanel
+      Orientation="Vertical"
+      Spacing="16"
+      x:DefaultBindMode="TwoWay">
+      <Grid ColumnDefinitions="*, Auto">
+        <TextBlock
+          Grid.Column="0"
+          Style="{StaticResource TitleTextBlockStyle}"
+          Text="Display"/>
+        <Button
+          Grid.Column="1"
+          Content="Restore defaults"
+          Click="RestoreDefaults"/>
+      </Grid>
+      <TextBlock
+        Style="{ThemeResource BodyTextBlockStyle}"
+        Foreground="{ThemeResource TextFillColorSecondary}"
+        TextWrapping="Wrap">
+        How the kneeboard looks in the game and in your headset.
+      </TextBlock>
+      <TextBlock
+        Text="Tint and brightness"
+        Style="{ThemeResource SubtitleTextBlockStyle}"/>
+      <StackPanel Orientation="Vertical"
+                  Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                  BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                  CornerRadius="4"
+                  BorderThickness="1"
+                  Padding="8"
+                  Spacing="12">
+        <ToggleSwitch
+          Header="Custom tint and brightness"
+          OffContent="Full brightness, no tint"
+          OnContent="The kneeboard uses the brightness and tint below"
+          IsOn="{x:Bind TintEnabled}"/>
+        <TextBlock
+          Style="{ThemeResource CaptionTextBlockStyle}"
+          Foreground="{ThemeResource TextFillColorSecondary}"
+          TextWrapping="Wrap">
+          Dim or color the kneeboard in the game, for example for night
+          flying. You can also bind buttons to turn this on and off.
+        </TextBlock>
+        <Slider
+          Header="Brightness"
+          Value="{x:Bind TintBrightness}"
+          IsEnabled="{x:Bind TintEnabled,Mode=OneWay}"
+          TickPlacement="Outside"
+          TickFrequency="5"
+          ThumbToolTipValueConverter="{StaticResource PercentConverter}"/>
+        <TextBlock
+          Text="Tint color (white means no tint)"
+          Style="{ThemeResource BodyTextBlockStyle}"/>
+        <ColorPicker
+          Color="{x:Bind Tint}"
+          IsEnabled="{x:Bind TintEnabled,Mode=OneWay}"
+          ColorSpectrumShape="Ring"/>
+      </StackPanel>
+      <TextBlock
+        Text="Text"
+        Style="{ThemeResource SubtitleTextBlockStyle}"/>
+      <StackPanel
+        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+        CornerRadius="4"
+        BorderThickness="1"
+        Padding="8"
+        Spacing="12">
+        <Slider
+          Header="Font size in text file tabs"
+          Value="{x:Bind TextPageFontSize}"
+          TickPlacement="Outside"
+          TickFrequency="5"
+          StepFrequency="1"
+          Maximum="30"
+          Minimum="6"/>
+      </StackPanel>
+      <TextBlock
+        Text="In-game interface"
+        Style="{ThemeResource SubtitleTextBlockStyle}"/>
+      <StackPanel Orientation="Vertical"
+                  Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                  BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                  CornerRadius="4"
+                  BorderThickness="1"
+                  Padding="8"
+                  Spacing="12">
+        <ToggleSwitch
+          Header="Header and toolbar"
+          OffContent="No in-game header or toolbar"
+          OnContent="In-game header and toolbar are shown"
+          IsOn="{x:Bind InGameHeader}"/>
+        <ToggleSwitch
+          Header="Footer and clock"
+          OffContent="No in-game footer or clock"
+          OnContent="In-game footer and clock are shown"
+          IsOn="{x:Bind InGameFooter}"/>
+        <ToggleSwitch
+          Header="Frame counter in footer"
+          OffContent="Frame counter is not shown"
+          OnContent="The number of OpenKneeboard frames is shown"
+          IsOn="{x:Bind InGameFooterFrameCount}"
+          IsEnabled="{x:Bind InGameFooter,Mode=OneWay}"/>
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
+</Page>

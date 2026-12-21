@@ -26,6 +26,10 @@ struct UnitsSettingsPage
   UnitsSettingsPage();
   ~UnitsSettingsPage();
 
+  OpenKneeboard::fire_and_forget RestoreDefaults(
+    Windows::Foundation::IInspectable,
+    Windows::Foundation::IInspectable) noexcept;
+
   uint8_t DistanceUnit() const noexcept;
   OpenKneeboard::fire_and_forget DistanceUnit(uint8_t value) noexcept;
 

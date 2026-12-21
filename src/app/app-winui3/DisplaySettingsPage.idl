@@ -1,0 +1,19 @@
+namespace OpenKneeboardApp
+{
+    [default_interface]
+    runtimeclass DisplaySettingsPage: Microsoft.UI.Xaml.Controls.Page,
+                                      Microsoft.UI.Xaml.Data.INotifyPropertyChanged
+    {
+        DisplaySettingsPage();
+
+        Boolean TintEnabled;
+        Single TintBrightness;
+        Windows.UI.Color Tint;
+
+        Single TextPageFontSize;
+
+        Boolean InGameHeader;
+        Boolean InGameFooter;
+        Boolean InGameFooterFrameCount;
+    }
+}

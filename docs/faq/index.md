@@ -73,7 +73,7 @@ Launch OpenKneeboard with a `--minimized` parameter; for example, by editing the
 
 ## How do I remove the header or footer ('borders')?
 
-The header and footer can be disabled in Advanced Settings.
+The header and footer can be disabled in Settings -> Display.
 
 ## How do I quickly adjust the VR position?
 

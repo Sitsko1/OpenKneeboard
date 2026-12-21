@@ -10,11 +10,11 @@ Tint is just a more general brightness control - a 50% gray tint is equivalent t
 
 ## Enabling brightness/tint
 
-Enable brightness/tint control in OpenKneeboard Settings -> Advanced
+Enable brightness/tint control in OpenKneeboard Settings -> Display
 
 ## Configuring brightness/tint
 
-Tint color can be adjusted in Settings -> Advanced, and it can be disabled to restore 'full white'; you can also increase or decrease brightness or toggle tint with:
+Tint color can be adjusted in Settings -> Display, and it can be disabled to restore 'full white'; you can also increase or decrease brightness or toggle tint with:
 
 - bindings in OpenKneeboard Settings -> Input
 - [remote controls](./remote-controls.md), e.g. with a [StreamDeck](./streamdeck.md) or [VoiceAttack](./voice-attack.md)

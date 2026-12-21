@@ -13,9 +13,16 @@
       Orientation="Vertical"
       Spacing="16"
       x:DefaultBindMode="TwoWay">
-      <TextBlock
-        Text="Units"
-        Style="{ThemeResource SubtitleTextBlockStyle}"/>
+      <Grid ColumnDefinitions="*, Auto">
+        <TextBlock
+          Grid.Column="0"
+          Text="Units"
+          Style="{StaticResource TitleTextBlockStyle}"/>
+        <Button
+          Grid.Column="1"
+          Content="Restore defaults"
+          Click="RestoreDefaults"/>
+      </Grid>
       <StackPanel Orientation="Vertical"
                   Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                   BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"

@@ -1,4 +1,4 @@
-﻿<Page
+<Page
   x:Class="OpenKneeboardApp.VRSettingsPage"
   xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -13,8 +13,8 @@
     <local:MultiplierValueConverter x:Key="MultiplierConverter"/>
     <local:PercentValueConverter x:Key="PercentConverter"/>
   </Page.Resources>
-  <ScrollViewer>
-    <StackPanel Margin="16"
+  <ScrollViewer Padding="24">
+    <StackPanel
                 Spacing="8"
                 x:DefaultBindMode="TwoWay">
       <Grid
@@ -22,7 +22,7 @@
         Margin="0,0,0,8">
         <TextBlock
           Grid.Column="0"
-          Text="Virtual Reality Settings"
+          Text="Virtual Reality"
           Style="{StaticResource TitleTextBlockStyle}"
           Margin="0,0,0,8"/>
         <Button

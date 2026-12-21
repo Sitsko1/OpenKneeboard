@@ -1,4 +1,4 @@
-﻿<Page
+<Page
   x:Class="OpenKneeboardApp.AdvancedSettingsPage"
   xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -17,7 +17,10 @@
       Spacing="16"
       x:DefaultBindMode="TwoWay">
       <TextBlock
-        Text="Multiple Views"
+        Style="{StaticResource TitleTextBlockStyle}"
+        Text="Advanced"/>
+      <TextBlock
+        Text="Multiple views"
         Style="{ThemeResource SubtitleTextBlockStyle}"/>
       <StackPanel Orientation="Vertical"
                   Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
@@ -73,7 +76,7 @@
         </TextBlock>
       </StackPanel>
       <TextBlock
-        Text="Mouse button bindings"
+        Text="Features"
         Style="{ThemeResource SubtitleTextBlockStyle}"/>
       <StackPanel Orientation="Vertical"
                   Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
@@ -83,46 +86,27 @@
                   Padding="8"
                   Spacing="12">
         <ToggleSwitch
-          OffContent="Disabled"
-          OnContent="Enabled"
-          IsOn="{x:Bind EnableMouseButtonBindings}"/>
-        <TextBlock
-          Style="{ThemeResource CaptionTextBlockStyle}"
-          Foreground="{ThemeResource TextFillColorSecondary}">
-          Allows binding mouse buttons in the "Input Settings" page; this is
-          disabled by default as it is rarely used, but a common source of
-          problems.
-        </TextBlock>
-      </StackPanel>
-      <TextBlock
-        Text="Profiles"
-        Style="{ThemeResource SubtitleTextBlockStyle}"/>
-      <StackPanel Orientation="Vertical"
-                  Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                  BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                  CornerRadius="4"
-                  BorderThickness="1"
-                  Padding="8"
-                  Spacing="12">
-        <ToggleSwitch
+          Header="Profiles"
           OffContent="Single profile"
           OnContent="Multiple profiles"
           IsOn="{x:Bind MultipleProfiles}"/>
-      </StackPanel>
-      <TextBlock
-        Text="Bookmarks"
-        Style="{ThemeResource SubtitleTextBlockStyle}"/>
-      <StackPanel Orientation="Vertical"
-                  Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                  BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                  CornerRadius="4"
-                  BorderThickness="1"
-                  Padding="8"
-                  Spacing="12">
         <ToggleSwitch
-          OffContent="Disabled"
-          OnContent="Enabled"
+          Header="Bookmarks"
+          OffContent="Bookmarks are off"
+          OnContent="Bookmarks are on"
           IsOn="{x:Bind Bookmarks}"/>
+        <ToggleSwitch
+          Header="Mouse button bindings"
+          OffContent="Mouse buttons can't be bound"
+          OnContent="Mouse buttons can be bound on the Input page"
+          IsOn="{x:Bind EnableMouseButtonBindings}"/>
+        <TextBlock
+          Style="{ThemeResource CaptionTextBlockStyle}"
+          Foreground="{ThemeResource TextFillColorSecondary}"
+          TextWrapping="Wrap">
+          Mouse button bindings are off by default: they are rarely used, and
+          a common source of problems.
+        </TextBlock>
       </StackPanel>
       <TextBlock
         Text="Looping"
@@ -164,36 +148,8 @@
 					loop so that if you're on the first page, 'Previous Page' will take
 					you to the last page, and if you're on the last page, 'Next Page'
 					will take you to the first page. Looping is similarly supported for
-          tabs, profiles, and bookmarks;
+          tabs, profiles, and bookmarks.
         </TextBlock>
-      </StackPanel>
-      <TextBlock
-        Text="Tint and brightness"
-        Style="{ThemeResource SubtitleTextBlockStyle}"/>
-      <StackPanel Orientation="Vertical"
-                  Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                  BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                  CornerRadius="4"
-                  BorderThickness="1"
-                  Padding="8"
-                  Spacing="12">
-        <ToggleSwitch
-          Header="Enabled"
-          OffContent="Full brightness, no tint"
-          OnContent="Custom tint and brightness"
-          IsOn="{x:Bind TintEnabled}"/>
-        <Slider
-          Header="Brightness"
-          Value="{x:Bind TintBrightness}"
-          TickPlacement="Outside"
-          TickFrequency="5"
-          ThumbToolTipValueConverter="{StaticResource PercentConverter}"/>
-        <TextBlock
-          Text="Tint color - use white for no tint"
-          Style="{ThemeResource BodyTextBlockStyle}"/>
-        <ColorPicker
-          Color="{x:Bind Tint}"
-          ColorSpectrumShape="Ring"/>
       </StackPanel>
       <Grid ColumnDefinitions="*, Auto">
         <TextBlock
@@ -244,59 +200,6 @@
           StepFrequency="1"
           Maximum="500"
           Minimum="1.0"/>
-      </StackPanel>
-      <Grid ColumnDefinitions="*, Auto">
-        <TextBlock
-          Grid.Column="0"
-          Text="Text"
-          Style="{StaticResource SubtitleTextBlockStyle}"/>
-        <Button
-          Grid.Column="1"
-          Content="Restore defaults"
-          Click="RestoreTextDefaults"/>
-      </Grid>
-      <StackPanel
-        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-        CornerRadius="4"
-        BorderThickness="1"
-        Padding="8"
-        Spacing="12">
-        <Slider
-          Header="Font size"
-          Value="{x:Bind TextPageFontSize}"
-          TickPlacement="Outside"
-          TickFrequency="5"
-          StepFrequency="1"
-          Maximum="30"
-          Minimum="6"/>
-      </StackPanel>
-      <TextBlock
-        Text="In-Game Interface"
-        Style="{ThemeResource SubtitleTextBlockStyle}"/>
-      <StackPanel Orientation="Vertical"
-                  Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                  BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                  CornerRadius="4"
-                  BorderThickness="1"
-                  Padding="8"
-                  Spacing="12">
-        <ToggleSwitch
-          Header="Header and toolbar"
-          OffContent="No in-game header or toolbar"
-          OnContent="In-game header and toolbar are shown"
-          IsOn="{x:Bind InGameHeader}"/>
-        <ToggleSwitch
-          Header="Footer and clock"
-          OffContent="No in-game footer or clock"
-          OnContent="In-game footer and clock are shown"
-          IsOn="{x:Bind InGameFooter}"/>
-        <ToggleSwitch
-          Header="Frame counter in footer"
-          OffContent="Frame counter is not shown"
-          OnContent="The number of OpenKneeboard frames is shown"
-          IsOn="{x:Bind InGameFooterFrameCount}"
-          IsEnabled="{x:Bind InGameFooter,Mode=OneWay}"/>
       </StackPanel>
       <Grid ColumnDefinitions="*, Auto">
         <TextBlock

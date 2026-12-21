@@ -56,19 +56,7 @@ struct AdvancedSettingsPage
   bool LoopBookmarks() const noexcept;
   OpenKneeboard::fire_and_forget LoopBookmarks(bool) noexcept;
 
-  bool InGameHeader() const noexcept;
-  OpenKneeboard::fire_and_forget InGameHeader(bool) noexcept;
-
-  bool InGameFooter() const noexcept;
-  OpenKneeboard::fire_and_forget InGameFooter(bool) noexcept;
-
-  bool InGameFooterFrameCount() const noexcept;
-  OpenKneeboard::fire_and_forget InGameFooterFrameCount(bool) noexcept;
-
   OpenKneeboard::fire_and_forget RestoreDoodleDefaults(
-    Windows::Foundation::IInspectable,
-    Windows::Foundation::IInspectable) noexcept;
-  OpenKneeboard::fire_and_forget RestoreTextDefaults(
     Windows::Foundation::IInspectable,
     Windows::Foundation::IInspectable) noexcept;
   OpenKneeboard::fire_and_forget RestoreQuirkDefaults(
@@ -84,16 +72,6 @@ struct AdvancedSettingsPage
   OpenKneeboard::fire_and_forget MinimumEraseRadius(uint32_t value);
   uint32_t EraseSensitivity();
   OpenKneeboard::fire_and_forget EraseSensitivity(uint32_t value);
-
-  float TextPageFontSize();
-  OpenKneeboard::fire_and_forget TextPageFontSize(float value);
-
-  bool TintEnabled();
-  OpenKneeboard::fire_and_forget TintEnabled(bool value);
-  float TintBrightness();
-  OpenKneeboard::fire_and_forget TintBrightness(float value);
-  winrt::Windows::UI::Color Tint();
-  OpenKneeboard::fire_and_forget Tint(winrt::Windows::UI::Color value);
 
   uint8_t Quirk_OpenXR_Upscaling() const noexcept;
   OpenKneeboard::fire_and_forget Quirk_OpenXR_Upscaling(uint8_t value) noexcept;

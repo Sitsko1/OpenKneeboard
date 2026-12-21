@@ -38,9 +38,11 @@ void SettingsPage::OnItemClick(
     return; \
   }
   IT(VR)
+  IT(Display)
   IT(Tabs)
   IT(Input)
   IT(Units)
+  IT(Plugins)
   IT(Advanced)
 #undef IT
 
