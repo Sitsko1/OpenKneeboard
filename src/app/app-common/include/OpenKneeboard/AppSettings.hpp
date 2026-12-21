@@ -8,6 +8,7 @@
 
 #include <OpenKneeboard/Plugin.hpp>
 #include <OpenKneeboard/UISettings.hpp>
+#include <OpenKneeboard/UnitsSettings.hpp>
 
 #include <OpenKneeboard/json_fwd.hpp>
 
@@ -56,6 +57,7 @@ struct AppSettings final {
   OpenXRLayerImplementation mOpenXRLayer {OpenXRLayerImplementation::Cpp};
   /// Plugin ID -> permissions the user has approved
   std::map<std::string, Plugin::Permissions> mPluginApprovals;
+  UnitsSettings mUnits {};
 
   struct Deprecated {
     struct DualKneeboardSettings final {

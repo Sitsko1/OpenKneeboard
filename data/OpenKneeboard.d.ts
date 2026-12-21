@@ -43,9 +43,21 @@ declare namespace OpenKneeboard {
         IsStableRelease: boolean;
     }
 
+    export interface Units {
+        distance: "nm" | "km" | "mi";
+        altitude: "ft" | "m";
+        speed: "kt" | "kmh" | "mph";
+        fuel: "lb" | "kg";
+    }
+
+    export interface UnitsChangedEvent extends CustomEvent {
+        detail: Units;
+    }
+
     interface APIEventsMap {
-        /* This is empty in the base interface, but extended by experimental
-        * features. */
+        /* `unitsChanged` is part of the base API; experimental features add
+        * further entries. */
+        unitsChanged: UnitsChangedEvent;
     }
 
     interface APIEventHandler<T extends keyof APIEventsMap> {
@@ -59,6 +71,7 @@ declare namespace OpenKneeboard {
     export interface API extends EventTarget {
 
         GetVersion(): Promise<Version>;
+        GetUnits(): Promise<Units>;
 
         OpenDeveloperToolsWindow(): Promise<any>;
         SetPreferredPixelSize(width: number, height: number): Promise<any>;

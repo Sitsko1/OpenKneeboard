@@ -92,6 +92,7 @@ class KneeboardState final
   Event<> evFrameTimerPreEvent;
   Event<FramePostEventKind> evFrameTimerPostEvent;
   Event<> evSettingsChangedEvent;
+  Event<> evUnitsChangedEvent;
   Event<> evProfileSettingsChangedEvent;
   Event<> evCurrentProfileChangedEvent;
   Event<> evActiveViewChangedEvent;

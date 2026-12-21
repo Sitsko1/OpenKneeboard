@@ -69,6 +69,10 @@ class OpenKneeboardAPI extends EventTarget {
         return this.#runtimeData.Version;
     }
 
+    GetUnits() {
+        return this.#AsyncRequest("GetUnits");
+    }
+
     EnableExperimentalFeature(name, version) {
         return this.EnableExperimentalFeatures([{ name, version }]);
     }

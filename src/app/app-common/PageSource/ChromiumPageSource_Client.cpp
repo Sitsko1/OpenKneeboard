@@ -393,6 +393,7 @@ bool ChromiumPageSource::Client::OnProcessMessageReceived(
   IMPLEMENT_JS_API(SetPages)
   IMPLEMENT_JS_API(SetPreferredPixelSize)
   IMPLEMENT_JS_API(GetGraphicsTabletInfo)
+  IMPLEMENT_JS_API(GetUnits)
   IMPLEMENT_JS_API(SendToPluginBackend)
 #undef IMPLEMENT_JS_API
 
@@ -957,6 +958,21 @@ void ChromiumPageSource::Client::PostCustomAction(
     }
       .dump());
   mBrowser->GetMainFrame()->SendProcessMessage(PID_RENDERER, message);
+}
+
+void ChromiumPageSource::Client::SendUnitsChanged(const nlohmann::json& units) {
+  if (mBrowser) {
+    SendAPIEvent(mBrowser, "unitsChanged", units);
+  }
+}
+
+task<JSAPIResult> ChromiumPageSource::Client::GetUnits() {
+  auto pageSource = mPageSource.lock();
+  if (!pageSource) {
+    co_return jsapi_error("Tab no longer exists");
+  }
+  // Always the current settings, never the init data: pages survive reloads.
+  co_return ToJSAPI(pageSource->mKneeboard->GetAppSettings().mUnits);
 }
 
 task<JSAPIResult> ChromiumPageSource::Client::GetGraphicsTabletInfo() {

@@ -298,3 +298,16 @@ noted. Watch the log for `[plugin ...]` lines.
   kg and one with lb) and note them in the plugin author docs.
 * `Route` is present in single player and on a multiplayer server.
 * A `v1.json` plugin and its tabs behave exactly as before.
+
+## Phase 3c manual checklist
+
+Use the three sample plugins (CI artifact `sample-plugins`, or `plugins/package.ps1`). Author docs: `docs/api/web-dashboards/plugins-v2.md`.
+
+* Install each sample: the dialog lists exactly three permissions (UI messages, own files, DCS data).
+* Run a single-player mission with all three tabs open:
+  * The map follows your own ship and shows the route.
+  * The ladder shows its status, and keeps its plan through a tab switch.
+  * The log lists the sortie after the mission ends, and after an app exit mid-mission.
+* Change units in the settings mid-mission: all three pages update with no reload.
+* On a multiplayer server with export restrictions, the pages show their "waiting" states.
+* Record `FuelState` raw values against the cockpit gauge for at least two modules, and note the aircraft name (exactly as `Aircraft` reports it) and the units. Put the results in `FUEL_UNITS` in `plugins/common/src/fuel.rs`, with one test per entry in `to_kg`. Until then the table is empty and the fuel ladder shows "units unknown".

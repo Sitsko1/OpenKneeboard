@@ -1,0 +1,14 @@
+# Sample plugins for OpenKneeboard, built for wasm32-wasip2. This is its own
+# workspace; it is not a member of ../rust/Cargo.toml.
+[workspace]
+resolver = "3"
+members = ["common", "flight-log", "fuel-ladder", "moving-map"]
+
+[workspace.package]
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wit-bindgen = "=0.64.1"

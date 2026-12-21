@@ -909,6 +909,7 @@ dependencies = [
  "http",
  "http-body-util",
  "okb-plugin-host",
+ "serde_json",
  "tokio",
  "wasmtime",
  "wasmtime-wasi",

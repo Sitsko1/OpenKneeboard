@@ -9,6 +9,8 @@
 
 #include <OpenKneeboard/ChromiumPageSource.hpp>
 #include <OpenKneeboard/DoodleRenderer.hpp>
+#include <OpenKneeboard/KneeboardState.hpp>
+#include <OpenKneeboard/UnitsSettings.hpp>
 
 #include <OpenKneeboard/config.hpp>
 #include <OpenKneeboard/hresult.hpp>
@@ -293,6 +295,28 @@ void ChromiumPageSource::Init() {
   // Not in the constructor because we must be fully initialized and in an
   // std::shared_ptr before we use shared_from_this
   mState = ScrollableState {this->CreateClient()};
+
+  AddEventListener(
+    mKneeboard->evUnitsChangedEvent,
+    [](auto self) { self->OnUnitsChanged(); } | bind_refs_front(this));
+}
+
+void ChromiumPageSource::OnUnitsChanged() {
+  const auto units = ToJSAPI(mKneeboard->GetAppSettings().mUnits);
+  std::shared_lock lock(mStateMutex);
+  if (auto state = get_if<ScrollableState>(&mState)) {
+    state->mClient->SendUnitsChanged(units);
+    return;
+  }
+  if (auto state = get_if<PageBasedState>(&mState)) {
+    // The primary client is also in mClients once it has been assigned a view
+    state->mPrimaryClient->SendUnitsChanged(units);
+    for (auto& [id, client]: state->mClients) {
+      if (client != state->mPrimaryClient) {
+        client->SendUnitsChanged(units);
+      }
+    }
+  }
 }
 
 CefRefPtr<ChromiumPageSource::Client> ChromiumPageSource::GetOrCreateClient(

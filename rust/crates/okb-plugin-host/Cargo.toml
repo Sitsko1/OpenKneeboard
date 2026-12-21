@@ -41,3 +41,4 @@ okb-plugin-host = { path = ".", features = ["testing"] }
 # Unit tests build modules from WAT text.
 wasmtime = { version = "=51.0.1", default-features = false, features = ["wat"] }
 wat = "1"
+serde_json = "1"

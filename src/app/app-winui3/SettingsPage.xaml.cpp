@@ -40,6 +40,7 @@ void SettingsPage::OnItemClick(
   IT(VR)
   IT(Tabs)
   IT(Input)
+  IT(Units)
   IT(Advanced)
 #undef IT
 

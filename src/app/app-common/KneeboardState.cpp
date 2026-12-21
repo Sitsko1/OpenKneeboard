@@ -805,10 +805,15 @@ task<void> KneeboardState::SetVRSettings(const VRSettings& value) {
 
 task<void> KneeboardState::SetAppSettings(const AppSettings& value) {
   const EventDelay delay;// lock must be released first
+  bool unitsChanged = false;
   {
     const std::unique_lock lock(*this);
+    unitsChanged = value.mUnits != mSettings.mApp.mUnits;
     mSettings.mApp = value;
     this->SaveSettings();
+  }
+  if (unitsChanged) {
+    this->evUnitsChangedEvent.Emit();
   }
   co_return;
 }

@@ -118,6 +118,7 @@ class ChromiumPageSource final
 
   ChromiumPageSource(audited_ptr<DXResources>, KneeboardState*, Kind, Settings);
   void Init();
+  void OnUnitsChanged();
 
   CefRefPtr<Client> GetOrCreateClient(KneeboardViewID);
   CefRefPtr<Client> CreateClient(

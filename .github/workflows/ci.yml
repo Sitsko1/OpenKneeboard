@@ -10,6 +10,7 @@ on:
       - "*.cmake"
       - "CMakeLists.txt"
       - "rust/**"
+      - "plugins/**"
       - "scripts/coverage-*.ps1"
       - "vcpkg.json"
       - ".github/workflows/ci.yml"
@@ -23,6 +24,7 @@ on:
       - "*.cmake"
       - "CMakeLists.txt"
       - "rust/**"
+      - "plugins/**"
       - "scripts/coverage-*.ps1"
       - "vcpkg.json"
       - ".github/workflows/ci.yml"
@@ -109,6 +111,21 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           git diff --exit-code include
       - run: cargo fmt --check
+      - run: cargo fmt --all --check --manifest-path ../plugins/Cargo.toml
+      - run: cargo test --manifest-path ../plugins/Cargo.toml
+      - name: Check plugins toolchain matches rust/
+        run: |
+          if ((Get-FileHash rust-toolchain.toml).Hash -ne (Get-FileHash ../plugins/rust-toolchain.toml).Hash) { throw "plugins/rust-toolchain.toml differs from rust/rust-toolchain.toml" }
+      - name: Package sample plugins
+        run: |
+          ../plugins/package.ps1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Upload sample plugins
+        uses: actions/upload-artifact@v7
+        with:
+          name: sample-plugins
+          path: plugins/target/plugins/*.OpenKneeboardPlugin
+          if-no-files-found: error
       - name: Run tests with coverage
         run: |
           $out = ../scripts/coverage-rust.ps1

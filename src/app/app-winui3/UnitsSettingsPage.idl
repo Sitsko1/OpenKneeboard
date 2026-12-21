@@ -1,0 +1,14 @@
+namespace OpenKneeboardApp
+{
+    [default_interface]
+    runtimeclass UnitsSettingsPage: Microsoft.UI.Xaml.Controls.Page,
+                                    Microsoft.UI.Xaml.Data.INotifyPropertyChanged
+    {
+        UnitsSettingsPage();
+
+        UInt8 DistanceUnit;
+        UInt8 AltitudeUnit;
+        UInt8 SpeedUnit;
+        UInt8 FuelUnit;
+    }
+}

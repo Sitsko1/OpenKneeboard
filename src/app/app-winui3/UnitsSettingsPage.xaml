@@ -1,0 +1,52 @@
+<Page
+  x:Class="OpenKneeboardApp.UnitsSettingsPage"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:local="using:OpenKneeboardApp"
+  xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  mc:Ignorable="d"
+  Background="{ThemeResource SystemChromeMediumLowColor}">
+  <ScrollViewer VerticalScrollMode="Auto"
+                Padding="24">
+    <StackPanel
+      Orientation="Vertical"
+      Spacing="16"
+      x:DefaultBindMode="TwoWay">
+      <TextBlock
+        Text="Units"
+        Style="{ThemeResource SubtitleTextBlockStyle}"/>
+      <StackPanel Orientation="Vertical"
+                  Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                  BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                  CornerRadius="4"
+                  BorderThickness="1"
+                  Padding="8"
+                  Spacing="12">
+        <ComboBox Header="Distance" SelectedIndex="{x:Bind DistanceUnit}">
+          <x:String>Nautical miles</x:String>
+          <x:String>Kilometers</x:String>
+          <x:String>Statute miles</x:String>
+        </ComboBox>
+        <ComboBox Header="Altitude" SelectedIndex="{x:Bind AltitudeUnit}">
+          <x:String>Feet</x:String>
+          <x:String>Meters</x:String>
+        </ComboBox>
+        <ComboBox Header="Speed" SelectedIndex="{x:Bind SpeedUnit}">
+          <x:String>Knots</x:String>
+          <x:String>Kilometers per hour</x:String>
+          <x:String>Miles per hour</x:String>
+        </ComboBox>
+        <ComboBox Header="Fuel" SelectedIndex="{x:Bind FuelUnit}">
+          <x:String>Pounds</x:String>
+          <x:String>Kilograms</x:String>
+        </ComboBox>
+        <TextBlock
+          Style="{ThemeResource CaptionTextBlockStyle}"
+          Foreground="{ThemeResource TextFillColorSecondary}">
+          Plugins and web dashboards use these units unless a plugin has its own unit setting.
+        </TextBlock>
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
+</Page>
