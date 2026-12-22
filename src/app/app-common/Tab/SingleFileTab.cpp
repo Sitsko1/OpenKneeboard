@@ -91,6 +91,18 @@ task<void> SingleFileTab::Reload() {
   co_await this->SetPath(path);
 }
 
+OpenKneeboard::fire_and_forget SingleFileTab::OnMissingFileChanged(
+  std::filesystem::path) {
+  co_await mUIThread;
+  // Anything in the folder wakes the watcher
+  std::error_code ec;
+  if (!(mWatcher && std::filesystem::is_regular_file(mPath, ec))) {
+    co_return;
+  }
+  mWatcher = {};
+  co_await this->Reload();
+}
+
 task<void> SingleFileTab::SetPath(std::filesystem::path rawPath) {
   auto path = rawPath;
   if (std::filesystem::exists(path)) {
@@ -100,9 +112,17 @@ task<void> SingleFileTab::SetPath(std::filesystem::path rawPath) {
     co_return;
   }
   mPath = path;
+  mWatcher = {};
 
   auto delegate = co_await FilePageSource::Create(mDXR, mKneeboard, mPath);
   if (!delegate) {
+    std::error_code ec;
+    if (!std::filesystem::exists(mPath, ec)) {
+      mWatcher = FilesystemWatcher::Create(mPath);
+      AddEventListener(
+        mWatcher->evFilesystemModifiedEvent,
+        &SingleFileTab::OnMissingFileChanged | bind_refs_front(this));
+    }
     co_return;
   }
 

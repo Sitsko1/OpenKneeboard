@@ -11,6 +11,7 @@
 #include "TabBase.hpp"
 
 #include <OpenKneeboard/DXResources.hpp>
+#include <OpenKneeboard/FilesystemWatcher.hpp>
 #include <OpenKneeboard/PageSourceWithDelegates.hpp>
 
 #include <OpenKneeboard/audited_ptr.hpp>
@@ -67,6 +68,12 @@ class SingleFileTab final : public TabBase,
     KneeboardState*,
     const winrt::guid& persistentID,
     std::string_view title);
+  OpenKneeboard::fire_and_forget OnMissingFileChanged(std::filesystem::path);
+
+  winrt::apartment_context mUIThread;
+  /// Only while the file is missing; otherwise its page source watches it
+  std::shared_ptr<FilesystemWatcher> mWatcher;
+
   audited_ptr<DXResources> mDXR;
   KneeboardState* mKneeboard;
 

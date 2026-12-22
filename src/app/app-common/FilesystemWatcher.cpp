@@ -34,8 +34,8 @@ FilesystemWatcher::FilesystemWatcher(const std::filesystem::path& path)
     FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME
       | FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_SIZE);
   if (handle == INVALID_HANDLE_VALUE) {
-    dprint("Invalid handle: {}", GetLastError());
-    OPENKNEEBOARD_BREAK;
+    // e.g. the folder is missing too
+    dprint("Can't watch '{}': {}", watchedPath, GetLastError());
     return;
   }
   mHandle.reset(handle);
@@ -44,13 +44,22 @@ FilesystemWatcher::FilesystemWatcher(const std::filesystem::path& path)
 OpenKneeboard::fire_and_forget FilesystemWatcher::final_release(
   std::unique_ptr<FilesystemWatcher> self) {
   self->mStop.request_stop();
-  co_await std::move(self->mImpl).value();
+  if (self->mImpl) {
+    co_await std::move(*self->mImpl);
+  }
 }
 
 FilesystemWatcher::~FilesystemWatcher() = default;
 
 void FilesystemWatcher::Initialize() {
-  mLastWriteTime = std::filesystem::last_write_time(mPath);
+  if (!mHandle) {
+    return;
+  }
+  // The file may be missing; we're then waiting for it
+  std::error_code ec;
+  if (const auto time = std::filesystem::last_write_time(mPath, ec); !ec) {
+    mLastWriteTime = time;
+  }
   mImpl = this->Run();
 }
 
@@ -58,7 +67,11 @@ task<void> FilesystemWatcher::Run() {
   auto handle = mHandle.get();
   auto stop = mStop.get_token();
   while (!stop.stop_requested()) {
-    winrt::check_bool(FindNextChangeNotification(handle));
+    if (!FindNextChangeNotification(handle)) {
+      // The watched folder was deleted
+      dprint("Stopped watching '{}': {}", mPath, GetLastError());
+      co_return;
+    }
     if (!co_await resume_on_signal(handle, stop)) {
       co_return;
     }
