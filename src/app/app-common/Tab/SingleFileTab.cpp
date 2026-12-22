@@ -31,7 +31,8 @@ task<std::shared_ptr<SingleFileTab>> SingleFileTab::Create(
   const audited_ptr<DXResources>& dxr,
   KneeboardState* kbs,
   const std::filesystem::path& path) {
-  return Create(dxr, kbs, winrt::guid {}, to_utf8(path.stem()), path);
+  return Create(
+    dxr, kbs, winrt::guid {}, to_utf8(path.stem()), path, std::nullopt);
 }
 
 task<std::shared_ptr<SingleFileTab>> SingleFileTab::Create(
@@ -45,7 +46,8 @@ task<std::shared_ptr<SingleFileTab>> SingleFileTab::Create(
     kbs,
     persistentID,
     title,
-    settings.at("Path").get<std::filesystem::path>());
+    settings.at("Path").get<std::filesystem::path>(),
+    LoadTextSize(settings));
 }
 
 task<std::shared_ptr<SingleFileTab>> SingleFileTab::Create(
@@ -53,9 +55,11 @@ task<std::shared_ptr<SingleFileTab>> SingleFileTab::Create(
   KneeboardState* kbs,
   const winrt::guid& persistentID,
   std::string_view title,
-  const std::filesystem::path& path) {
+  const std::filesystem::path& path,
+  const std::optional<float> textSize) {
   std::shared_ptr<SingleFileTab> ret {
     new SingleFileTab(dxr, kbs, persistentID, title)};
+  ret->mTextSize = textSize;
   co_await ret->SetPath(path);
   co_return ret;
 }
@@ -63,8 +67,25 @@ task<std::shared_ptr<SingleFileTab>> SingleFileTab::Create(
 SingleFileTab::~SingleFileTab() {}
 
 nlohmann::json SingleFileTab::GetSettings() const {
-  return {{"Path", GetPath()}};
+  nlohmann::json ret {{"Path", GetPath()}};
+  SaveTextSize(ret, mTextSize);
+  return ret;
 }
+
+std::optional<float> SingleFileTab::GetTextSize() const { return mTextSize; }
+
+void SingleFileTab::SetTextSize(const std::optional<float> size) {
+  if (size == mTextSize) {
+    return;
+  }
+  mTextSize = size;
+  if (mText) {
+    mText->SetTextSize(size);
+  }
+  this->evSettingsChangedEvent.Emit();
+}
+
+bool SingleFileTab::HasPlainText() const { return static_cast<bool>(mText); }
 
 std::string SingleFileTab::GetGlyph() const {
   switch (mKind) {
@@ -134,6 +155,11 @@ task<void> SingleFileTab::SetPath(std::filesystem::path rawPath) {
     mKind = Kind::ImageFile;
   } else if (std::dynamic_pointer_cast<ChromiumPageSource>(delegate)) {
     mKind = Kind::HTMLFile;
+  }
+
+  mText = std::dynamic_pointer_cast<IHasTextSize>(delegate);
+  if (mText) {
+    mText->SetTextSize(mTextSize);
   }
 
   co_await this->SetDelegates({delegate});

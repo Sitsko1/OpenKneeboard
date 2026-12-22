@@ -288,6 +288,7 @@ ok_add_library(
   include/OpenKneeboard/FilesystemWatcher.hpp
   include/OpenKneeboard/IHasDebugInformation.hpp
   include/OpenKneeboard/IHasDisposeAsync.hpp
+  include/OpenKneeboard/IHasTextSize.hpp
   include/OpenKneeboard/InterprocessRenderer.hpp
   include/OpenKneeboard/KneeboardApps.hpp
   include/OpenKneeboard/KneeboardLayout.hpp

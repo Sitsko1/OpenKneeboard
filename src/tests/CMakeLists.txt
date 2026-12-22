@@ -49,6 +49,7 @@ add_executable(
   OpenXRLayerRegistry_test.cpp
   SpirvBlobs_test.cpp
   TabBase_test.cpp
+  TextSize_test.cpp
   # ponytail: compiled directly rather than linking OpenKneeboard-App-Common,
   # which drags in the Windows App SDK, CEF, and more.
   ../app/app-common/AppSettings.cpp

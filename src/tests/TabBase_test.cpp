@@ -50,8 +50,7 @@ class FakeTab final : public TabBase {
     for (const auto& it: GetBookmarks()) {
       const auto page = std::ranges::find(
         mPages, it.mPageID, &std::pair<PageID, std::string>::first);
-      ret.push_back(
-        std::to_string(page - mPages.begin()) + "=" + it.mTitle);
+      ret.push_back(std::to_string(page - mPages.begin()) + "=" + it.mTitle);
     }
     return ret;
   }
@@ -84,6 +83,11 @@ class FakeTab final : public TabBase {
       }
     }
     return std::nullopt;
+  }
+  /// Persistent IDs of pages that a smaller layout would bring back
+  std::vector<std::string> mHidden;
+  bool IsPageHiddenByLayout(std::string_view id) const override {
+    return std::ranges::contains(mHidden, id);
   }
   std::string GetGlyph() const override { return {}; }
   task<void> Reload() override { co_return; }
@@ -218,4 +222,38 @@ TEST(TabBase, BookmarksSurviveAPlaceholderPage) {
   tab.SetPages({"a", "b"});
   EXPECT_EQ(tab.Shown(), (Texts {"0=x", "1=y"}));
   EXPECT_EQ(tab.Saved(), saved);
+}
+
+TEST(TabBase, BookmarksOfPagesHiddenByTheLayoutAreKept) {
+  FakeTab tab;
+  tab.SetPages({"a", "b", "c"});
+  tab.Bookmark(2, "x");
+  const auto page = tab.mPages.back();
+
+  // Larger text, or smaller text: the file now fits on fewer pages
+  tab.mHidden = {"c"};
+  tab.mPages.pop_back();
+  tab.evContentChangedEvent.Emit();
+  EXPECT_EQ(tab.Shown(), Texts {});
+  EXPECT_EQ(tab.Saved(), (Texts {"c=x"}));
+
+  tab.mHidden = {};
+  tab.mPages.push_back(page);
+  tab.evContentChangedEvent.Emit();
+  EXPECT_EQ(tab.Shown(), (Texts {"2=x"}));
+  EXPECT_EQ(tab.Saved(), (Texts {"c=x"}));
+}
+
+TEST(TabBase, BookmarkWithoutAPersistentIDComesBackWithItsPage) {
+  FakeTab tab;
+  tab.SetPages({"", ""});
+  tab.Bookmark(1, "x");
+  const auto page = tab.mPages.back();
+
+  tab.mPages.pop_back();
+  tab.evContentChangedEvent.Emit();
+  EXPECT_EQ(tab.Shown(), Texts {});
+  tab.mPages.push_back(page);
+  tab.evContentChangedEvent.Emit();
+  EXPECT_EQ(tab.Shown(), (Texts {"1=x"}));
 }

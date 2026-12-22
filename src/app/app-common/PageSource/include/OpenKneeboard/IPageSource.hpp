@@ -56,6 +56,9 @@ class IPageSource {
   // changed since the identifier was created.
   virtual std::optional<PageID> GetPageIDFromPersistentID(
     std::string_view) const = 0;
+  /// The page isn't there now, but its content is, and another layout such as
+  /// another text size brings it back
+  virtual bool IsPageHiddenByLayout(std::string_view) const { return false; }
 
   Event<> evNeedsRepaintEvent;
   Event<SuggestedPageAppendAction> evPageAppendedEvent;

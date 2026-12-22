@@ -71,25 +71,6 @@
           ColorSpectrumShape="Ring"/>
       </StackPanel>
       <TextBlock
-        Text="Text"
-        Style="{ThemeResource SubtitleTextBlockStyle}"/>
-      <StackPanel
-        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-        CornerRadius="4"
-        BorderThickness="1"
-        Padding="8"
-        Spacing="12">
-        <Slider
-          Header="Font size in text file tabs"
-          Value="{x:Bind TextPageFontSize}"
-          TickPlacement="Outside"
-          TickFrequency="5"
-          StepFrequency="1"
-          Maximum="30"
-          Minimum="6"/>
-      </StackPanel>
-      <TextBlock
         Text="In-game interface"
         Style="{ThemeResource SubtitleTextBlockStyle}"/>
       <StackPanel Orientation="Vertical"

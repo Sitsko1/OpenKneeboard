@@ -7,6 +7,7 @@
 #pragma once
 
 #include <OpenKneeboard/FilesystemWatcher.hpp>
+#include <OpenKneeboard/IHasTextSize.hpp>
 #include <OpenKneeboard/PageSourceWithDelegates.hpp>
 
 #include <OpenKneeboard/audited_ptr.hpp>
@@ -22,7 +23,8 @@ namespace OpenKneeboard {
 
 class PlainTextPageSource;
 
-class PlainTextFilePageSource final : public PageSourceWithDelegates {
+class PlainTextFilePageSource final : public PageSourceWithDelegates,
+                                      public IHasTextSize {
  private:
   PlainTextFilePageSource(const audited_ptr<DXResources>&, KneeboardState*);
 
@@ -43,6 +45,10 @@ class PlainTextFilePageSource final : public PageSourceWithDelegates {
     PageID) const override;
   virtual std::optional<PageID> GetPageIDFromPersistentID(
     std::string_view) const override;
+  virtual bool IsPageHiddenByLayout(std::string_view) const override;
+
+  std::optional<float> GetTextSize() const override;
+  void SetTextSize(std::optional<float>) override;
 
   void Reload();
 
@@ -52,6 +58,9 @@ class PlainTextFilePageSource final : public PageSourceWithDelegates {
   std::shared_ptr<PlainTextPageSource> mPageSource;
 
   std::string GetFileContent() const;
+  /// From a persistent ID, if it's for the current file content
+  std::optional<PageIndex> GetPageIndex(std::string_view) const;
+  std::optional<float> mTextSize;
 
   std::shared_ptr<FilesystemWatcher> mWatcher;
 

@@ -49,6 +49,11 @@ struct AppPage : AppPageT<AppPage>, OpenKneeboard::EventReceiver {
   void OnShowOnClick(const IInspectable&, const IInspectable&);
   void OnFullSizeClick(const IInspectable&, const IInspectable&);
   void OnCopyDebugInfoClick(const IInspectable&, const IInspectable&);
+  void OnTextSizeChanged(
+    const IInspectable&,
+    const Microsoft::UI::Xaml::Controls::Primitives::
+      RangeBaseValueChangedEventArgs&);
+  void OnDefaultTextSizeClick(const IInspectable&, const IInspectable&);
   OpenKneeboard::fire_and_forget OnRemoveClick(IInspectable, IInspectable);
   OpenKneeboard::fire_and_forget OnFixClick(IInspectable, IInspectable);
   OpenKneeboard::fire_and_forget OnApproveClick(IInspectable, IInspectable);
@@ -82,9 +87,11 @@ struct AppPage : AppPageT<AppPage>, OpenKneeboard::EventReceiver {
   std::vector<OpenKneeboard::EventHandlerToken> mViewEvents;
   std::vector<ShowOnTarget> mShowOnTargets;
   std::vector<BookmarkRow> mBookmarks;
+  bool mRefreshingTextSize = false;
 
   void Refresh();
   void RefreshShowOn();
+  void RefreshTextSize(const std::shared_ptr<OpenKneeboard::ITab>&);
   void RefreshBookmarks(const std::shared_ptr<OpenKneeboard::ITab>&);
   void RefreshPlugin(const std::shared_ptr<OpenKneeboard::ITab>&);
   void ShowOn(const winrt::guid& kneeboard);

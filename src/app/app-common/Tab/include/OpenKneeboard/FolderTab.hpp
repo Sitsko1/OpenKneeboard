@@ -6,6 +6,7 @@
 // OpenKneeboard repository.
 #pragma once
 
+#include <OpenKneeboard/IHasTextSize.hpp>
 #include <OpenKneeboard/ITabWithSettings.hpp>
 #include <OpenKneeboard/PageSourceWithDelegates.hpp>
 #include <OpenKneeboard/TabBase.hpp>
@@ -21,7 +22,8 @@ class FolderPageSource;
 
 class FolderTab final : public TabBase,
                         public PageSourceWithDelegates,
-                        public ITabWithSettings {
+                        public ITabWithSettings,
+                        public IHasTextSize {
  public:
   static task<std::shared_ptr<FolderTab>> Create(
     const audited_ptr<DXResources>&,
@@ -38,6 +40,10 @@ class FolderTab final : public TabBase,
   static std::string GetStaticGlyph();
 
   virtual nlohmann::json GetSettings() const final override;
+
+  std::optional<float> GetTextSize() const override;
+  void SetTextSize(std::optional<float>) override;
+  bool HasPlainText() const override;
 
   [[nodiscard]]
   virtual task<void> Reload() final override;
@@ -58,6 +64,7 @@ class FolderTab final : public TabBase,
 
   std::shared_ptr<FolderPageSource> mPageSource;
   std::filesystem::path mPath;
+  std::optional<float> mTextSize;
 };
 
 }// namespace OpenKneeboard

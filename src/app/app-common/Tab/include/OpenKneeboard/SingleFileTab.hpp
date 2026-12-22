@@ -12,6 +12,7 @@
 
 #include <OpenKneeboard/DXResources.hpp>
 #include <OpenKneeboard/FilesystemWatcher.hpp>
+#include <OpenKneeboard/IHasTextSize.hpp>
 #include <OpenKneeboard/PageSourceWithDelegates.hpp>
 
 #include <OpenKneeboard/audited_ptr.hpp>
@@ -24,6 +25,7 @@ class PlainTextFilePageSource;
 
 class SingleFileTab final : public TabBase,
                             public ITabWithSettings,
+                            public IHasTextSize,
                             public PageSourceWithDelegates {
  public:
   enum class Kind {
@@ -52,6 +54,10 @@ class SingleFileTab final : public TabBase,
 
   virtual nlohmann::json GetSettings() const override;
 
+  std::optional<float> GetTextSize() const override;
+  void SetTextSize(std::optional<float>) override;
+  bool HasPlainText() const override;
+
   std::filesystem::path GetPath() const;
   [[nodiscard]]
   virtual task<void> SetPath(std::filesystem::path);
@@ -62,7 +68,8 @@ class SingleFileTab final : public TabBase,
     KneeboardState*,
     const winrt::guid& persistentID,
     std::string_view title,
-    const std::filesystem::path& path);
+    const std::filesystem::path& path,
+    std::optional<float> textSize);
   SingleFileTab(
     const audited_ptr<DXResources>&,
     KneeboardState*,
@@ -77,6 +84,9 @@ class SingleFileTab final : public TabBase,
   audited_ptr<DXResources> mDXR;
   KneeboardState* mKneeboard;
 
+  std::optional<float> mTextSize;
+  /// Only while showing a plain text file
+  std::shared_ptr<IHasTextSize> mText;
   Kind mKind = Kind::Unknown;
   std::filesystem::path mPath;
 };

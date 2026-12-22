@@ -69,14 +69,29 @@ void DCSRadioLogTab::LoadSettings(const nlohmann::json& json) {
   if (json.contains("ShowTimestamps")) {
     mShowTimestamps = json.at("ShowTimestamps");
   }
+  mTextSize = LoadTextSize(json);
+  mPageSource->SetTextSize(mTextSize);
 }
 
 nlohmann::json DCSRadioLogTab::GetSettings() const {
-  return {
+  nlohmann::json ret {
     {"MissionStartBehavior", mMissionStartBehavior},
     {"ShowTimestamps", mShowTimestamps},
   };
+  SaveTextSize(ret, mTextSize);
+  return ret;
 };
+
+std::optional<float> DCSRadioLogTab::GetTextSize() const { return mTextSize; }
+
+void DCSRadioLogTab::SetTextSize(const std::optional<float> size) {
+  if (size == mTextSize) {
+    return;
+  }
+  mTextSize = size;
+  mPageSource->SetTextSize(size);
+  this->evSettingsChangedEvent.Emit();
+}
 
 DCSRadioLogTab::MissionStartBehavior DCSRadioLogTab::GetMissionStartBehavior()
   const {

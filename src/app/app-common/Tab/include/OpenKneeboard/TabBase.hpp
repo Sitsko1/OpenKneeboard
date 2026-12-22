@@ -44,6 +44,8 @@ class TabBase : public virtual ITab, public virtual EventReceiver {
   std::string mTitle;
   std::vector<Bookmark> mBookmarks;
   std::vector<PersistentBookmark> mPendingBookmarks;
+  /// Without a persistent ID, but their page may come back
+  std::vector<Bookmark> mHiddenBookmarks;
   /// The persistent IDs of `mBookmarks`. A page's can't be looked up any more
   /// once the page is gone.
   std::unordered_map<PageID, std::string> mBookmarkIDs;

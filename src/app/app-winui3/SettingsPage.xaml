@@ -75,7 +75,7 @@
             x:Name="DisplayItem"
             Glyph="&#xE706;"
             Title="Display">
-            Tint, brightness, text size, and the in-game toolbar.
+            Tint, brightness, and the in-game toolbar.
           </local:SettingsSubpageData>
           <!-- F571 PrintAllPages -->
           <local:SettingsSubpageData

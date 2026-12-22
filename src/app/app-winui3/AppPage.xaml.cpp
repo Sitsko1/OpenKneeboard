@@ -17,6 +17,7 @@
 #include "TabUIData.h"
 
 #include <OpenKneeboard/IHasDebugInformation.hpp>
+#include <OpenKneeboard/IHasTextSize.hpp>
 #include <OpenKneeboard/KneeboardState.hpp>
 #include <OpenKneeboard/KneeboardText.hpp>
 #include <OpenKneeboard/KneeboardView.hpp>
@@ -138,6 +139,7 @@ void AppPage::Refresh() {
   ProblemBar().IsOpen(!problem.empty());
 
   this->RefreshShowOn();
+  this->RefreshTextSize(tab);
   this->RefreshBookmarks(tab);
   this->RefreshPlugin(tab);
 
@@ -216,6 +218,44 @@ void AppPage::ShowOn(const winrt::guid& kneeboard) {
       gKneeboard,
       kneeboard,
       mAppID));
+}
+
+void AppPage::RefreshTextSize(const std::shared_ptr<ITab>& tab) {
+  const auto text = std::dynamic_pointer_cast<IHasTextSize>(tab);
+  const auto show = text && text->HasPlainText();
+  TextSizeSection().Visibility(VisibleIf(show));
+  if (!show) {
+    return;
+  }
+  const auto own = text->GetTextSize();
+  // Showing the size must not set it, even if the slider has to clamp it
+  mRefreshingTextSize = true;
+  TextSizeSlider().Value(own.value_or(mKneeboard->GetTextSettings().mFontSize));
+  mRefreshingTextSize = false;
+  DefaultTextSizeButton().IsEnabled(own.has_value());
+}
+
+void AppPage::OnTextSizeChanged(
+  const IInspectable&,
+  const Primitives::RangeBaseValueChangedEventArgs& args) {
+  if (mRefreshingTextSize) {
+    return;
+  }
+  // Also raised while the page is being built, when there's no app yet
+  if (const auto text = std::dynamic_pointer_cast<IHasTextSize>(mTab.lock())) {
+    text->SetTextSize(static_cast<float>(args.NewValue()));
+    DefaultTextSizeButton().IsEnabled(true);
+  }
+}
+
+void AppPage::OnDefaultTextSizeClick(const IInspectable&, const IInspectable&) {
+  const auto tab = mTab.lock();
+  if (const auto text = std::dynamic_pointer_cast<IHasTextSize>(tab)) {
+    text->SetTextSize(std::nullopt);
+    this->RefreshTextSize(tab);
+    // The button that had the focus is now disabled
+    TextSizeSlider().Focus(FocusState::Programmatic);
+  }
 }
 
 void AppPage::RefreshBookmarks(const std::shared_ptr<ITab>& tab) {

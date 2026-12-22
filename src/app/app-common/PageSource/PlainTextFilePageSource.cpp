@@ -146,8 +146,8 @@ std::optional<std::string> PlainTextFilePageSource::GetPersistentIDForPage(
   if (it == pageIDs.end()) {
     return std::nullopt;
   }
-  const auto pageIndex
-    = static_cast<PageIndex>(std::distance(pageIDs.begin(), it));
+  const auto pageIndex =
+    static_cast<PageIndex>(std::distance(pageIDs.begin(), it));
   const auto hash = PartialFileHash(mPath);
   if (!hash) {
     return std::nullopt;
@@ -155,14 +155,15 @@ std::optional<std::string> PlainTextFilePageSource::GetPersistentIDForPage(
   return nlohmann::json {{"PageIndex", pageIndex}, {"FileHash", *hash}}.dump();
 }
 
-std::optional<PageID> PlainTextFilePageSource::GetPageIDFromPersistentID(
+std::optional<PageIndex> PlainTextFilePageSource::GetPageIndex(
   std::string_view id) const {
   if (mPath.empty()) {
     return std::nullopt;
   }
   const auto parsed = nlohmann::json::parse(id, nullptr, false);
-  if (parsed.is_discarded() || !parsed.contains("PageIndex")
-      || !parsed.contains("FileHash")) {
+  if (
+    parsed.is_discarded() || !parsed.contains("PageIndex")
+    || !parsed.contains("FileHash")) {
     return std::nullopt;
   }
   const auto storedHash = parsed.at("FileHash").get<uint64_t>();
@@ -170,12 +171,31 @@ std::optional<PageID> PlainTextFilePageSource::GetPageIDFromPersistentID(
   if (!currentHash || *currentHash != storedHash) {
     return std::nullopt;
   }
-  const auto pageIndex = parsed.at("PageIndex").get<PageIndex>();
+  return parsed.at("PageIndex").get<PageIndex>();
+}
+
+std::optional<PageID> PlainTextFilePageSource::GetPageIDFromPersistentID(
+  std::string_view id) const {
+  const auto pageIndex = this->GetPageIndex(id);
   const auto pageIDs = this->GetPageIDs();
-  if (pageIndex >= static_cast<PageIndex>(pageIDs.size())) {
+  if (!pageIndex || *pageIndex >= static_cast<PageIndex>(pageIDs.size())) {
     return std::nullopt;
   }
-  return pageIDs[pageIndex];
+  return pageIDs[*pageIndex];
+}
+
+bool PlainTextFilePageSource::IsPageHiddenByLayout(std::string_view id) const {
+  const auto pageIndex = this->GetPageIndex(id);
+  return pageIndex && *pageIndex >= this->GetPageCount();
+}
+
+std::optional<float> PlainTextFilePageSource::GetTextSize() const {
+  return mTextSize;
+}
+
+void PlainTextFilePageSource::SetTextSize(const std::optional<float> size) {
+  mTextSize = size;
+  mPageSource->SetTextSize(size);
 }
 
 }// namespace OpenKneeboard

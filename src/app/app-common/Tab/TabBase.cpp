@@ -162,14 +162,17 @@ void TabBase::OnContentChanged() {
       if (
         id == mBookmarkIDs.end()
         || id->second == FirstPageFallbackBookmarkPersistentId) {
+        mHiddenBookmarks.push_back(bookmark);
         continue;
       }
       const auto page = this->GetPageIDFromPersistentID(id->second);
       if (!page) {
         // A page like "[file deleted]" stands in for the missing ones
-        if (std::ranges::none_of(pageIDs, [this](const auto& it) {
-              return this->GetPersistentIDForPage(it).has_value();
-            })) {
+        if (
+          this->IsPageHiddenByLayout(id->second)
+          || std::ranges::none_of(pageIDs, [this](const auto& it) {
+               return this->GetPersistentIDForPage(it).has_value();
+             })) {
           mPendingBookmarks.emplace_back(id->second, bookmark.mTitle);
         }
         continue;
@@ -182,6 +185,18 @@ void TabBase::OnContentChanged() {
     }
   }
   bool modified = restored != mBookmarks;
+
+  std::erase_if(mHiddenBookmarks, [&](const Bookmark& bookmark) {
+    if (!std::ranges::contains(pageIDs, bookmark.mPageID)) {
+      return false;
+    }
+    if (!std::ranges::contains(
+          restored, bookmark.mPageID, &Bookmark::mPageID)) {
+      restored.push_back(bookmark);
+      modified = true;
+    }
+    return true;
+  });
 
   for (auto it = mPendingBookmarks.begin(); it != mPendingBookmarks.end();) {
     const auto& [persistentID, title] = *it;

@@ -8,6 +8,7 @@
 
 #include <OpenKneeboard/DXResources.hpp>
 #include <OpenKneeboard/FilesystemWatcher.hpp>
+#include <OpenKneeboard/IHasTextSize.hpp>
 #include <OpenKneeboard/PageSourceWithDelegates.hpp>
 
 #include <OpenKneeboard/audited_ptr.hpp>
@@ -21,7 +22,8 @@ namespace OpenKneeboard {
 
 class KneeboardState;
 
-class FolderPageSource final : public PageSourceWithDelegates {
+class FolderPageSource final : public PageSourceWithDelegates,
+                               public IHasTextSize {
  private:
   FolderPageSource(const audited_ptr<DXResources>&, KneeboardState*);
 
@@ -38,6 +40,11 @@ class FolderPageSource final : public PageSourceWithDelegates {
   [[nodiscard]]
   task<void> Reload() noexcept;
 
+  /// For its text files, including those added later
+  std::optional<float> GetTextSize() const override;
+  void SetTextSize(std::optional<float>) override;
+  bool HasPlainText() const override;
+
  private:
   void SubscribeToChanges();
   OpenKneeboard::fire_and_forget OnFileModified(std::filesystem::path);
@@ -49,6 +56,7 @@ class FolderPageSource final : public PageSourceWithDelegates {
   KneeboardState* mKneeboard = nullptr;
 
   std::filesystem::path mPath;
+  std::optional<float> mTextSize;
   struct DelegateInfo {
     std::filesystem::file_time_type mModified;
     std::shared_ptr<IPageSource> mDelegate;

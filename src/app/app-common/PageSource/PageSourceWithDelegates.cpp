@@ -352,4 +352,10 @@ std::optional<PageID> PageSourceWithDelegates::GetPageIDFromPersistentID(
   return std::nullopt;
 }
 
+bool PageSourceWithDelegates::IsPageHiddenByLayout(std::string_view id) const {
+  return std::ranges::any_of(mDelegates, [id](const auto& delegate) {
+    return delegate->IsPageHiddenByLayout(id);
+  });
+}
+
 }// namespace OpenKneeboard

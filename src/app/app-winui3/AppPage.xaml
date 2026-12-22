@@ -317,6 +317,22 @@
               Text="App"/>
             <StackPanel Style="{StaticResource CardStyle}">
               <ContentPresenter x:Name="AppSettings"/>
+              <StackPanel x:Name="TextSizeSection" Spacing="8">
+                <Slider
+                  x:Name="TextSizeSlider"
+                  Header="Text size"
+                  Minimum="6"
+                  Maximum="30"
+                  StepFrequency="1"
+                  TickFrequency="5"
+                  TickPlacement="Outside"
+                  ValueChanged="OnTextSizeChanged"/>
+                <Button
+                  x:Name="DefaultTextSizeButton"
+                  Content="Use default"
+                  AutomationProperties.Name="Use default text size"
+                  Click="OnDefaultTextSizeClick"/>
+              </StackPanel>
             </StackPanel>
             <StackPanel
               x:Name="BookmarksSection"
