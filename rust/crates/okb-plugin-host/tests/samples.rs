@@ -137,13 +137,16 @@ fn samples_validate() {
         let bytes = std::fs::read(common::sample(name)).unwrap();
         let perms = permissions_from_manifest(&manifest_path(name));
         validate_component(&engine, &bytes, &perms).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(perms.storage_plugin_dir, name != "moving_map", "{name}");
+        // So that the samples ask for nothing they don't use
         let no_storage = Permissions {
             storage_plugin_dir: false,
-            ..perms
+            ..perms.clone()
         };
-        assert!(
+        assert_eq!(
             validate_component(&engine, &bytes, &no_storage).is_err(),
-            "{name} validates without storage.plugin-dir"
+            perms.storage_plugin_dir,
+            "{name} without storage.plugin-dir"
         );
     }
 }
@@ -162,7 +165,8 @@ fn moving_map_posts_state() {
         })
         .to_string(),
     );
-    sink.wait_posted(|v| v["ownShip"]["x"] == 100.5);
+    let state = sink.wait_posted(|v| v["ownShip"]["x"] == 100.5);
+    assert!(state.get("settings").is_none(), "{state}");
     handle.stop();
 }
 

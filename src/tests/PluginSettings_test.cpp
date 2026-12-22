@@ -134,6 +134,18 @@ TEST(PluginSettings, AcceptsTheDataFile) {
   EXPECT_EQ(ValidatePluginSettings(LoadTabType()), std::nullopt);
 }
 
+TEST(PluginSettings, AcceptsTheMovingMapSample) {
+  const auto path = std::filesystem::path {OKB_TEST_DATA_DIR}
+    / "../../../plugins/moving-map/v2.json";
+  std::ifstream f(path);
+  ASSERT_TRUE(f.is_open()) << path;
+  const auto tab = json::parse(f).get<Plugin>().mTabTypes.at(0);
+  EXPECT_EQ(ValidatePluginSettings(tab), std::nullopt);
+  EXPECT_EQ(
+    ResolvePluginSettings(tab, nullptr),
+    (json {{"tileUrl", ""}, {"zoom", "50"}, {"grid", "10000"}}));
+}
+
 TEST(PluginSettings, RefusesBadSettings) {
   ExpectRefused(json::array({TextSetting("dup"), TextSetting("dup")}), "dup");
   ExpectRefused(json::array({TextSetting("a"), TextSetting("")}), "2");

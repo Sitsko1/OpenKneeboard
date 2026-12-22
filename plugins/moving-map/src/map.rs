@@ -2,37 +2,18 @@
 use sample_common::dcs::{OwnShip, Point, Route, parse_bullseye, parse_route, parse_self_data};
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct MapSettings {
-    pub scale_m_per_px: f64,
-    pub grid_m: f64,
-    pub tile_url: Option<String>,
-}
-
-impl Default for MapSettings {
-    fn default() -> Self {
-        Self {
-            scale_m_per_px: 50.0,
-            grid_m: 10_000.0,
-            tile_url: None,
-        }
-    }
-}
-
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MapState {
     own_ship: Option<OwnShip>,
     route: Option<Route>,
     bullseye: Option<Point>,
-    pub settings: MapSettings,
 }
 
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 enum PageMessage {
     Get,
-    Settings { settings: MapSettings },
 }
 
 impl MapState {
@@ -62,13 +43,11 @@ impl MapState {
         v.to_string()
     }
 
-    pub fn handle_page(&mut self, message: &str) -> Result<String, String> {
+    pub fn handle_page(&self, message: &str) -> Result<String, String> {
         match serde_json::from_str(message) {
-            Ok(PageMessage::Get) => {}
-            Ok(PageMessage::Settings { settings }) => self.settings = settings,
-            Err(_) => return Err("unknown message".into()),
+            Ok(PageMessage::Get) => Ok(self.snapshot()),
+            Err(_) => Err("unknown message".into()),
         }
-        Ok(self.snapshot())
     }
 }
 
@@ -116,19 +95,20 @@ mod tests {
         assert_eq!(v["type"], "state");
         assert!(v["ownShip"].is_null());
         assert!(v["route"].is_null());
-        assert_eq!(v["settings"]["scale_m_per_px"], 50.0);
+        // The page gets those from OpenKneeboard
+        assert!(v.get("settings").is_none());
     }
 
     #[test]
     fn page_messages() {
         let mut s = MapState::default();
-        let r = s
-            .handle_page(r#"{"type":"settings","settings":{"scale_m_per_px":25,"grid_m":5000,"tile_url":null}}"#)
-            .unwrap();
-        let v: Value = serde_json::from_str(&r).unwrap();
-        assert_eq!(v["settings"]["scale_m_per_px"], 25.0);
-        assert_eq!(snap(&s)["settings"]["grid_m"], 5000.0);
+        s.apply("SelfData", SELF);
         assert_eq!(s.handle_page(r#"{"type":"get"}"#).unwrap(), s.snapshot());
-        assert_eq!(s.handle_page("{}"), Err("unknown message".to_string()));
+        for unknown in [
+            "{}",
+            r#"{"type":"settings","settings":{"scale_m_per_px":25,"grid_m":5000,"tile_url":null}}"#,
+        ] {
+            assert_eq!(s.handle_page(unknown), Err("unknown message".to_string()));
+        }
     }
 }

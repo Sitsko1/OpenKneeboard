@@ -113,6 +113,7 @@ jobs:
       - run: cargo fmt --check
       - run: cargo fmt --all --check --manifest-path ../plugins/Cargo.toml
       - run: cargo test --manifest-path ../plugins/Cargo.toml
+      - run: node ../plugins/moving-map/tests/tile-url.mjs
       - name: Check plugins toolchain matches rust/
         run: |
           if ((Get-FileHash rust-toolchain.toml).Hash -ne (Get-FileHash ../plugins/rust-toolchain.toml).Hash) { throw "plugins/rust-toolchain.toml differs from rust/rust-toolchain.toml" }

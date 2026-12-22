@@ -7,21 +7,24 @@
   html, body { margin: 0; height: 100%; overflow: hidden; background: #111; color: #eee; font: 14px sans-serif; }
   #tiles, #map { position: absolute; inset: 0; width: 100%; height: 100%; }
   #tiles img { position: absolute; width: 256px; height: 256px; }
-  #bar { position: absolute; top: 4px; left: 4px; display: flex; gap: 4px; align-items: center; }
-  #bar button { width: 2em; }
+  #zoom { position: absolute; z-index: 1; top: 16px; right: 16px; display: flex; flex-direction: column; gap: 4px; }
+  #zoom button { width: 48px; height: 48px; border: 1px solid #888; border-radius: 4px; background: #222; color: #fff; font-size: 24px; }
+  #zoom button:hover { background: #444; }
+  #zoom button:focus-visible { outline: 3px solid #fff; }
+  #tileProblem { position: absolute; bottom: 60px; left: 16px; right: 16px; font-size: 18px; text-align: center; }
   #waiting { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 24px; pointer-events: none; }
   #waiting[hidden] { display: none; }
-  #bar { z-index: 1; }
 </style>
 </head>
 <body>
 <div id="tiles"></div>
 <canvas id="map"></canvas>
-<div id="bar">
-  <button id="zoomIn">+</button><button id="zoomOut">-</button>
-  <input id="tileUrl" size="40" placeholder="Tile URL, e.g. https://example.com/{z}/{x}/{y}.png">
+<div id="zoom">
+  <button id="zoomIn" aria-label="Zoom in">+</button>
+  <button id="zoomOut" aria-label="Zoom out">&minus;</button>
 </div>
 <div id="waiting">Waiting for DCS position data</div>
+<div id="tileProblem" role="status"></div>
 <script type="module" src="app.js"></script>
 </body>
 </html>
