@@ -96,8 +96,8 @@ task<void> PluginTab::Load() {
   mTabType = std::nullopt;
   mPluginID.clear();
   mStoppedReason.clear();
-  co_await this->SetDelegates({});
 
+  // Before anything is awaited: meanwhile, settings would be ignored
   Plugin plugin {};
   for (auto&& it: mKneeboard->GetPluginStore()->GetPlugins()) {
     for (auto&& tabType: it.mTabTypes) {
@@ -108,6 +108,7 @@ task<void> PluginTab::Load() {
       }
     }
   }
+  co_await this->SetDelegates({});
 
   if (!mTabType) {
     mState = State::PluginNotFound;

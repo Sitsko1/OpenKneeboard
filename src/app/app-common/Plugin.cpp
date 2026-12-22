@@ -120,6 +120,10 @@ static Plugin::TabType::Setting ParseSetting(const nlohmann::json& j) {
 
   if (valid) {
     ret.mType = parsedType;
+  } else {
+    // An invalid setting is written out with that as its type, so the choices
+    // wouldn't be read back
+    ret.mChoices.clear();
   }
   return ret;
 }

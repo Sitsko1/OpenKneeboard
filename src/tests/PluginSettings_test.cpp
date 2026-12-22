@@ -32,11 +32,15 @@ json LoadManifest() {
 
 TabType LoadTabType() { return LoadManifest().get<Plugin>().mTabTypes.at(0); }
 
-/// The tab type as parsed with `settings` as its "Settings"
-TabType WithSettings(const json& settings) {
+/// The plugin as parsed with `settings` as its tab type's "Settings"
+Plugin PluginWithSettings(const json& settings) {
   auto j = LoadManifest();
   j["TabTypes"][0]["Settings"] = settings;
-  return j.get<Plugin>().mTabTypes.at(0);
+  return j.get<Plugin>();
+}
+
+TabType WithSettings(const json& settings) {
+  return PluginWithSettings(settings).mTabTypes.at(0);
 }
 
 json TextSetting(const std::string& id, const std::string& def = "") {
@@ -66,6 +70,16 @@ void ExpectRefused(const json& settings, std::string_view naming) {
   EXPECT_NE(error->find(naming), std::string::npos) << *error;
   // The app, too
   EXPECT_NE(error->find("Map"), std::string::npos) << *error;
+}
+
+/// Installing writes the plugin out and parses it again, and refuses it with
+/// an unhelpful message if that's not the same plugin
+void ExpectRoundTripsAndRefused(const json& setting, std::string_view naming) {
+  SCOPED_TRACE(setting.dump());
+  Plugin plugin;
+  ASSERT_NO_THROW(plugin = PluginWithSettings(json::array({setting})));
+  EXPECT_EQ(json(plugin).get<Plugin>(), plugin);
+  ExpectRefused(json::array({setting}), naming);
 }
 
 /// `count` characters of two bytes each
@@ -164,40 +178,75 @@ TEST(PluginSettings, WrongJSONTypesAreRefusedWithoutThrowing) {
     json::object(),
     json::array({1}),
   };
+  const auto roundTrips = [](const json& settings) {
+    const auto plugin = PluginWithSettings(settings);
+    EXPECT_EQ(json(plugin).get<Plugin>(), plugin) << settings.dump();
+  };
   for (const auto& value: wrong) {
     SCOPED_TRACE(value.dump());
     for (const auto& key: {"ID", "Name", "Type", "Default", "Description"}) {
       SCOPED_TRACE(key);
       auto setting = TextSetting("x");
       setting[key] = value;
-      TabType tab;
-      ASSERT_NO_THROW(tab = WithSettings(json::array({setting})));
       const bool allowed = (std::string_view {key} == "Description"
                             && (value.is_null() || value.is_string()))
         || (std::string_view {key} != "Type" && value.is_string());
-      EXPECT_EQ(!ValidatePluginSettings(tab), allowed);
+      ASSERT_NO_THROW(roundTrips(json::array({setting})));
+      EXPECT_EQ(
+        !ValidatePluginSettings(WithSettings(json::array({setting}))), allowed);
     }
     for (const auto& key: {"Value", "Name"}) {
       auto choice = Choice("a");
       choice[key] = value;
-      TabType tab;
-      ASSERT_NO_THROW(
-        tab = WithSettings(
-          json::array({ChoiceSetting("x", "a", {Choice("a"), choice})})));
+      const auto setting =
+        ChoiceSetting("x", "a", json::array({Choice("a"), choice}));
+      ASSERT_NO_THROW(roundTrips(json::array({setting})));
       if (!value.is_string()) {
-        EXPECT_TRUE(ValidatePluginSettings(tab));
+        ExpectRoundTripsAndRefused(setting, "`x`");
       }
     }
-    TabType tab;
-    ASSERT_NO_THROW(
-      tab = WithSettings(json::array({ChoiceSetting("x", "a", value)})));
-    EXPECT_TRUE(ValidatePluginSettings(tab));
+    ASSERT_NO_THROW(roundTrips(json::array({ChoiceSetting("x", "a", value)})));
+    ExpectRoundTripsAndRefused(ChoiceSetting("x", "a", value), "`x`");
     // As "Settings" itself, or as one of them
-    ASSERT_NO_THROW(tab = WithSettings(value));
-    EXPECT_EQ(!ValidatePluginSettings(tab), value.is_null());
-    ASSERT_NO_THROW(tab = WithSettings(json::array({value})));
-    EXPECT_TRUE(ValidatePluginSettings(tab));
+    ASSERT_NO_THROW(roundTrips(value));
+    EXPECT_EQ(!ValidatePluginSettings(WithSettings(value)), value.is_null());
+    ASSERT_NO_THROW(roundTrips(json::array({value})));
+    ExpectRoundTripsAndRefused(value, "`1`");
   }
+}
+
+TEST(PluginSettings, BrokenChoiceSettingsAreNamed) {
+  const auto valid = ChoiceSetting("x", "a", json::array({Choice("a")}));
+  ASSERT_FALSE(ValidatePluginSettings(WithSettings(json::array({valid}))));
+
+  for (const auto& key: {"ID", "Name", "Default", "Description"}) {
+    // Without an ID, it can only be named by its position
+    const auto naming = std::string_view {key} == "ID" ? "`1`" : "`x`";
+    auto setting = valid;
+    setting[key] = 5;
+    ExpectRoundTripsAndRefused(setting, naming);
+    if (std::string_view {key} != "Description") {
+      setting.erase(key);
+      ExpectRoundTripsAndRefused(setting, naming);
+    }
+  }
+  for (const auto& key: {"Value", "Name"}) {
+    auto setting = valid;
+    setting["Choices"].push_back(Choice("b"));
+    setting["Choices"][1][key] = 5;
+    ExpectRoundTripsAndRefused(setting, "`x`");
+    setting["Choices"][1].erase(key);
+    ExpectRoundTripsAndRefused(setting, "`x`");
+  }
+}
+
+TEST(PluginSettings, LoadingNamesSettingsByTheirPositionInTheManifest) {
+  auto tab = WithSettings(
+    json::array({TextSetting("a"), 5, TextSetting("a"), TextSetting("")}));
+  const auto errors = DropInvalidPluginSettings(tab);
+  ASSERT_EQ(errors.size(), 3);
+  EXPECT_NE(errors[0].find("Setting `2`"), std::string::npos) << errors[0];
+  EXPECT_NE(errors[2].find("Setting `4`"), std::string::npos) << errors[2];
 }
 
 TEST(PluginSettings, LoadingDropsOnlyBadSettings) {

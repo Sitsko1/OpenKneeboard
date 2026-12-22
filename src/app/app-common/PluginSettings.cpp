@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <format>
+#include <span>
 #include <utility>
 
 namespace OpenKneeboard {
@@ -22,73 +23,94 @@ using Setting = Plugin::TabType::Setting;
 constexpr std::size_t MaxSettings = 32;
 constexpr std::size_t MaxTextCharacters = 2048;
 
+std::string AppName(const Plugin::TabType& tab) {
+  return PluginDisplayText(tab.mName.empty() ? tab.mID : tab.mName);
+}
+
+std::string TooMany(const std::string& app, std::size_t count) {
+  return std::format(
+    _("App `{}` has {} settings; the limit is {}"), app, count, MaxSettings);
+}
+
+/// `previous` are the ones it mustn't share an ID with; `position` is where it
+/// is in the manifest, counting from 1.
+std::optional<std::string> ValidateSetting(
+  const std::string& app,
+  const Setting& setting,
+  std::span<const Setting> previous,
+  std::size_t position) {
+  // By position if there's no ID to name it with
+  const auto name = setting.mID.empty() ? std::to_string(position)
+                                        : PluginDisplayText(setting.mID);
+  const auto error = [&](const char* problem) {
+    return std::format(_("Setting `{}` of app `{}` {}"), name, app, problem);
+  };
+
+  if (setting.mType == Setting::Type::Invalid) {
+    return error(
+      _("has an unknown type, or a value that's missing or isn't text"));
+  }
+  if (setting.mID.empty() || setting.mName.empty()) {
+    return error(_("must have an ID and a name"));
+  }
+  if (std::ranges::contains(previous, setting.mID, &Setting::mID)) {
+    return error(_("has the same ID as another setting"));
+  }
+  if (setting.mType == Setting::Type::Choice) {
+    if (setting.mChoices.empty()) {
+      return error(_("has no choices"));
+    }
+    std::vector<std::string_view> values;
+    for (const auto& choice: setting.mChoices) {
+      values.push_back(choice.mValue);
+    }
+    std::ranges::sort(values);
+    if (std::ranges::adjacent_find(values) != values.end()) {
+      return error(_("has two choices with the same value"));
+    }
+  }
+  if (!IsValidSettingValue(setting, setting.mDefault)) {
+    return error(
+      setting.mType == Setting::Type::Choice
+        ? _("has a default that isn't one of its choices")
+        : _("has a default longer than 2,048 characters"));
+  }
+  return std::nullopt;
+}
+
 }// namespace
 
 std::optional<std::string> ValidatePluginSettings(const Plugin::TabType& tab) {
-  const auto app = PluginDisplayText(tab.mName.empty() ? tab.mID : tab.mName);
+  const auto app = AppName(tab);
   if (tab.mSettings.size() > MaxSettings) {
-    return std::format(
-      _("App `{}` has {} settings; the limit is {}"),
-      app,
-      tab.mSettings.size(),
-      MaxSettings);
+    return TooMany(app, tab.mSettings.size());
   }
 
-  for (std::size_t i = 0; i < tab.mSettings.size(); ++i) {
-    const auto& setting = tab.mSettings[i];
-    // By position if there's no ID to name it with
-    const auto name = setting.mID.empty() ? std::to_string(i + 1)
-                                          : PluginDisplayText(setting.mID);
-    const auto error = [&](const char* problem) {
-      return std::format(_("Setting `{}` of app `{}` {}"), name, app, problem);
-    };
-
-    if (setting.mType == Setting::Type::Invalid) {
-      return error(
-        _("has an unknown type, or a value that's missing or isn't text"));
-    }
-    if (setting.mID.empty() || setting.mName.empty()) {
-      return error(_("must have an ID and a name"));
-    }
+  const std::span settings {tab.mSettings};
+  for (std::size_t i = 0; i < settings.size(); ++i) {
     if (
-      std::ranges::contains(
-        tab.mSettings.begin(),
-        tab.mSettings.begin() + i,
-        setting.mID,
-        &Setting::mID)) {
-      return error(_("has the same ID as another setting"));
-    }
-    if (setting.mType == Setting::Type::Choice) {
-      if (setting.mChoices.empty()) {
-        return error(_("has no choices"));
-      }
-      std::vector<std::string_view> values;
-      for (const auto& choice: setting.mChoices) {
-        values.push_back(choice.mValue);
-      }
-      std::ranges::sort(values);
-      if (std::ranges::adjacent_find(values) != values.end()) {
-        return error(_("has two choices with the same value"));
-      }
-    }
-    if (!IsValidSettingValue(setting, setting.mDefault)) {
-      return error(
-        setting.mType == Setting::Type::Choice
-          ? _("has a default that isn't one of its choices")
-          : _("has a default longer than 2,048 characters"));
+      auto error =
+        ValidateSetting(app, settings[i], settings.first(i), i + 1)) {
+      return error;
     }
   }
   return std::nullopt;
 }
 
 std::vector<std::string> DropInvalidPluginSettings(Plugin::TabType& tab) {
+  const auto app = AppName(tab);
+  const auto all = std::exchange(tab.mSettings, {});
   std::vector<std::string> errors;
   // One at a time, so that only the bad ones go
-  for (auto& setting: std::exchange(tab.mSettings, {})) {
-    tab.mSettings.push_back(std::move(setting));
-    if (auto error = ValidatePluginSettings(tab)) {
+  for (std::size_t i = 0; i < all.size(); ++i) {
+    auto error = ValidateSetting(app, all[i], tab.mSettings, i + 1);
+    if (!error && tab.mSettings.size() == MaxSettings) {
+      error = TooMany(app, all.size());
+    }
+    if (error) {
       errors.push_back(std::move(*error));
-      tab.mSettings.pop_back();
+    } else {
+      tab.mSettings.push_back(all[i]);
     }
   }
   return errors;
