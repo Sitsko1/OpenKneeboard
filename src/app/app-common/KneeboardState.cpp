@@ -761,6 +761,33 @@ void KneeboardState::SetCurrentTab(
   }
 }
 
+void KneeboardState::ShowOnKneeboard(
+  const winrt::guid& kneeboard,
+  const ITab::RuntimeID app,
+  const bool withPage) {
+  const EventDelay delay;// lock must be released first
+  const std::unique_lock lock(*this);
+
+  const auto it =
+    std::ranges::find(mViews, kneeboard, &KneeboardView::GetPersistentGUID);
+  if (
+    it == mViews.end()
+    || !std::ranges::contains((*it)->GetRootTabs(), app, &ITab::GetRuntimeID)) {
+    return;
+  }
+
+  // Page IDs belong to the app, so they're the same in every view of it
+  const auto shown = mAppWindowView->GetCurrentTabView();
+  const auto shownApp = shown ? shown->GetRootTab().lock() : nullptr;
+  if (
+    withPage && shownApp && shownApp->GetRuntimeID() == app
+    && shown->GetTabMode() == TabMode::Normal) {
+    (*it)->GoToBookmark({app, shown->GetPageID()});
+    return;
+  }
+  (*it)->SetCurrentTabByRuntimeID(app);
+}
+
 std::vector<std::shared_ptr<UserInputDevice>> KneeboardState::GetInputDevices()
   const {
   std::vector<std::shared_ptr<UserInputDevice>> devices;

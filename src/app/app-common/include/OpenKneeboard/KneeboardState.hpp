@@ -90,6 +90,10 @@ class KneeboardState final
 
   std::shared_ptr<KneeboardView> GetAppWindowView() const;
   std::vector<std::shared_ptr<KneeboardView>> GetAllViewsInFixedOrder() const;
+  /// `withPage` also turns to the page the app window shows, unless that's the
+  /// app's contents. Does nothing if the app isn't on that kneeboard.
+  void
+  ShowOnKneeboard(const winrt::guid& kneeboard, ITab::RuntimeID, bool withPage);
   std::vector<ViewRenderInfo> GetViewRenderInfo() const;
 
   Event<> evFrameTimerPreEvent;
