@@ -422,16 +422,21 @@ void DeleteKneeboard(Kneeboards& k, const winrt::guid& idRef) {
     k.mApps.mKneeboards, [&](const auto& it) { return it.mID == id; });
 }
 
+bool HasRoomToRestore(const Kneeboards& k, const Kneeboards& before) {
+  return k.mViews.mViews.size()
+    < std::max<std::size_t>(MaxViewCount, before.mViews.mViews.size());
+}
+
 bool RestoreKneeboard(
   Kneeboards& k,
   const Kneeboards& before,
-  const winrt::guid& id) {
+  const winrt::guid& id,
+  const Guids& available) {
   auto& views = k.mViews.mViews;
   const auto& oldViews = before.mViews.mViews;
   const auto deleted = std::ranges::find(oldViews, id, &ViewSettings::mGuid);
   if (
-    deleted == oldViews.end()
-    || views.size() >= std::max<std::size_t>(MaxViewCount, oldViews.size())
+    deleted == oldViews.end() || !HasRoomToRestore(k, before)
     || std::ranges::contains(views, id, &ViewSettings::mGuid)) {
     return false;
   }
@@ -455,12 +460,23 @@ bool RestoreKneeboard(
   }
 
   const auto index = static_cast<std::size_t>(deleted - oldViews.begin());
-  views.insert(views.begin() + std::min(index, views.size()), *deleted);
-
   const auto& oldLists = before.mApps.mKneeboards;
   const auto list = std::ranges::find(oldLists, id, &KneeboardAppList::mID);
+
+  // On its own, so the other kneeboards stay as they are
+  Kneeboards restored;
+  restored.mViews.mViews = {*deleted};
+  restored.mApps.mRemovedApps = k.mApps.mRemovedApps;
   if (list != oldLists.end()) {
-    MutableAppList(k, id) = *list;
+    restored.mApps.mKneeboards = {*list};
+  }
+  DropMissingApps(restored, available);
+
+  views.insert(
+    views.begin() + std::min(index, views.size()),
+    restored.mViews.mViews.front());
+  for (const auto& it: restored.mApps.mKneeboards) {
+    MutableAppList(k, id) = it;
   }
   return true;
 }

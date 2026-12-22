@@ -151,11 +151,16 @@ void DeleteKneeboard(Kneeboards&, const winrt::guid&);
 
 /// Undoes `DeleteKneeboard`, and nothing else that changed since. `before` is
 /// from just before it. Kneeboards that mirrored it do so again, unless they
-/// were changed since. Returns false if it's there already or there's no room.
+/// were changed since. Apps that are gone since are dropped from it, as in
+/// `DropMissingApps`. Returns false if it's there already or there's no room.
 bool RestoreKneeboard(
   Kneeboards&,
   const Kneeboards& before,
-  const winrt::guid&);
+  const winrt::guid&,
+  const Guids& available);
+
+/// Whether `RestoreKneeboard` has room for one more.
+bool HasRoomToRestore(const Kneeboards&, const Kneeboards& before);
 
 /// Gives a mirror its own settings, so it stays where it is.
 void StopMirroring(Kneeboards&, const winrt::guid& kneeboard);

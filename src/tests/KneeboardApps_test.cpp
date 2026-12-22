@@ -500,7 +500,7 @@ TEST(KneeboardApps, RestoreDeletedKneeboard) {
 
   DeleteKneeboard(k, K1);
   auto undone = k;
-  EXPECT_TRUE(RestoreKneeboard(undone, before, K1));
+  EXPECT_TRUE(RestoreKneeboard(undone, before, K1, {A, B}));
   EXPECT_EQ(undone.mViews, before.mViews);
   EXPECT_EQ(GetAppList(undone.mApps, K1), GetAppList(before.mApps, K1));
   EXPECT_EQ(List(undone, K2), (Guids {B}));
@@ -512,7 +512,7 @@ TEST(KneeboardApps, RestoreDeletedKneeboard) {
   moved.mPose.mX = 0.5f;
   views[2].mVR.SetIndependentSettings(moved);
   views[1].mVR.mEnabled = false;
-  EXPECT_TRUE(RestoreKneeboard(k, before, K1));
+  EXPECT_TRUE(RestoreKneeboard(k, before, K1, {A, B}));
   ASSERT_EQ(views.size(), 4);
   EXPECT_EQ(views[0].mName, "Renamed");
   EXPECT_EQ(views[1], before.mViews.mViews[1]);
@@ -524,14 +524,14 @@ TEST(KneeboardApps, RestoreDeletedKneeboard) {
 TEST(KneeboardApps, RestoringTwiceOrWithoutRoomDoesNothing) {
   auto k = With({Kneeboard(K1)}, {{K1, false, {A}}});
   const auto before = k;
-  EXPECT_FALSE(RestoreKneeboard(k, before, K1));
+  EXPECT_FALSE(RestoreKneeboard(k, before, K1, {A, B}));
   EXPECT_EQ(k.mViews, before.mViews);
-  EXPECT_FALSE(RestoreKneeboard(k, before, X)) << "never existed";
+  EXPECT_FALSE(RestoreKneeboard(k, before, X, {A, B})) << "never existed";
 
   DeleteKneeboard(k, K1);
   while (AddKneeboard(k)) {}
   const auto full = k;
-  EXPECT_FALSE(RestoreKneeboard(k, before, K1));
+  EXPECT_FALSE(RestoreKneeboard(k, before, K1, {A, B}));
   EXPECT_EQ(k.mViews, full.mViews);
 }
 
@@ -545,7 +545,7 @@ TEST(KneeboardApps, RestoreGoesBackToAsManyAsThereWere) {
   const auto before = k;
   const auto id = views.front().mGuid;
   DeleteKneeboard(k, id);
-  EXPECT_TRUE(RestoreKneeboard(k, before, id));
+  EXPECT_TRUE(RestoreKneeboard(k, before, id, {A, B}));
   EXPECT_EQ(k.mViews, before.mViews);
 }
 
@@ -553,8 +553,43 @@ TEST(KneeboardApps, RestoredKneeboardWithoutAListHasNone) {
   auto k = With({Kneeboard(K1)});
   const auto before = k;
   DeleteKneeboard(k, K1);
-  EXPECT_TRUE(RestoreKneeboard(k, before, K1));
+  EXPECT_TRUE(RestoreKneeboard(k, before, K1, {A, B}));
   EXPECT_TRUE(k.mApps.mKneeboards.empty());
+}
+
+TEST(KneeboardApps, RestoreDropsAppsDeletedSince) {
+  auto k = With(
+    {Kneeboard(K1), Kneeboard(K2)}, {{K1, false, {A, X}}, {K2, false, {X}}});
+  k.mViews.mViews[0].mDefaultTabID = X;
+  const auto before = k;
+  DeleteKneeboard(k, K1);
+  EXPECT_TRUE(RestoreKneeboard(k, before, K1, {A, B}));
+  EXPECT_EQ(List(k, K1), (Guids {A}));
+  EXPECT_FALSE(GetAppList(k.mApps, K1).mCycleAllApps);
+  EXPECT_EQ(k.mViews.mViews[0].mDefaultTabID, winrt::guid {});
+  EXPECT_EQ(List(k, K2), (Guids {X})) << "only the restored kneeboard changes";
+}
+
+TEST(KneeboardApps, RestoreKeepsPlacesOfKeptApps) {
+  auto k = With({Kneeboard(K1)}, {{K1, false, {B, A}}});
+  k.mViews.mViews[0].mDefaultTabID = B;
+  const auto before = k;
+  DeleteKneeboard(k, K1);
+  KeepRemovedApp(k, Tab(B));
+  EXPECT_TRUE(RestoreKneeboard(k, before, K1, {A}));
+  EXPECT_EQ(List(k, K1), (Guids {B, A}));
+  EXPECT_FALSE(GetAppList(k.mApps, K1).mCycleAllApps);
+  EXPECT_EQ(k.mViews.mViews[0].mDefaultTabID, B);
+  EXPECT_EQ(k.mApps.mRemovedApps.size(), 1);
+}
+
+TEST(KneeboardApps, RestoreIsNotBlankWhenAllItsAppsAreGone) {
+  auto k = With({Kneeboard(K1)}, {{K1, false, {A, X}}});
+  const auto before = k;
+  DeleteKneeboard(k, K1);
+  EXPECT_TRUE(RestoreKneeboard(k, before, K1, {B}));
+  EXPECT_EQ(List(k, K1), Guids {});
+  EXPECT_EQ(Shown(k, K1, {B}), (Guids {B}));
 }
 
 TEST(KneeboardApps, StopMirroringKeepsThePosition) {

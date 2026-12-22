@@ -99,10 +99,8 @@ void KneeboardsPage::Refresh() {
     && gDeleted->mProfile == mKneeboard->GetProfileSettings().mActiveProfile
     && !std::ranges::contains(views, gDeleted->mID, &ViewSettings::mGuid);
   if (offerUndo) {
-    // As in `RestoreKneeboard`
     const auto hasRoom =
-      views.size() < std::max<std::size_t>(
-        MaxViewCount, gDeleted->mBefore.mViews.mViews.size());
+      HasRoomToRestore(mKneeboard->GetKneeboards(), gDeleted->mBefore);
     UndoBar().Message(to_hstring(
       hasRoom ? std::format(_("{} was deleted."), gDeleted->mName)
               : std::format(
@@ -279,9 +277,14 @@ void KneeboardsPage::OnUndoClick(const IInspectable&, const IInspectable&) {
     return;
   }
   mKneeboard->ChangeKneeboards(
-    gDeleted->mProfile, [weak = get_weak()](Kneeboards& k) {
+    gDeleted->mProfile,
+    [weak = get_weak(), kneeboard = mKneeboard.get()](Kneeboards& k) {
+      const auto available = kneeboard->GetTabsList()->GetTabs()
+        | std::views::transform(&ITab::GetPersistentID)
+        | std::ranges::to<Guids>();
       if (!(gDeleted
-            && RestoreKneeboard(k, gDeleted->mBefore, gDeleted->mID))) {
+            && RestoreKneeboard(
+              k, gDeleted->mBefore, gDeleted->mID, available))) {
         return;
       }
       if (const auto self = weak.get()) {
