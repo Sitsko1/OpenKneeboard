@@ -70,6 +70,7 @@ struct MainWindow : MainWindowT<MainWindow>,
   DWORD mElevatedConsumerProcessID {};
 
   void Show();
+  void FocusContent();
 
   // Used instead of a timer so there is always a positive amount
   // of time between iterations; this keeps the UI responsive, and

@@ -405,6 +405,13 @@ OpenKneeboard::fire_and_forget MainWindow::OnLoaded() {
   SetCursor(LoadCursorW(NULL, IDC_ARROW));
 
   this->Show();
+  // Not active yet if it starts minimized, or behind another window
+  Activated([this](const auto&, const WindowActivatedEventArgs& args) {
+    if (args.WindowActivationState() != WindowActivationState::Deactivated) {
+      this->FocusContent();
+    }
+  });
+  this->FocusContent();
   SetWindowSubclass(
     mHwnd, &MainWindow::SubclassProc, 0, reinterpret_cast<DWORD_PTR>(this));
 
@@ -984,6 +991,14 @@ void MainWindow::Show() {
   // if
   // `->Activate()` starts to be required.
   ShowWindow(mHwnd, minimized ? SW_SHOWMINNOACTIVE : SW_SHOWNORMAL);
+}
+
+void MainWindow::FocusContent() {
+  // `ShowWindow()` doesn't give the content the keyboard focus, as `Activate()`
+  // does, so keys did nothing until something was clicked
+  if (const auto focus = GetFocus(); !focus || focus == mHwnd) {
+    HomeNavItem().Focus(FocusState::Programmatic);
+  }
 }
 
 std::filesystem::path MainWindow::GetInstanceDataPath() {
