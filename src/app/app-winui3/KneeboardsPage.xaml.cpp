@@ -11,6 +11,9 @@
 // clang-format on
 
 #include "Globals.h"
+#include "KneeboardControls.h"
+#include "KneeboardLayoutPage.xaml.h"
+#include "KneeboardThumbnail.h"
 #include "PluginActions.h"
 
 #include <OpenKneeboard/KneeboardState.hpp>
@@ -38,18 +41,15 @@ namespace {
 
 constexpr double MinCardWidth = 320;
 constexpr std::size_t MaxAppsOnCard = 5;
+constexpr winrt::Windows::Foundation::Size PictureSize {120, 79};
 
 // Not in the page: it's another one after leaving and coming back. Only used in
 // the UI thread.
 std::optional<KneeboardsPage::DeletedKneeboard> gDeleted;
 
-Visibility VisibleIf(bool value) {
-  return value ? Visibility::Visible : Visibility::Collapsed;
-}
-
 }// namespace
 
-void KneeboardsPage::OfferUndo(DeletedKneeboard deleted) {
+void KneeboardsPage::OfferUndo(std::optional<DeletedKneeboard> deleted) {
   gDeleted = std::move(deleted);
 }
 
@@ -75,11 +75,13 @@ void KneeboardsPage::Refresh() {
 
   std::vector<Card> cards;
   for (const auto& view: views) {
-    const auto pose = ResolvePose(view, views);
+    const auto settings = ResolveSettings(view, views);
     Card card {
       .mID = view.mGuid,
       .mName = view.mName,
-      .mPosition = pose ? DescribePosition(*pose) : _("No position in VR"),
+      .mPosition =
+        settings ? DescribePosition(settings->mPose) : _("No position in VR"),
+      .mVR = settings,
     };
     for (const auto& tab: mKneeboard->GetTabsForKneeboard(view.mGuid)) {
       card.mApps.emplace_back(GetAppGlyph(tab), tab->GetTitle());
@@ -94,6 +96,7 @@ void KneeboardsPage::Refresh() {
   SubtitleText().Visibility(VisibleIf(!cards.empty()));
   NoKneeboards().Visibility(VisibleIf(cards.empty()));
   WhileFlying().Visibility(VisibleIf(!cards.empty()));
+  EditLayoutButton().Visibility(VisibleIf(!cards.empty()));
 
   const auto offerUndo = gDeleted
     && gDeleted->mProfile == mKneeboard->GetProfileSettings().mActiveProfile
@@ -129,9 +132,9 @@ void KneeboardsPage::Refresh() {
     mCards = cards;
     children.Clear();
     for (const auto& card: mCards) {
-      children.Append(this->MakeCard(card));
+      children.Append(this->MakeCard(card, views));
     }
-    this->ArrangeCards(Cards().ActualWidth());
+    ArrangeInColumns(Cards(), Cards().ActualWidth(), MinCardWidth);
   }
 
   const auto focus =
@@ -146,7 +149,9 @@ void KneeboardsPage::Refresh() {
   }
 }
 
-Button KneeboardsPage::MakeCard(const Card& card) {
+Button KneeboardsPage::MakeCard(
+  const Card& card,
+  const std::vector<ViewSettings>& views) {
   const auto style = [this](const wchar_t* key) {
     return Resources()
       .Lookup(box_value(key))
@@ -200,8 +205,25 @@ Button KneeboardsPage::MakeCard(const Card& card) {
       L"CardCaptionStyle");
   }
 
+  const auto picture = CreateKneeboardThumbnail(
+    *std::ranges::find(views, card.mID, &ViewSettings::mGuid),
+    views,
+    PictureSize);
+  Border frame;
+  frame.Style(style(L"PictureStyle"));
+  frame.Child(picture);
+  Grid::SetColumn(frame, 1);
+  Grid columns;
+  columns.ColumnSpacing(12);
+  columns.ColumnDefinitions().Append(ColumnDefinition {});
+  ColumnDefinition pictureColumn;
+  pictureColumn.Width(GridLengthHelper::Auto());
+  columns.ColumnDefinitions().Append(pictureColumn);
+  columns.Children().Append(content);
+  columns.Children().Append(frame);
+
   Button button;
-  button.Content(content);
+  button.Content(columns);
   button.Padding({16, 12, 16, 12});
   button.HorizontalAlignment(HorizontalAlignment::Stretch);
   button.VerticalAlignment(VerticalAlignment::Stretch);
@@ -225,36 +247,14 @@ void KneeboardsPage::OnCardsSizeChanged(
   const IInspectable&,
   const SizeChangedEventArgs& args) {
   if (args.NewSize().Width != args.PreviousSize().Width) {
-    this->ArrangeCards(args.NewSize().Width);
+    ArrangeInColumns(Cards(), args.NewSize().Width, MinCardWidth);
   }
 }
 
-void KneeboardsPage::ArrangeCards(const double width) {
-  const auto grid = Cards();
-  const auto children = grid.Children();
-  const auto spacing = grid.ColumnSpacing();
-  const auto columns = std::clamp<int32_t>(
-    static_cast<int32_t>((width + spacing) / (MinCardWidth + spacing)),
-    1,
-    std::max<int32_t>(1, static_cast<int32_t>(children.Size())));
-  const auto rows =
-    (static_cast<int32_t>(children.Size()) + columns - 1) / columns;
-
-  grid.ColumnDefinitions().Clear();
-  for (int32_t i = 0; i < columns; ++i) {
-    grid.ColumnDefinitions().Append(ColumnDefinition {});
-  }
-  grid.RowDefinitions().Clear();
-  for (int32_t i = 0; i < rows; ++i) {
-    RowDefinition row;
-    row.Height(GridLengthHelper::Auto());
-    grid.RowDefinitions().Append(row);
-  }
-  for (int32_t i = 0; i < static_cast<int32_t>(children.Size()); ++i) {
-    const auto card = children.GetAt(i).as<FrameworkElement>();
-    Grid::SetColumn(card, i % columns);
-    Grid::SetRow(card, i / columns);
-  }
+void KneeboardsPage::OnEditLayoutClick(
+  const IInspectable&,
+  const IInspectable&) {
+  Frame().Navigate(xaml_typename<OpenKneeboardApp::KneeboardLayoutPage>());
 }
 
 void KneeboardsPage::OnAddClick(const IInspectable&, const IInspectable&) {

@@ -18,6 +18,7 @@
 #include "CheckForUpdates.h"
 #include "Globals.h"
 #include "InstallPlugin.h"
+#include "KneeboardLayoutPage.xaml.h"
 #include "KneeboardPage.xaml.h"
 #include "PluginActions.h"
 #include "TabPage.xaml.h"
@@ -732,6 +733,10 @@ OpenKneeboard::task<void> MainWindow::DisposeAsync() noexcept {
       Frame().Content().try_as<OpenKneeboardApp::KneeboardPage>()) {
     get_self<KneeboardPage>(kneeboardPage)->SaveEditedText();
   } else if (
+    const auto layoutPage =
+      Frame().Content().try_as<OpenKneeboardApp::KneeboardLayoutPage>()) {
+    get_self<KneeboardLayoutPage>(layoutPage)->SaveEditedText();
+  } else if (
     const auto appPage =
       Frame().Content().try_as<OpenKneeboardApp::AppPage>()) {
     get_self<AppPage>(appPage)->SaveEditedText();
@@ -879,8 +884,12 @@ void MainWindow::UpdateAppPage(const OpenKneeboardApp::AppPage& page) {
 }
 
 void MainWindow::UpdateKneeboardPage() {
-  const auto page = Frame().Content().try_as<OpenKneeboardApp::KneeboardPage>();
-  if (page && get_self<KneeboardPage>(page)->IsGone()) {
+  const auto content = Frame().Content();
+  const auto page = content.try_as<OpenKneeboardApp::KneeboardPage>();
+  const auto layout = content.try_as<OpenKneeboardApp::KneeboardLayoutPage>();
+  if (
+    (page && get_self<KneeboardPage>(page)->IsGone())
+    || (layout && get_self<KneeboardLayoutPage>(layout)->IsGone())) {
     this->LeavePage(xaml_typename<OpenKneeboardApp::KneeboardsPage>());
     return;
   }
@@ -912,6 +921,12 @@ void MainWindow::ForgetMissingPages() {
         ITab::RuntimeID::FromTemporaryValue(
           unbox_value<uint64_t>(entry.Parameter())),
         &ITab::GetRuntimeID);
+    }
+    // It only selects the kneeboard
+    if (
+      entry.SourcePageType().Name
+      == xaml_typename<OpenKneeboardApp::KneeboardLayoutPage>().Name) {
+      return false;
     }
     // Every page that is for a kneeboard takes its ID
     const auto kneeboard = unbox_value_or<winrt::guid>(entry.Parameter(), {});

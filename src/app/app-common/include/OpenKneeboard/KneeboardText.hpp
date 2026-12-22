@@ -64,6 +64,8 @@ std::optional<float> ParseNumber(std::string_view, std::string_view unit);
 
 /// "17 cm left, 62 cm below eye level"
 std::string DescribePosition(const VRPose&);
+/// The same, and how far ahead: "..., 42 cm forward"
+std::string DescribeFullPosition(const VRPose&);
 
 /// Rotations are shown with the opposite sign, from -180 to 180.
 float RotationToDegrees(float radians);

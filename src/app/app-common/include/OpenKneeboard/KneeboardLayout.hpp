@@ -12,7 +12,9 @@
 #include <directxtk/SimpleMath.h>
 
 #include <array>
+#include <cstddef>
 #include <optional>
+#include <vector>
 
 /** Saved VR positions to a drawing, and mouse drags back to positions.
  *
@@ -27,16 +29,25 @@ struct Point {
   float mX {}, mY {};
 };
 
+/// Nothing would show without a size
+constexpr float MinSize = 0.01f;
+
 /// Seen from the pilot's eyes, looking 35 degrees down.
 struct SeatCamera {
   float mScale, mCenterX, mCenterY;
   static SeatCamera ForSize(float width, float height);
+  /// Whether it's inside a drawing of that size
+  bool Contains(Point) const;
 };
 
 /// Top left, top right, bottom right, bottom left
 std::array<Vec3, 4> GetCorners(const VRPose&, Geometry2D::Size<float>);
 /// Empty if the point is behind, or nearly level with, the camera
 std::optional<Point> Project(const SeatCamera&, const Vec3&);
+/// The corners of a kneeboard in the drawing. Empty if a part of it doesn't
+/// project, or if its center is outside the drawing.
+std::optional<std::array<Point, 4>>
+ProjectKneeboard(const SeatCamera&, const VRPose&, Geometry2D::Size<float>);
 /// Unit vector from the eyes through a point of the drawing
 Vec3 GetDirection(const SeatCamera&, Point);
 
@@ -48,5 +59,41 @@ VRPose DragFromAbove(const VRPose&, float dxMeters, float dzMeters);
 VRPose TurnTo(const VRPose&, float dxMeters, float dzMeters);
 /// Along the line from the eyes
 VRPose ChangeDistance(const VRPose&, float meters);
+/// Moves one of the corners from `GetCorners` with the mouse. The center stays.
+Geometry2D::Size<float> DragCorner(
+  const SeatCamera&,
+  const VRPose&,
+  Geometry2D::Size<float>,
+  std::size_t corner,
+  Point delta);
+
+/// Seen from above, with forward at the top
+struct AboveCamera {
+  /// `mScale` is per meter, and the center is the pilot's head
+  float mScale, mCenterX, mCenterY;
+  /// Shows all of these kneeboards, and at least 0.8 m ahead and across
+  static AboveCamera ForKneeboards(
+    float width,
+    float height,
+    const std::vector<std::array<Vec3, 4>>& corners);
+  Point Project(const Vec3&) const;
+};
+
+/// One key press: 1 cm
+enum class Step {
+  Left,
+  Right,
+  Up,
+  Down,
+  Farther,
+  Nearer,
+};
+/// Keeps the distance, except for `Farther` and `Nearer`. Doesn't take a
+/// kneeboard that's in the drawing out of it sideways.
+VRPose StepInSeatView(const SeatCamera&, const VRPose&, Step);
+/// `Up` and `Down` are away from and toward the pilot, at the same eye level
+VRPose StepFromAbove(const VRPose&, Step);
+/// `Right` and `Up` are larger
+Geometry2D::Size<float> StepSize(Geometry2D::Size<float>, Step);
 
 }// namespace OpenKneeboard::KneeboardLayout

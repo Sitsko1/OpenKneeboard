@@ -10,6 +10,7 @@
 #include "pch.h"
 // clang-format on
 
+#include "KneeboardControls.h"
 #include "KneeboardPage.g.h"
 
 #include <OpenKneeboard/Events.hpp>
@@ -25,7 +26,6 @@
 #include <memory>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <vector>
 
 namespace OpenKneeboard {
@@ -51,6 +51,7 @@ struct KneeboardPage : KneeboardPageT<KneeboardPage>,
     const IInspectable&,
     const Microsoft::UI::Xaml::SizeChangedEventArgs&);
   OpenKneeboard::fire_and_forget OnRenameClick(IInspectable, IInspectable);
+  void OnEditLayoutClick(const IInspectable&, const IInspectable&);
   void OnDeleteClick(const IInspectable&, const IInspectable&);
 
   void OnDragStarting(const IInspectable&, const IInspectable&);
@@ -77,34 +78,20 @@ struct KneeboardPage : KneeboardPageT<KneeboardPage>,
   /// with the same ID
   bool IsGone() const;
 
-  /// Fields save when they lose the focus, which is too late when the page or
-  /// the window closes.
+  /// Call before the window closes
   void SaveEditedText();
 
  private:
   using VRSettings = OpenKneeboard::IndependentViewVRSettings;
-
-  struct Field {
-    Microsoft::UI::Xaml::Controls::NumberBox mBox;
-    std::function<std::string(float)> mFormat;
-    std::function<std::optional<float>(std::string_view)> mParse;
-    std::function<float(const VRSettings&)> mGet;
-    std::function<void(VRSettings&, float)> mSet;
-  };
-  struct Choice {
-    winrt::guid mID;
-    std::string mLabel;
-    bool operator==(const Choice&) const noexcept = default;
-  };
 
   winrt::apartment_context mUIThread {};
   OpenKneeboard::audited_ptr<OpenKneeboard::KneeboardState> mKneeboard;
   winrt::guid mID;
   winrt::guid mProfile;
 
-  std::vector<Field> mFields;
-  std::vector<Choice> mMirrorChoices;
-  std::vector<Choice> mOpensWithChoices;
+  KneeboardFields mFields;
+  std::vector<KneeboardChoice> mMirrorChoices;
+  std::vector<KneeboardChoice> mOpensWithChoices;
   Windows::Foundation::Collections::IObservableVector<IInspectable> mItems {
     nullptr};
   std::shared_ptr<OpenKneeboard::KneeboardView> mView;
@@ -124,13 +111,6 @@ struct KneeboardPage : KneeboardPageT<KneeboardPage>,
   std::optional<uint32_t> mRowToFocus;
 
   void AddFields();
-  void AddField(
-    const Microsoft::UI::Xaml::Controls::NumberBox&,
-    double step,
-    decltype(Field::mFormat),
-    decltype(Field::mParse),
-    decltype(Field::mGet),
-    decltype(Field::mSet));
 
   void Refresh();
   void RefreshSoon();

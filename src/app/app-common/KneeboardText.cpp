@@ -215,6 +215,16 @@ std::string DescribePosition(const VRPose& pose) {
         FormatOffset(pose.mEyeY, _("below"), _("above")));
 }
 
+std::string DescribeFullPosition(const VRPose& pose) {
+  // Forward is -Z in 3D
+  const auto ahead = 0 - pose.mZ;
+  return std::format(
+    "{}, {}{}",
+    DescribePosition(pose),
+    FormatOffset(ahead, _("behind you"), _("forward")),
+    Round(ahead * 100.0, 1) == 0 ? _(" forward") : "");
+}
+
 float RotationToDegrees(const float radians) {
   constexpr auto pi = std::numbers::pi_v<float>;
   // Not negated: that gives -0

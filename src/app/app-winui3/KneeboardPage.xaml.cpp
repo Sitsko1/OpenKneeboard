@@ -12,6 +12,8 @@
 
 #include "AppsPage.xaml.h"
 #include "Globals.h"
+#include "KneeboardControls.h"
+#include "KneeboardLayoutPage.xaml.h"
 #include "KneeboardsPage.xaml.h"
 #include "PluginActions.h"
 
@@ -27,14 +29,10 @@
 
 #include <winrt/Microsoft.UI.Xaml.Controls.h>
 #include <winrt/Microsoft.UI.Xaml.Input.h>
-#include <winrt/Microsoft.UI.Xaml.Media.h>
-#include <winrt/Windows.Globalization.NumberFormatting.h>
 #include <winrt/Windows.UI.Xaml.Interop.h>
 
 #include <algorithm>
-#include <cmath>
 #include <format>
-#include <limits>
 #include <ranges>
 
 using namespace OpenKneeboard;
@@ -46,113 +44,6 @@ namespace winrt::OpenKneeboardApp::implementation {
 namespace {
 
 using MirrorType = ViewVRSettings::Type;
-
-Visibility VisibleIf(bool value) {
-  return value ? Visibility::Visible : Visibility::Collapsed;
-}
-
-struct NumberFormatter
-  : winrt::implements<
-      NumberFormatter,
-      winrt::Windows::Globalization::NumberFormatting::INumberFormatter2,
-      winrt::Windows::Globalization::NumberFormatting::INumberParser> {
-  NumberFormatter(
-    std::function<std::string(float)> format,
-    std::function<std::optional<float>(std::string_view)> parse)
-    : mFormat(std::move(format)),
-      mParse(std::move(parse)) {}
-
-  hstring FormatInt(int64_t value) {
-    return this->FormatDouble(static_cast<double>(value));
-  }
-  hstring FormatUInt(uint64_t value) {
-    return this->FormatDouble(static_cast<double>(value));
-  }
-  hstring FormatDouble(double value) {
-    return to_hstring(mFormat(static_cast<float>(value)));
-  }
-
-  template <class T>
-  Windows::Foundation::IReference<T> Parse(const hstring& text) {
-    if (const auto value = mParse(to_string(text))) {
-      return static_cast<T>(*value);
-    }
-    return nullptr;
-  }
-  auto ParseInt(const hstring& text) { return this->Parse<int64_t>(text); }
-  auto ParseUInt(const hstring& text) { return this->Parse<uint64_t>(text); }
-  auto ParseDouble(const hstring& text) { return this->Parse<double>(text); }
-
- private:
-  std::function<std::string(float)> mFormat;
-  std::function<std::optional<float>(std::string_view)> mParse;
-};
-
-TextBox FindTextBox(const DependencyObject& parent) {
-  const auto count = Media::VisualTreeHelper::GetChildrenCount(parent);
-  for (int32_t i = 0; i < count; ++i) {
-    const auto child = Media::VisualTreeHelper::GetChild(parent, i);
-    if (const auto box = child.try_as<TextBox>()) {
-      return box;
-    }
-    if (const auto box = FindTextBox(child)) {
-      return box;
-    }
-  }
-  return nullptr;
-}
-
-/// Nothing unless the user is typing in it. `NumberBox::Text` only changes when
-/// they're done. This doesn't check the focus: when leaving the page, that's
-/// already elsewhere.
-std::optional<std::string> GetUnsavedText(const NumberBox& numberBox) {
-  const auto box = FindTextBox(numberBox);
-  if (!box || box.Text() == numberBox.Text()) {
-    return std::nullopt;
-  }
-  return to_string(box.Text());
-}
-
-ViewSettings* FindView(Kneeboards& k, const winrt::guid& id) {
-  auto& views = k.mViews.mViews;
-  const auto it = std::ranges::find(views, id, &ViewSettings::mGuid);
-  return it == views.end() ? nullptr : &*it;
-}
-
-/// Leaves the box alone if it already shows this
-template <class T>
-void ShowChoices(
-  const ComboBox& box,
-  std::vector<T>& shown,
-  const std::vector<T>& choices,
-  const std::optional<winrt::guid>& selected) {
-  // It's refreshed when it closes
-  if (box.IsDropDownOpen()) {
-    return;
-  }
-  if (choices != shown) {
-    shown = choices;
-    box.Items().Clear();
-    for (const auto& choice: choices) {
-      box.Items().Append(box_value(to_hstring(choice.mLabel)));
-    }
-  }
-  const auto it =
-    selected ? std::ranges::find(choices, *selected, &T::mID) : choices.end();
-  box.SelectedIndex(
-    it == choices.end() ? -1 : static_cast<int32_t>(it - choices.begin()));
-}
-
-template <class T>
-std::optional<winrt::guid> GetChoice(
-  const ComboBox& box,
-  const std::vector<T>& shown) {
-  const auto index = box.SelectedIndex();
-  if (index < 0 || index >= std::ssize(shown)) {
-    return std::nullopt;
-  }
-  return shown.at(index).mID;
-}
 
 }// namespace
 
@@ -191,16 +82,7 @@ void KneeboardPage::OnNavigatedFrom(const Navigation::NavigationEventArgs&) {
   mHasLeft = true;
 }
 
-void KneeboardPage::SaveEditedText() {
-  for (const auto& field: mFields) {
-    const auto text = GetUnsavedText(field.mBox);
-    const auto value = text ? field.mParse(*text) : std::nullopt;
-    if (value) {
-      this->ChangeVR(
-        [set = field.mSet, value = *value](auto& vr) { set(vr, value); });
-    }
-  }
-}
+void KneeboardPage::SaveEditedText() { mFields.SaveEditedText(); }
 
 void KneeboardPage::OnSizeChanged(
   const IInspectable&,
@@ -216,99 +98,28 @@ bool KneeboardPage::IsGone() const {
            mKneeboard->GetViewsSettings().mViews, mID, &ViewSettings::mGuid);
 }
 
-void KneeboardPage::AddField(
-  const NumberBox& box,
-  const double step,
-  decltype(Field::mFormat) format,
-  decltype(Field::mParse) parse,
-  decltype(Field::mGet) get,
-  decltype(Field::mSet) set) {
-  box.NumberFormatter(winrt::make<NumberFormatter>(format, parse));
-  box.SmallChange(step);
-  box.LargeChange(step * 5);
-  box.ValueChanged([weak = get_weak(), set](auto&&, const auto& args) {
-    const auto self = weak.get();
-    if (!self || self->mRefreshing || self->mHasLeft) {
-      return;
-    }
-    if (std::isnan(args.NewValue())) {
-      // The user cleared it; show what it still is
-      self->RefreshSoon();
-      return;
-    }
-    self->ChangeVR([set, value = static_cast<float>(args.NewValue())](
-                     auto& vr) { set(vr, value); });
-  });
-  // It isn't refreshed while the user types in it
-  box.LostFocus([weak = get_weak()](auto&&, auto&&) {
-    if (const auto self = weak.get()) {
-      self->RefreshSoon();
-    }
-  });
-  mFields.push_back({box, format, parse, get, set});
-}
-
 void KneeboardPage::AddFields() {
-  const auto addOffset = [this](
-                           const NumberBox& box,
-                           const std::string_view negative,
-                           const std::string_view positive,
-                           auto get,
-                           auto set) {
-    this->AddField(
-      box,
-      0.01,
-      [=](float it) { return FormatOffset(it, negative, positive); },
-      [=](std::string_view it) { return ParseOffset(it, negative, positive); },
-      get,
-      set);
+  mFields = {
+    [weak = get_weak()](auto change) {
+      if (const auto self = weak.get(); self && !self->mHasLeft) {
+        self->ChangeVR(change);
+      }
+    },
+    [weak = get_weak()]() {
+      if (const auto self = weak.get()) {
+        self->RefreshSoon();
+      }
+    },
   };
-  const auto addSize = [&](const NumberBox& box, auto member) {
-    addOffset(
-      box,
-      {},
-      {},
-      [=](const VRSettings& it) { return it.mMaximumPhysicalSize.*member; },
-      [=](VRSettings& it, float value) {
-        // Nothing would show without a size
-        it.mMaximumPhysicalSize.*member = std::max(value, 0.01f);
-      });
-  };
-  const auto addNumber = [this](
-                           const NumberBox& box,
-                           const double step,
-                           const std::string_view unit,
-                           const int decimals,
-                           auto get,
-                           auto set) {
-    this->AddField(
-      box,
-      step,
-      [=](float it) { return FormatNumber(it, unit, decimals); },
-      [=](std::string_view it) -> std::optional<float> {
-        // The multiplication sign isn't on keyboards
-        if (unit == "\u00d7" && (it.ends_with('x') || it.ends_with('X'))) {
-          it.remove_suffix(1);
-        }
-        return ParseNumber(it, unit);
-      },
-      get,
-      set);
-  };
-  const auto addRotation = [&](const NumberBox& box, float VRPose::* member) {
-    addNumber(
-      box,
-      1,
-      "\u00b0",
-      1,
-      [=](const VRSettings& it) { return RotationToDegrees(it.mPose.*member); },
-      [=](VRSettings& it, float value) {
-        it.mPose.*member = DegreesToRotation(value);
-      });
-  };
+  mFields.AddPosition(SideBox(), EyeLevelBox(), ForwardBox());
+  mFields.AddRotation(TiltBox(), &VRPose::mRX);
+  mFields.AddRotation(TurnBox(), &VRPose::mRY);
+  mFields.AddRotation(RollBox(), &VRPose::mRZ);
+  mFields.AddSize(MaxWidthBox(), MaxHeightBox());
+
   const auto addMultiplier =
-    [&](const NumberBox& box, const float min, auto ref) {
-      addNumber(
+    [this](const NumberBox& box, const float min, auto ref) {
+      mFields.AddNumber(
         box,
         0.25,
         "\u00d7",
@@ -318,9 +129,18 @@ void KneeboardPage::AddFields() {
           ref(it) = std::clamp(value, min, 4.0f);
         });
     };
+  addMultiplier(
+    ZoomBox(), 1, [](VRSettings& it) -> float& { return it.mZoomScale; });
+  addMultiplier(LookWidthBox(), 0, [](VRSettings& it) -> float& {
+    return it.mGazeTargetScale.mHorizontal;
+  });
+  addMultiplier(LookHeightBox(), 0, [](VRSettings& it) -> float& {
+    return it.mGazeTargetScale.mVertical;
+  });
+
   const auto addOpacity =
-    [&](const NumberBox& box, float VROpacitySettings::* member) {
-      addNumber(
+    [this](const NumberBox& box, float VROpacitySettings::* member) {
+      mFields.AddNumber(
         box,
         5,
         "%",
@@ -330,40 +150,6 @@ void KneeboardPage::AddFields() {
           it.mOpacity.*member = std::clamp(value / 100, 0.0f, 1.0f);
         });
     };
-
-  addOffset(
-    SideBox(),
-    _("left"),
-    _("right"),
-    [](const VRSettings& it) { return it.mPose.mX; },
-    [](VRSettings& it, float value) { it.mPose.mX = value; });
-  addOffset(
-    EyeLevelBox(),
-    _("below"),
-    _("above"),
-    [](const VRSettings& it) { return it.mPose.mEyeY; },
-    [](VRSettings& it, float value) { it.mPose.mEyeY = value; });
-  // Forward is -Z in 3D
-  addOffset(
-    ForwardBox(),
-    _("behind"),
-    _("ahead"),
-    [](const VRSettings& it) { return 0 - it.mPose.mZ; },
-    [](VRSettings& it, float value) { it.mPose.mZ = 0 - value; });
-  addRotation(TiltBox(), &VRPose::mRX);
-  addRotation(TurnBox(), &VRPose::mRY);
-  addRotation(RollBox(), &VRPose::mRZ);
-  addSize(MaxWidthBox(), &Geometry2D::Size<float>::mWidth);
-  addSize(MaxHeightBox(), &Geometry2D::Size<float>::mHeight);
-
-  addMultiplier(
-    ZoomBox(), 1, [](VRSettings& it) -> float& { return it.mZoomScale; });
-  addMultiplier(LookWidthBox(), 0, [](VRSettings& it) -> float& {
-    return it.mGazeTargetScale.mHorizontal;
-  });
-  addMultiplier(LookHeightBox(), 0, [](VRSettings& it) -> float& {
-    return it.mGazeTargetScale.mVertical;
-  });
   addOpacity(OpacityBox(), &VROpacitySettings::mNormal);
   addOpacity(LookOpacityBox(), &VROpacitySettings::mGaze);
 }
@@ -449,22 +235,7 @@ void KneeboardPage::RefreshVR(
     : sourceView->mName;
   const auto settings = ResolveSettings(view, views);
 
-  for (const auto& field: mFields) {
-    field.mBox.IsEnabled(isIndependent);
-    if (GetUnsavedText(field.mBox)) {
-      continue;
-    }
-    double value = std::numeric_limits<double>::quiet_NaN();
-    if (settings) {
-      // Rounded, as it's read back when the user leaves the field without
-      // changing it. Values that are too large to read back stay as they are.
-      const auto stored = field.mGet(*settings);
-      value = field.mParse(field.mFormat(stored)).value_or(stored);
-    }
-    if (value != field.mBox.Value()) {
-      field.mBox.Value(value);
-    }
-  }
+  mFields.Show(settings, isIndependent);
 
   FollowsText().Text(to_hstring(std::format(_("Follows {}"), sourceName)));
   FollowsText().Visibility(VisibleIf(isMirror));
@@ -497,7 +268,7 @@ void KneeboardPage::RefreshVR(
   LookWidthBox().Visibility(VisibleIf(mCustomLookArea));
   LookHeightBox().Visibility(VisibleIf(mCustomLookArea));
 
-  std::vector<Choice> mirrors {{{}, _("Off")}};
+  std::vector<KneeboardChoice> mirrors {{{}, _("Off")}};
   std::vector<std::string> followers;
   for (const auto& other: views) {
     if (other.mGuid == view.mGuid) {
@@ -516,7 +287,9 @@ void KneeboardPage::RefreshVR(
       followers.push_back(other.mName);
     }
   }
-  if (isMirror && !std::ranges::contains(mirrors, source, &Choice::mID)) {
+  if (
+    isMirror
+    && !std::ranges::contains(mirrors, source, &KneeboardChoice::mID)) {
     mirrors.push_back({source, std::format(_("Opposite {}"), sourceName)});
   }
   const auto selected = isMirror ? std::optional {source}
@@ -621,12 +394,12 @@ void KneeboardPage::RefreshApps(const Kneeboards& k) {
 }
 
 void KneeboardPage::RefreshOpensWith(const ViewSettings& view) {
-  std::vector<Choice> choices {{{}, _("The first app")}};
+  std::vector<KneeboardChoice> choices {{{}, _("The first app")}};
   for (const auto& tab: mKneeboard->GetTabsForKneeboard(mID)) {
     choices.push_back({tab->GetPersistentID(), tab->GetTitle()});
   }
   const auto& selected = view.mDefaultTabID;
-  if (!std::ranges::contains(choices, selected, &Choice::mID)) {
+  if (!std::ranges::contains(choices, selected, &KneeboardChoice::mID)) {
     const auto tabs = mKneeboard->GetTabsList()->GetTabs();
     const auto it = std::ranges::find(tabs, selected, &ITab::GetPersistentID);
     choices.push_back({
@@ -663,14 +436,22 @@ OpenKneeboard::fire_and_forget KneeboardPage::OnRenameClick(
   this->ChangeView([name](ViewSettings& view) { view.mName = name; });
 }
 
+void KneeboardPage::OnEditLayoutClick(
+  const IInspectable&,
+  const IInspectable&) {
+  Frame().Navigate(
+    xaml_typename<OpenKneeboardApp::KneeboardLayoutPage>(), box_value(mID));
+}
+
 void KneeboardPage::OnDeleteClick(const IInspectable&, const IInspectable&) {
   this->Change([id = mID, profile = mProfile](Kneeboards& k) {
-    KneeboardsPage::OfferUndo({
-      .mBefore = k,
-      .mID = id,
-      .mName = FindView(k, id)->mName,
-      .mProfile = profile,
-    });
+    KneeboardsPage::OfferUndo(
+      KneeboardsPage::DeletedKneeboard {
+        .mBefore = k,
+        .mID = id,
+        .mName = FindView(k, id)->mName,
+        .mProfile = profile,
+      });
     DeleteKneeboard(k, id);
   });
 }

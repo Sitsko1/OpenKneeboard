@@ -32,8 +32,11 @@ ok_add_executable(
   InputSettingsPage.idl InputSettingsPage.xaml InputSettingsPage.xaml.cpp InputSettingsPage.xaml.h
   UnitsSettingsPage.idl UnitsSettingsPage.xaml UnitsSettingsPage.xaml.cpp UnitsSettingsPage.xaml.h
   InstallPlugin.cpp InstallPlugin.h
+  KneeboardControls.cpp KneeboardControls.h
+  KneeboardLayoutPage.idl KneeboardLayoutPage.xaml KneeboardLayoutPage.xaml.cpp KneeboardLayoutPage.xaml.h
   KneeboardPage.idl KneeboardPage.xaml KneeboardPage.xaml.cpp KneeboardPage.xaml.h
   KneeboardsPage.idl KneeboardsPage.xaml KneeboardsPage.xaml.cpp KneeboardsPage.xaml.h
+  KneeboardThumbnail.cpp KneeboardThumbnail.h
   MainWindow.idl MainWindow.xaml MainWindow.xaml.cpp MainWindow.xaml.h
   MetersNumberFormatter.cpp MetersNumberFormatter.h MetersNumberFormatter.idl
   MultiplierValueConverter.cpp MultiplierValueConverter.h MultiplierValueConverter.idl

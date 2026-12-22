@@ -84,6 +84,7 @@ ok_add_library(
   KneeboardText.cpp
   KneeboardState.cpp
   KneeboardView.cpp
+  KneeboardsUndo.cpp
   LaunchURI.cpp
   Lua.cpp
   NewInstallation.cpp
@@ -296,6 +297,7 @@ ok_add_library(
   include/OpenKneeboard/KneeboardState.hpp
   include/OpenKneeboard/KneeboardView.hpp
   include/OpenKneeboard/KneeboardViewID.hpp
+  include/OpenKneeboard/KneeboardsUndo.hpp
   include/OpenKneeboard/LaunchURI.hpp
   include/OpenKneeboard/Lua.hpp
   include/OpenKneeboard/OpenXRMode.hpp

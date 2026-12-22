@@ -10,6 +10,29 @@
       </ResourceDictionary.MergedDictionaries>
       <SolidColorBrush x:Key="WindowCaptionBackground" Color="Transparent" />
       <SolidColorBrush x:Key="WindowCaptionBackgroundDisabled" Color="Transparent" />
+      <!-- For KneeboardThumbnail.cpp and KneeboardLayoutPage. The accent button's
+           brushes, unlike the accent brush itself, stand out in high contrast. -->
+      <Style x:Key="KneeboardDrawingStyle" TargetType="Canvas">
+        <Setter Property="Background" Value="{ThemeResource SolidBackgroundFillColorBaseBrush}"/>
+      </Style>
+      <Style x:Key="SeatShapeStyle" TargetType="Shape">
+        <Setter Property="Fill" Value="{ThemeResource ControlFillColorDefaultBrush}"/>
+        <Setter Property="Stroke" Value="{ThemeResource TextFillColorDisabledBrush}"/>
+        <Setter Property="StrokeLineJoin" Value="Round"/>
+      </Style>
+      <Style x:Key="KneeboardShapeStyle" TargetType="Shape">
+        <Setter Property="Fill" Value="{ThemeResource ControlSolidFillColorDefaultBrush}"/>
+        <Setter Property="Stroke" Value="{ThemeResource TextFillColorPrimaryBrush}"/>
+        <Setter Property="StrokeThickness" Value="1.5"/>
+        <Setter Property="StrokeLineJoin" Value="Round"/>
+      </Style>
+      <Style
+        x:Key="SelectedKneeboardShapeStyle"
+        TargetType="Shape"
+        BasedOn="{StaticResource KneeboardShapeStyle}">
+        <Setter Property="Stroke" Value="{ThemeResource AccentButtonBackground}"/>
+        <Setter Property="StrokeThickness" Value="3"/>
+      </Style>
     </ResourceDictionary>
   </Application.Resources>
 </Application>

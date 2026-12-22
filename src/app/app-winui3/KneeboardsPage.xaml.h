@@ -19,6 +19,7 @@
 
 #include <winrt/Microsoft.UI.Xaml.Navigation.h>
 
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -45,14 +46,15 @@ struct KneeboardsPage : KneeboardsPageT<KneeboardsPage>,
   ~KneeboardsPage();
 
   /// Until it's undone or closed, or another one is deleted. It only shows
-  /// while the same profile is active.
-  static void OfferUndo(DeletedKneeboard);
+  /// while the same profile is active. nullopt if it was undone elsewhere.
+  static void OfferUndo(std::optional<DeletedKneeboard>);
 
   void OnNavigatedFrom(
     const Microsoft::UI::Xaml::Navigation::NavigationEventArgs&);
   void OnCardsSizeChanged(
     const IInspectable&,
     const Microsoft::UI::Xaml::SizeChangedEventArgs&);
+  void OnEditLayoutClick(const IInspectable&, const IInspectable&);
   void OnAddClick(const IInspectable&, const IInspectable&);
   void OnUndoClick(const IInspectable&, const IInspectable&);
   void OnUndoBarClosed(const IInspectable&, const IInspectable&);
@@ -62,6 +64,7 @@ struct KneeboardsPage : KneeboardsPageT<KneeboardsPage>,
     winrt::guid mID;
     std::string mName;
     std::string mPosition;
+    std::optional<OpenKneeboard::IndependentViewVRSettings> mVR;
     /// Glyph and name
     std::vector<std::pair<std::string, std::string>> mApps;
     bool operator==(const Card&) const noexcept = default;
@@ -74,8 +77,9 @@ struct KneeboardsPage : KneeboardsPageT<KneeboardsPage>,
   winrt::guid mCardToFocus;
 
   void Refresh();
-  Microsoft::UI::Xaml::Controls::Button MakeCard(const Card&);
-  void ArrangeCards(double width);
+  Microsoft::UI::Xaml::Controls::Button MakeCard(
+    const Card&,
+    const std::vector<OpenKneeboard::ViewSettings>&);
 };
 
 }// namespace winrt::OpenKneeboardApp::implementation

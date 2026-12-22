@@ -199,3 +199,15 @@ TEST(KneeboardText, Rotations) {
   EXPECT_NEAR(RotationToDegrees(1.5f * pi), 90, 1e-3f);
   EXPECT_NEAR(DegreesToRotation(270), pi / 2, 1e-5f);
 }
+
+TEST(KneeboardText, DescribeFullPosition) {
+  EXPECT_EQ(
+    DescribeFullPosition({.mX = 0.17f, .mEyeY = -0.62f, .mZ = -0.42f}),
+    "17 cm right, 62 cm below eye level, 42 cm forward");
+  EXPECT_EQ(
+    DescribeFullPosition({.mX = 0, .mEyeY = -0.62f, .mZ = 0.5f}),
+    "Centered, 62 cm below eye level, 50 cm behind you");
+  EXPECT_EQ(
+    DescribeFullPosition({.mX = 0.17f, .mEyeY = 0, .mZ = 0}),
+    "17 cm right, at eye level, 0 cm forward");
+}

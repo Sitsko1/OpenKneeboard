@@ -40,6 +40,8 @@ struct KneeboardAppsSettings {
 struct Kneeboards {
   ViewsSettings mViews;
   KneeboardAppsSettings mApps;
+
+  bool operator==(const Kneeboards&) const noexcept = default;
 };
 
 using Guids = std::vector<winrt::guid>;
