@@ -8,7 +8,7 @@ namespace OpenKneeboardApp
 
     [default_interface]
     [contentproperty("Description")]
-    runtimeclass SettingsSubpageData
+    runtimeclass SettingsSubpageData : Windows.Foundation.IStringable
     {
         SettingsSubpageData();
         String Glyph;
