@@ -17,6 +17,7 @@
 #include "CheckForUpdates.h"
 #include "Globals.h"
 #include "InstallPlugin.h"
+#include "PluginActions.h"
 #include "TabPage.xaml.h"
 
 #include <OpenKneeboard/APIEvent.hpp>
@@ -999,31 +1000,8 @@ OpenKneeboard::fire_and_forget MainWindow::RenameBookmark(
   std::shared_ptr<ITab> tab,
   Bookmark bookmark,
   winrt::hstring title) {
-  OpenKneeboardApp::RenameTabDialog dialog;
-  dialog.XamlRoot(Navigation().XamlRoot());
-  dialog.TabTitle(to_hstring(title));
-  dialog.Prompt(_(L"What would you like to rename this bookmark to?"));
-
-  const auto result = co_await dialog.ShowAsync();
-  if (result != ContentDialogResult::Primary) {
-    co_return;
-  }
-
-  const auto newName = to_string(dialog.TabTitle());
-  if (newName.empty()) {
-    co_return;
-  }
-
-  auto bookmarks = tab->GetBookmarks();
-  for (auto it = bookmarks.begin(); it != bookmarks.end(); ++it) {
-    if (*it != bookmark) {
-      continue;
-    }
-
-    it->mTitle = newName;
-    break;
-  }
-  tab->SetBookmarks(bookmarks);
+  co_await ::OpenKneeboard::RenameBookmark(
+    Navigation().XamlRoot(), mKneeboard, tab, bookmark, to_string(title));
 }
 
 void MainWindow::OnNavigationItemInvoked(

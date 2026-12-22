@@ -59,20 +59,6 @@ std::string GetTypeName(const std::shared_ptr<ITab>& tab) {
   return ret;
 }
 
-/// For apps that show a file or folder
-std::filesystem::path GetPath(const std::shared_ptr<ITab>& tab) {
-  if (const auto it = std::dynamic_pointer_cast<SingleFileTab>(tab)) {
-    return it->GetPath();
-  }
-  if (const auto it = std::dynamic_pointer_cast<FolderTab>(tab)) {
-    return it->GetPath();
-  }
-  if (const auto it = std::dynamic_pointer_cast<EndlessNotebookTab>(tab)) {
-    return it->GetPath();
-  }
-  return {};
-}
-
 std::shared_ptr<ITab> FindTab(KneeboardState* kneeboard, uint64_t instanceID) {
   const auto tabs = kneeboard->GetTabsList()->GetTabs();
   const auto it = std::ranges::find(
@@ -127,7 +113,7 @@ AppUIData::Data AppsPage::GetData(const std::shared_ptr<ITab>& tab) const {
   const auto kneeboard = mKneeboard.get();
   const auto available = kneeboard->GetTabsList()->GetTabs()
     | std::views::transform(&ITab::GetPersistentID) | std::ranges::to<Guids>();
-  const auto path = GetPath(tab);
+  const auto path = GetAppPath(tab);
 
   auto type = GetTypeName(tab);
   if (!path.empty()) {
@@ -140,28 +126,7 @@ AppUIData::Data AppsPage::GetData(const std::shared_ptr<ITab>& tab) const {
     glyph = SingleFileTab::GetStaticGlyph();
   }
 
-  std::string problem;
-  std::string fix;
-  switch (GetAppProblem(kneeboard, tab)) {
-    case AppProblem::None:
-      break;
-    case AppProblem::FileMissing:
-      problem =
-        std::format(_("Can't find {}"), to_utf8(path.filename().wstring()));
-      fix = _("Choose another file");
-      break;
-    case AppProblem::PluginMissing:
-      problem = _("Its plugin isn't installed");
-      fix = _("Install a plugin\u2026");
-      break;
-    case AppProblem::PluginTooNew:
-      problem = _("Its plugin needs a newer version of OpenKneeboard");
-      break;
-    case AppProblem::NeedsApproval:
-      problem = DescribePluginStatus(kneeboard, tab);
-      fix = _("Approve\u2026");
-      break;
-  }
+  const auto [problem, fix] = DescribeAppProblem(kneeboard, tab);
 
   return {
     .mInstanceID = tab->GetRuntimeID().GetTemporaryValue(),
@@ -237,22 +202,7 @@ OpenKneeboard::fire_and_forget AppsPage::FixProblem(
   if (!tab) {
     co_return;
   }
-  switch (GetAppProblem(mKneeboard.get(), tab)) {
-    case AppProblem::FileMissing:
-      co_await ChooseAnotherFile(mKneeboard, tab);
-      break;
-    case AppProblem::PluginMissing:
-      co_await PickAndInstallPlugin(mKneeboard, this->XamlRoot());
-      break;
-    case AppProblem::NeedsApproval:
-      if (const auto plugin = FindPlugin(mKneeboard.get(), *tab)) {
-        co_await ApprovePluginPermissions(
-          this->XamlRoot(), mKneeboard.get(), *plugin);
-      }
-      break;
-    default:
-      break;
-  }
+  co_await FixAppProblem(this->XamlRoot(), mKneeboard, tab);
   // It may have been fixed elsewhere, such as a file that's back
   this->Refresh();
 }

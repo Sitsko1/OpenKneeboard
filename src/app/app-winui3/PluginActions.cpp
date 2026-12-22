@@ -9,6 +9,9 @@
 #include "PluginActions.h"
 // clang-format on
 
+#include "AddAppMenu.h"
+#include "InstallPlugin.h"
+
 #include <OpenKneeboard/AppSettings.hpp>
 #include <OpenKneeboard/EndlessNotebookTab.hpp>
 #include <OpenKneeboard/Filesystem.hpp>
@@ -116,11 +119,12 @@ ShowMessage(XamlRoot xamlRoot, std::string title, std::string message) {
   co_await dialog.ShowAsync();
 }
 
-task<void> ShowSomethingChanged(XamlRoot xamlRoot) {
-  co_await ShowMessage(
-    xamlRoot,
-    _("Nothing was removed"),
-    _("Nothing was removed because your apps or profile changed. Try again."));
+task<void> ShowSomethingChanged(
+  XamlRoot xamlRoot,
+  std::string title = _("Nothing was removed")) {
+  const auto message = std::format(
+    _("{} because your apps or profile changed. Try again."), title);
+  co_await ShowMessage(xamlRoot, title, message);
 }
 
 std::string CheckFolderText() {
@@ -570,6 +574,95 @@ AppProblem GetAppProblem(
     return AppProblem::NeedsApproval;
   }
   return AppProblem::None;
+}
+
+std::filesystem::path GetAppPath(const std::shared_ptr<ITab>& tab) {
+  if (const auto it = std::dynamic_pointer_cast<SingleFileTab>(tab)) {
+    return it->GetPath();
+  }
+  if (const auto it = std::dynamic_pointer_cast<FolderTab>(tab)) {
+    return it->GetPath();
+  }
+  if (const auto it = std::dynamic_pointer_cast<EndlessNotebookTab>(tab)) {
+    return it->GetPath();
+  }
+  return {};
+}
+
+AppProblemText DescribeAppProblem(
+  KneeboardState* kneeboard,
+  const std::shared_ptr<ITab>& tab) {
+  switch (GetAppProblem(kneeboard, tab)) {
+    case AppProblem::None:
+      break;
+    case AppProblem::FileMissing:
+      return {
+        std::format(
+          _("Can't find {}"), to_utf8(GetAppPath(tab).filename().wstring())),
+        std::dynamic_pointer_cast<FolderTab>(tab) ? _("Choose another folder")
+                                                  : _("Choose another file"),
+      };
+    case AppProblem::PluginMissing:
+      return {_("Its plugin isn't installed"), _("Install a plugin\u2026")};
+    case AppProblem::PluginTooNew:
+      return {_("Its plugin needs a newer version of OpenKneeboard"), {}};
+    case AppProblem::NeedsApproval:
+      return {DescribePluginStatus(kneeboard, tab), _("Approve\u2026")};
+  }
+  return {};
+}
+
+task<void> FixAppProblem(
+  XamlRoot xamlRoot,
+  audited_ptr<KneeboardState> kneeboard,
+  std::shared_ptr<ITab> tab) {
+  switch (GetAppProblem(kneeboard.get(), tab)) {
+    case AppProblem::FileMissing:
+      co_await ChooseAnotherFile(kneeboard, tab);
+      break;
+    case AppProblem::PluginMissing:
+      co_await PickAndInstallPlugin(kneeboard, xamlRoot);
+      break;
+    case AppProblem::NeedsApproval:
+      if (const auto plugin = FindPlugin(kneeboard.get(), *tab)) {
+        co_await ApprovePluginPermissions(xamlRoot, kneeboard.get(), *plugin);
+      }
+      break;
+    default:
+      break;
+  }
+}
+
+task<void> RenameBookmark(
+  XamlRoot xamlRoot,
+  audited_ptr<KneeboardState> kneeboard,
+  std::shared_ptr<ITab> tab,
+  Bookmark bookmark,
+  std::string title) {
+  winrt::OpenKneeboardApp::RenameTabDialog dialog;
+  dialog.XamlRoot(xamlRoot);
+  dialog.TabTitle(winrt::to_hstring(title));
+  dialog.Prompt(_(L"What would you like to rename this bookmark to?"));
+  if (co_await dialog.ShowAsync() != ContentDialogResult::Primary) {
+    co_return;
+  }
+  const auto newTitle = winrt::to_string(dialog.TabTitle());
+  if (newTitle.empty()) {
+    co_return;
+  }
+
+  // Switching profile replaces every tab
+  auto bookmarks = tab->GetBookmarks();
+  const auto it =
+    std::ranges::find(bookmarks, bookmark.mPageID, &Bookmark::mPageID);
+  if (
+    it == bookmarks.end()
+    || !std::ranges::contains(kneeboard->GetTabsList()->GetTabs(), tab)) {
+    co_await ShowSomethingChanged(xamlRoot, _("Nothing was renamed"));
+    co_return;
+  }
+  it->mTitle = newTitle;
+  tab->SetBookmarks(bookmarks);
 }
 
 std::string DescribePluginStatus(

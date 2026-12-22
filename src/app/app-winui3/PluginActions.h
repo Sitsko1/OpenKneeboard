@@ -10,6 +10,8 @@
 #include "pch.h"
 // clang-format on
 
+#include <OpenKneeboard/Bookmark.hpp>
+
 #include <OpenKneeboard/audited_ptr.hpp>
 #include <OpenKneeboard/task.hpp>
 
@@ -17,6 +19,7 @@
 
 #include <winrt/Microsoft.UI.Xaml.h>
 
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -82,6 +85,31 @@ enum class AppProblem {
   NeedsApproval,
 };
 AppProblem GetAppProblem(KneeboardState*, const std::shared_ptr<ITab>&);
+
+struct AppProblemText {
+  /// Empty if there's no problem
+  std::string mProblem;
+  /// The button that calls `FixAppProblem`; empty if that can't fix it
+  std::string mFix;
+};
+AppProblemText DescribeAppProblem(
+  KneeboardState*,
+  const std::shared_ptr<ITab>&);
+task<void> FixAppProblem(
+  winrt::Microsoft::UI::Xaml::XamlRoot,
+  audited_ptr<KneeboardState>,
+  std::shared_ptr<ITab>);
+
+/// For apps that show a file or folder, else empty
+std::filesystem::path GetAppPath(const std::shared_ptr<ITab>&);
+
+/// `title` is what the bookmark is called now, also if it has no title.
+task<void> RenameBookmark(
+  winrt::Microsoft::UI::Xaml::XamlRoot,
+  audited_ptr<KneeboardState>,
+  std::shared_ptr<ITab>,
+  Bookmark,
+  std::string title);
 
 /// The installed plugin that has this app's type
 std::optional<Plugin> FindPlugin(KneeboardState*, const ITab&);

@@ -447,9 +447,13 @@ void FillAddAppMenu(
 task<void> ChooseAnotherFile(
   audited_ptr<KneeboardState> kneeboard,
   std::shared_ptr<ITab> tab) {
+  // A bound button can switch profile while the picker is open
+  const auto isInProfile = [&]() {
+    return std::ranges::contains(kneeboard->GetTabsList()->GetTabs(), tab);
+  };
   if (const auto folder = std::dynamic_pointer_cast<FolderTab>(tab)) {
     const auto path = MakePicker(kneeboard.get()).PickSingleFolder();
-    if (!path) {
+    if (!(path && isInProfile())) {
       co_return;
     }
     co_await folder->SetPath(*path);
@@ -461,7 +465,7 @@ task<void> ChooseAnotherFile(
     }
     const auto path =
       MakeSupportedFilesPicker(kneeboard.get()).PickSingleFile();
-    if (!path) {
+    if (!(path && isInProfile())) {
       co_return;
     }
     if (file) {
