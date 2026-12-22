@@ -12,6 +12,7 @@
 
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace OpenKneeboard {
@@ -43,7 +44,12 @@ class TabBase : public virtual ITab, public virtual EventReceiver {
   std::string mTitle;
   std::vector<Bookmark> mBookmarks;
   std::vector<PersistentBookmark> mPendingBookmarks;
+  /// The persistent IDs of `mBookmarks`. A page's can't be looked up any more
+  /// once the page is gone.
+  std::unordered_map<PageID, std::string> mBookmarkIDs;
 
+  std::optional<std::string> GetPersistentIDForBookmark(PageID) const;
+  void RememberBookmarkIDs();
   void OnContentChanged();
 };
 

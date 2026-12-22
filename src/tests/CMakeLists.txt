@@ -47,6 +47,7 @@ add_executable(
   KneeboardLayout_test.cpp
   OpenXRLayerRegistry_test.cpp
   SpirvBlobs_test.cpp
+  TabBase_test.cpp
   # ponytail: compiled directly rather than linking OpenKneeboard-App-Common,
   # which drags in the Windows App SDK, CEF, and more.
   ../app/app-common/AppSettings.cpp
@@ -60,6 +61,9 @@ add_executable(
   ../app/app-common/PluginInstallText.cpp
   ../app/app-common/PluginMission.cpp
   ../app/app-common/PluginSchedule.cpp
+  ../app/app-common/ProcessShutdownBlock.cpp
+  ../app/app-common/PageSource/IPageSource.cpp
+  ../app/app-common/Tab/TabBase.cpp
   ../app/app-common/UnitsSettings.cpp
   ../app/app-common/VRSettings.cpp
   ../app/app-common/ViewsSettings.cpp
@@ -68,6 +72,8 @@ target_include_directories(
   OpenKneeboard-Tests
   PRIVATE
   ../app/app-common/include
+  ../app/app-common/PageSource/include
+  ../app/app-common/Tab/include
   ../../rust/crates/okb-ffi/include
 )
 target_compile_definitions(
@@ -90,10 +96,12 @@ target_link_libraries(
   PRIVATE
   GTest::gtest
   GTest::gtest_main
+  OpenKneeboard-Events
   OpenKneeboard-Geometry2D
   OpenKneeboard-RayIntersectsRect
   OpenKneeboard-SHM
   OpenKneeboard-SpriteAtlas
+  OpenKneeboard-ThreadGuard
   OpenKneeboard-VRKneeboard
   OpenKneeboard-config
   OpenKneeboard-json

@@ -7,6 +7,7 @@
 #include <OpenKneeboard/Events.hpp>
 #include <OpenKneeboard/TabBase.hpp>
 
+#include <algorithm>
 #include <unordered_set>
 
 namespace OpenKneeboard {
@@ -63,6 +64,7 @@ void TabBase::SetBookmarks(const std::vector<Bookmark>& bookmarks) {
   }
 
   mBookmarks = bookmarks;
+  this->RememberBookmarkIDs();
   evAvailableFeaturesChangedEvent.Emit();
   evBookmarksChangedEvent.Emit();
   evSettingsChangedEvent.Emit();
@@ -99,33 +101,56 @@ void TabBase::SetPersistentBookmarks(
 }
 
 std::vector<ITab::PersistentBookmark> TabBase::GetPersistentBookmarks() const {
-  const auto pages = this->GetPageIDs();
-  if (pages.empty()) {
-    return mPendingBookmarks;
-  }
   std::vector<PersistentBookmark> ret;
   ret.reserve(mBookmarks.size() + mPendingBookmarks.size());
   for (const auto& bookmark: mBookmarks) {
-    const auto persistentID = this->GetPersistentIDForPage(bookmark.mPageID);
-    if (persistentID) {
-      ret.emplace_back(*persistentID, bookmark.mTitle);
-      continue;
-    }
-
-    if (bookmark.mPageID == pages.front()) {
-      ret.emplace_back(
-        std::string {FirstPageFallbackBookmarkPersistentId}, bookmark.mTitle);
+    if (auto id = this->GetPersistentIDForBookmark(bookmark.mPageID)) {
+      ret.emplace_back(std::move(*id), bookmark.mTitle);
     }
   }
   ret.append_range(mPendingBookmarks);
   return ret;
 }
 
+std::optional<std::string> TabBase::GetPersistentIDForBookmark(
+  const PageID page) const {
+  if (auto id = this->GetPersistentIDForPage(page)) {
+    return id;
+  }
+  const auto pages = this->GetPageIDs();
+  if (!(pages.empty() || std::ranges::contains(pages, page))) {
+    return std::nullopt;
+  }
+  // The page or its file is gone
+  const auto it = mBookmarkIDs.find(page);
+  if (
+    it != mBookmarkIDs.end()
+    && (pages.empty() || it->second != FirstPageFallbackBookmarkPersistentId)) {
+    return it->second;
+  }
+  if (!pages.empty() && page == pages.front()) {
+    return std::string {FirstPageFallbackBookmarkPersistentId};
+  }
+  return std::nullopt;
+}
+
+void TabBase::RememberBookmarkIDs() {
+  decltype(mBookmarkIDs) ids;
+  for (const auto& bookmark: mBookmarks) {
+    if (auto id = this->GetPersistentIDForBookmark(bookmark.mPageID)) {
+      ids.emplace(bookmark.mPageID, std::move(*id));
+    }
+  }
+  mBookmarkIDs = std::move(ids);
+}
+
 void TabBase::OnContentChanged() {
   const auto pageIDs = this->GetPageIDs();
   if (pageIDs.empty()) {
+    // Still loading, or a missing file or plugin: they come back with the pages
+    mPendingBookmarks = this->GetPersistentBookmarks();
     mBookmarks.clear();
-    mPendingBookmarks.clear();
+    mBookmarkIDs.clear();
     return;
   }
 
@@ -141,7 +166,10 @@ void TabBase::OnContentChanged() {
 
   for (auto it = mPendingBookmarks.begin(); it != mPendingBookmarks.end();) {
     const auto& [persistentID, title] = *it;
-    const auto runtimeID = this->GetPageIDFromPersistentID(persistentID);
+    const auto runtimeID =
+      (persistentID == FirstPageFallbackBookmarkPersistentId)
+      ? std::optional {pageIDs.front()}
+      : this->GetPageIDFromPersistentID(persistentID);
     if (!runtimeID) {
       ++it;
       continue;
@@ -159,6 +187,9 @@ void TabBase::OnContentChanged() {
 
   if (modified) {
     this->SetBookmarks(restored);
+  } else {
+    // An edited file changes its pages' persistent IDs
+    this->RememberBookmarkIDs();
   }
 }
 
