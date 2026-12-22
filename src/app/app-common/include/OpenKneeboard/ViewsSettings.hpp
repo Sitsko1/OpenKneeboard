@@ -128,24 +128,13 @@ struct ViewSettings {
   bool operator==(const ViewSettings&) const noexcept = default;
 };
 
+/** Unused: the app window always has its own view.
+ *
+ * Kept so that the value stored in Views.json survives a save.
+ */
 enum class AppWindowViewMode {
-  /** The user hasn't been asked yet; they should be prompted
-   * when they add a second view, or on next startup if they already
-   * have two.
-   */
   NoDecision,
-
-  /** The main window shows the active KneeboardView.
-   *
-   * Changing tabs/pages affects the in-game view.
-   */
   ActiveView,
-
-  /**
-   * The main window has its' own KneeboardView.
-   *
-   * Changing tabs/pages does not affect the in-game view.
-   */
   Independent,
 };
 

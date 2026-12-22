@@ -281,11 +281,7 @@ void KneeboardState::SetInGameViewForGlobalInput(KneeboardViewID runtimeID) {
 }
 
 std::shared_ptr<KneeboardView> KneeboardState::GetAppWindowView() const {
-  if (mSettings.mViews.mAppWindowMode == AppWindowViewMode::Independent) {
-    return mAppWindowView;
-  }
-  // Hiding a view only hides it in VR, so the app window keeps showing it
-  return GetInGameViewForGlobalInput();
+  return mAppWindowView;
 }
 
 void KneeboardState::NotifyAppWindowIsForeground(bool isForeground) {
@@ -1349,25 +1345,14 @@ void KneeboardState::InitializeViews() {
     viewChanged = true;
   }
 
-  switch (mSettings.mViews.mAppWindowMode) {
-    case AppWindowViewMode::NoDecision:
-    case AppWindowViewMode::ActiveView:
-      mAppWindowView = {nullptr};
-      break;
-    case AppWindowViewMode::Independent:
-      if (!mAppWindowView) {
-        viewChanged = true;
-        mAppWindowView = KneeboardView::Create(
-          mDXResources,
-          this,
-          {},
-          "OKB internal independent app window view ('sim racing mode')");
-        mAppWindowView->SetTabs(this->GetTabsList()->GetTabs());
-        AddEventListener(
-          mAppWindowView->evNeedsRepaintEvent,
-          std::bind_front(&KneeboardState::SetRepaintNeeded, this));
-        viewChanged = true;
-      }
+  // Never one of `mViews`, so there is a view even without any kneeboards
+  if (!mAppWindowView) {
+    mAppWindowView = KneeboardView::Create(
+      mDXResources, this, {}, "OKB internal app window view");
+    mAppWindowView->SetTabs(tabs);
+    AddEventListener(
+      mAppWindowView->evNeedsRepaintEvent,
+      std::bind_front(&KneeboardState::SetRepaintNeeded, this));
   }
 
   if (viewChanged) {

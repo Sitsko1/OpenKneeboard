@@ -20,7 +20,6 @@
 #include <OpenKneeboard/RuntimeFiles.hpp>
 #include <OpenKneeboard/TroubleshootingStore.hpp>
 #include <OpenKneeboard/VRSettings.hpp>
-#include <OpenKneeboard/ViewsSettings.hpp>
 #include <OpenKneeboard/Win32.hpp>
 
 #include <OpenKneeboard/config.hpp>
@@ -65,21 +64,6 @@ OpenKneeboard::fire_and_forget AdvancedSettingsPage::Bookmarks(
   mPropertyChangedEvent(
     *this,
     winrt::Microsoft::UI::Xaml::Data::PropertyChangedEventArgs(L"Bookmarks"));
-}
-
-uint8_t AdvancedSettingsPage::AppWindowViewMode() const noexcept {
-  return static_cast<uint8_t>(mKneeboard->GetViewsSettings().mAppWindowMode);
-}
-
-OpenKneeboard::fire_and_forget AdvancedSettingsPage::AppWindowViewMode(
-  uint8_t rawValue) noexcept {
-  const auto value = static_cast<OpenKneeboard::AppWindowViewMode>(rawValue);
-  auto views = mKneeboard->GetViewsSettings();
-  if (views.mAppWindowMode == value) {
-    co_return;
-  }
-  views.mAppWindowMode = value;
-  co_await mKneeboard->SetViewsSettings(views);
 }
 
 bool AdvancedSettingsPage::EnableMouseButtonBindings() const noexcept {

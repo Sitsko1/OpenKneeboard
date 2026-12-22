@@ -35,9 +35,6 @@ struct AdvancedSettingsPage
   bool Bookmarks() const noexcept;
   OpenKneeboard::fire_and_forget Bookmarks(bool value) noexcept;
 
-  uint8_t AppWindowViewMode() const noexcept;
-  OpenKneeboard::fire_and_forget AppWindowViewMode(uint8_t value) noexcept;
-
   bool EnableMouseButtonBindings() const noexcept;
   OpenKneeboard::fire_and_forget EnableMouseButtonBindings(bool value) noexcept;
 

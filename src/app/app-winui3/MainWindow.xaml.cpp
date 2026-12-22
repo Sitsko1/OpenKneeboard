@@ -211,7 +211,7 @@ task<void> MainWindow::Init() {
         newBackStack.push_back(entry);
       }
       backStack.ReplaceAll(newBackStack);
-      co_await self->PromptForViewMode();
+      co_return;
     } | bind_refs_front(this)
       | bind_winrt_context(mUIThread));
 }
@@ -430,7 +430,6 @@ OpenKneeboard::fire_and_forget MainWindow::OnLoaded() {
   }
 
   co_await CheckAllDCSHooks(xamlRoot);
-  co_await PromptForViewMode();
 }
 
 void MainWindow::WinEventProc(
@@ -450,34 +449,6 @@ void MainWindow::WinEventProc(
     return;
   }
   kneeboard->NotifyAppWindowIsForeground(hwnd == gMainWindow);
-}
-
-task<void> MainWindow::PromptForViewMode() {
-  auto weakThis = get_weak();
-
-  auto viewSettings = mKneeboard->GetViewsSettings();
-  if (viewSettings.mAppWindowMode != AppWindowViewMode::NoDecision) {
-    co_return;
-  }
-  if (viewSettings.mViews.size() < 2) {
-    co_return;
-  }
-
-  const auto result = co_await AppWindowViewModeDialog().ShowAsync();
-  const auto mode = static_cast<AppWindowViewMode>(
-    AppWindowViewModeDialog().SelectedMode(result));
-
-  if (mode == viewSettings.mAppWindowMode) {
-    co_return;
-  }
-
-  const auto self = weakThis.get();
-  if (!self) {
-    co_return;
-  }
-
-  viewSettings.mAppWindowMode = mode;
-  co_await self->mKneeboard->SetViewsSettings(viewSettings);
 }
 
 task<void> MainWindow::WriteInstanceData() {
