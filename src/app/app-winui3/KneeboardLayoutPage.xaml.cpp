@@ -145,10 +145,12 @@ KneeboardLayoutPage::KneeboardLayoutPage() {
   mTurnGrip = this->MakeGrip(AboveCanvas(), Edit::Kind::Turn, 0);
 
   for (const auto& canvas: {SeatCanvas(), AboveCanvas()}) {
-    canvas.GettingFocus([weak = get_weak(), canvas](
+    // A handler that holds its canvas would keep it alive forever
+    canvas.GettingFocus([weak = get_weak(), isSeat = canvas == SeatCanvas()](
                           auto&&, const Input::GettingFocusEventArgs& args) {
       if (const auto self = weak.get()) {
-        self->OnTabInto(canvas, args);
+        self->OnTabInto(
+          isSeat ? self->SeatCanvas() : self->AboveCanvas(), args);
       }
     });
     canvas.BringIntoViewRequested(
@@ -244,6 +246,12 @@ void KneeboardLayoutPage::OnCanvasSizeChanged(
   this->Redraw();
 }
 
+Canvas KneeboardLayoutPage::GetCanvas(const Edit::Kind kind) {
+  return (kind == Edit::Kind::SeatDrag || kind == Edit::Kind::Resize)
+    ? SeatCanvas()
+    : AboveCanvas();
+}
+
 KneeboardLayoutPage::Shape& KneeboardLayoutPage::GetShape(
   Board& board,
   const Canvas& canvas) const {
@@ -263,6 +271,8 @@ KneeboardLayoutPage::Shape KneeboardLayoutPage::MakeShape(
   ret.mName = {};
   ret.mLabel = {};
   ret.mLabel.Child(ret.mName);
+  // It can be over other kneeboards
+  ret.mLabel.IsHitTestVisible(canvas == SeatCanvas());
   Canvas content;
   content.Children().Append(ret.mTarget);
   content.Children().Append(ret.mPolygon);
@@ -291,9 +301,11 @@ KneeboardLayoutPage::Shape KneeboardLayoutPage::MakeShape(
       self->FinishEdit(true);
     }
   });
-  control.KeyDown([weak = get_weak(), id, canvas](auto&&, const auto& args) {
+  const auto kind =
+    canvas == SeatCanvas() ? Edit::Kind::SeatDrag : Edit::Kind::AboveDrag;
+  control.KeyDown([weak = get_weak(), id, kind](auto&&, const auto& args) {
     if (const auto self = weak.get()) {
-      self->OnKneeboardKeyDown(id, canvas, args);
+      self->OnKneeboardKeyDown(id, self->GetCanvas(kind), args);
     }
   });
   control.KeyUp([weak = get_weak()](auto&&, const auto& args) {
@@ -305,12 +317,7 @@ KneeboardLayoutPage::Shape KneeboardLayoutPage::MakeShape(
       self->FinishEdit(true);
     }
   });
-  this->AddPointerEvents(
-    control,
-    canvas,
-    [id]() { return id; },
-    canvas == SeatCanvas() ? Edit::Kind::SeatDrag : Edit::Kind::AboveDrag,
-    0);
+  this->AddPointerEvents(control, [id]() { return id; }, kind, 0);
   canvas.Children().Append(control);
   return ret;
 }
@@ -335,7 +342,6 @@ Grid KneeboardLayoutPage::MakeGrip(
   Canvas::SetZIndex(grip, 2);
   this->AddPointerEvents(
     grip,
-    canvas,
     [weak = get_weak()]() {
       const auto self = weak.get();
       return self ? self->mSelected : winrt::guid {};
@@ -348,14 +354,15 @@ Grid KneeboardLayoutPage::MakeGrip(
 
 void KneeboardLayoutPage::AddPointerEvents(
   const UIElement& element,
-  const Canvas& canvas,
   std::function<winrt::guid()> getID,
   const Edit::Kind kind,
   const std::size_t corner) {
-  const auto getPoint = [canvas](const Input::PointerRoutedEventArgs& args) {
-    const auto position = args.GetCurrentPoint(canvas).Position();
-    return Point {position.X, position.Y};
-  };
+  const auto getPoint =
+    [kind](const auto& self, const Input::PointerRoutedEventArgs& args) {
+      const auto position =
+        args.GetCurrentPoint(self->GetCanvas(kind)).Position();
+      return Point {position.X, position.Y};
+    };
 
   element.PointerPressed(
     [=, weak = get_weak()](
@@ -363,7 +370,7 @@ void KneeboardLayoutPage::AddPointerEvents(
       const auto self = weak.get();
       if (
         !self
-        || !args.GetCurrentPoint(canvas).Properties().IsLeftButtonPressed()) {
+        || !args.GetCurrentPoint(nullptr).Properties().IsLeftButtonPressed()) {
         return;
       }
       args.Handled(true);
@@ -375,15 +382,18 @@ void KneeboardLayoutPage::AddPointerEvents(
           .mKind = kind,
           .mID = id,
           .mElement = element,
-          .mCanvas = canvas,
-          .mFrom = getPoint(args),
+          .mFrom = getPoint(self, args),
           .mCorner = corner,
-        })
-        && !element.CapturePointer(args.Pointer())) {
-        self->FinishEdit(false);
+        })) {
+        // Saving what was typed can take it out of the view, and capturing the
+        // pointer for something hidden throws
+        if (!(element.Visibility() == Visibility::Visible
+              && element.CapturePointer(args.Pointer()))) {
+          self->FinishEdit(false);
+        }
       }
       // After the edit begins, so that this doesn't scroll
-      self->FocusSelected(canvas);
+      self->FocusSelected(self->GetCanvas(kind));
     });
   const auto isDragging = [](const auto& self, const IInspectable& sender) {
     return self && self->mEdit && self->mEdit->mElement
@@ -394,7 +404,7 @@ void KneeboardLayoutPage::AddPointerEvents(
       const IInspectable& sender, const Input::PointerRoutedEventArgs& args) {
       if (const auto self = weak.get(); isDragging(self, sender)) {
         args.Handled(true);
-        self->MoveEdit(getPoint(args));
+        self->MoveEdit(getPoint(self, args));
       }
     });
   element.PointerReleased(
@@ -402,7 +412,7 @@ void KneeboardLayoutPage::AddPointerEvents(
       const IInspectable& sender, const Input::PointerRoutedEventArgs& args) {
       if (const auto self = weak.get(); isDragging(self, sender)) {
         args.Handled(true);
-        self->MoveEdit(getPoint(args));
+        self->MoveEdit(getPoint(self, args));
         self->FinishEdit(true);
       }
     });
@@ -444,7 +454,7 @@ void KneeboardLayoutPage::MoveEdit(const Point to) {
   const auto scale = mAbove.mScale;
   switch (mEdit->mKind) {
     case Edit::Kind::SeatDrag:
-      this->ApplyEdit(DragInSeatView(mSeat, pose, delta), size);
+      this->ApplyEdit(DragInSeatView(mSeat, pose, size, delta), size);
       break;
     case Edit::Kind::Resize:
       this->ApplyEdit(
@@ -458,11 +468,14 @@ void KneeboardLayoutPage::MoveEdit(const Point to) {
       break;
     case Edit::Kind::Turn:
       if (scale > 0) {
-        // The grip is behind the kneeboard, which turns its back to it
-        const auto center = mAbove.Project({pose.mX, 0, pose.mZ});
+        // The grip is behind the kneeboard, which turns its back to it. Where
+        // on the grip the pointer is doesn't matter.
+        const auto [center, grip] = this->GetTurnGrip(mEdit->mStart);
         this->ApplyEdit(
           TurnTo(
-            pose, (center.mX - to.mX) / scale, (center.mY - to.mY) / scale),
+            pose,
+            (center.mX - (grip.mX + delta.mX)) / scale,
+            (center.mY - (grip.mY + delta.mY)) / scale),
           size);
       }
       break;
@@ -770,10 +783,16 @@ void KneeboardLayoutPage::OnTabInto(
   const auto control = this->GetShape(*board, canvas).mControl;
   if (control.Visibility() == Visibility::Visible) {
     args.TrySetNewFocusedElement(control);
-  } else if (isNext && NotInViewButtons().Children().Size() > 0) {
-    args.TrySetNewFocusedElement(NotInViewButtons().Children().GetAt(0));
-  } else {
+    return;
+  }
+  // It isn't in this drawing, so go on to what's after or before it
+  const auto isSeat = canvas == SeatCanvas();
+  if (isSeat && !isNext) {
     args.TrySetNewFocusedElement(DoneButton());
+  } else if (!isSeat && isNext) {
+    args.TrySetNewFocusedElement(KneeboardList());
+  } else if (NotInViewButtons().Children().Size() > 0) {
+    args.TrySetNewFocusedElement(NotInViewButtons().Children().GetAt(0));
   }
 }
 
@@ -829,7 +848,10 @@ void KneeboardLayoutPage::Redraw() {
   }
   this->RedrawAbove(resolved);
   this->RedrawGrips(resolved);
-  this->ShowNotInView(notInView);
+  if (!mEdit || mEdit->mKind == Edit::Kind::Keys) {
+    // It would move the drawing under the pointer. A drag redraws when it ends.
+    this->ShowNotInView(notInView);
+  }
   if (focus) {
     focus->Focus(FocusState::Programmatic);
   }
@@ -930,6 +952,8 @@ void KneeboardLayoutPage::PlaceShape(
   shape.mName.Text(to_hstring(view.mName));
   Canvas::SetZIndex(control, isSelected ? 1 : 0);
 
+  // From above, they're too close together for all the names
+  shape.mLabel.Visibility(VisibleIf(isSelected || canvas == SeatCanvas()));
   // The turn grip is above it, seen from above
   shape.mLabel.Measure({1000, 1000});
   const auto label = shape.mLabel.DesiredSize();
@@ -962,6 +986,23 @@ void KneeboardLayoutPage::PlaceShape(
   control.Visibility(Visibility::Visible);
 }
 
+std::pair<KneeboardLayoutPage::Point, KneeboardLayoutPage::Point>
+KneeboardLayoutPage::GetTurnGrip(const VRSettings& settings) const {
+  const auto& pose = settings.mPose;
+  const auto center = mAbove.Project({pose.mX, 0, pose.mZ});
+  // Clear of the kneeboard
+  const auto length = 26
+    + (std::abs(std::sin(pose.mRX)) * settings.mMaximumPhysicalSize.mHeight / 2
+       * mAbove.mScale);
+  return {
+    center,
+    {
+      center.mX - (std::sin(pose.mRY) * length),
+      center.mY - (std::cos(pose.mRY) * length),
+    },
+  };
+}
+
 void KneeboardLayoutPage::RedrawGrips(
   const std::vector<std::optional<VRSettings>>& resolved) {
   const auto& views = mShown.mViews.mViews;
@@ -990,16 +1031,7 @@ void KneeboardLayoutPage::RedrawGrips(
   if (!settings) {
     return;
   }
-  const auto& pose = settings->mPose;
-  const auto center = mAbove.Project({pose.mX, 0, pose.mZ});
-  // Clear of the kneeboard
-  const auto length = 26
-    + (std::abs(std::sin(pose.mRX)) * settings->mMaximumPhysicalSize.mHeight / 2
-       * mAbove.mScale);
-  const Point grip {
-    center.mX - (std::sin(pose.mRY) * length),
-    center.mY - (std::cos(pose.mRY) * length),
-  };
+  const auto [center, grip] = this->GetTurnGrip(*settings);
   place(mTurnGrip, grip);
   mTurnStem.X1(center.mX);
   mTurnStem.Y1(center.mY);
@@ -1253,8 +1285,14 @@ void KneeboardLayoutPage::DeleteSelected() {
 void KneeboardLayoutPage::OnMoreSettingsClick(
   const IInspectable&,
   const IInspectable&) {
-  Frame().Navigate(
-    xaml_typename<OpenKneeboardApp::KneeboardPage>(), box_value(mSelected));
+  const auto id = box_value(mSelected);
+  const auto frame = Frame();
+  frame.Navigate(xaml_typename<OpenKneeboardApp::KneeboardPage>(), id);
+  // Back makes a new page, which must select the same one
+  const auto backStack = frame.BackStack();
+  backStack.SetAt(
+    backStack.Size() - 1,
+    {xaml_typename<OpenKneeboardApp::KneeboardLayoutPage>(), id, nullptr});
 }
 
 void KneeboardLayoutPage::OnDoneClick(

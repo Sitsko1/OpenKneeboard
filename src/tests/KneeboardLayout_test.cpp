@@ -22,6 +22,8 @@ class TestableVRKneeboard : public VRKneeboard {
   using VRKneeboard::GetLayers;
 };
 
+constexpr Geometry2D::Size<float> PadSize {0.15f, 0.25f};
+
 constexpr auto Cam = [] { return SeatCamera::ForSize(640, 420); };
 
 Vec3 Position(const VRPose& pose) {
@@ -69,7 +71,7 @@ TEST(KneeboardLayout, DirectionInvertsProject) {
 
 TEST(KneeboardLayout, SeatDragKeepsDistanceAndRotation) {
   const VRPose before {};
-  const auto after = DragInSeatView(Cam(), before, {30, -20});
+  const auto after = DragInSeatView(Cam(), before, PadSize, {30, -20});
   EXPECT_NEAR(Position(after).Length(), Position(before).Length(), 1e-4f);
   ExpectSameRotation(after, before);
 
@@ -82,13 +84,13 @@ TEST(KneeboardLayout, SeatDragKeepsDistanceAndRotation) {
 
 TEST(KneeboardLayout, SeatDragDoesNotApplyDistanceLimits) {
   const VRPose before {.mX = 0, .mEyeY = -3, .mZ = -4};
-  const auto after = DragInSeatView(Cam(), before, {30, -20});
+  const auto after = DragInSeatView(Cam(), before, PadSize, {30, -20});
   EXPECT_NEAR(Position(after).Length(), 5, 1e-4f);
 }
 
 TEST(KneeboardLayout, SeatDragIgnoresUnprojectablePose) {
   const VRPose before {.mX = 0, .mEyeY = 0, .mZ = 0.5f};
-  EXPECT_EQ(DragInSeatView(Cam(), before, {30, -20}), before);
+  EXPECT_EQ(DragInSeatView(Cam(), before, PadSize, {30, -20}), before);
 }
 
 TEST(KneeboardLayout, CornersMatchTheRenderer) {
@@ -192,10 +194,14 @@ TEST(KneeboardLayout, AboveDragLimitsDistanceWithoutChangingEyeLevel) {
   ExpectNear(
     Position(forward), {0, -0.05f, -std::sqrt(0.01f - (0.05f * 0.05f))});
 
-  // Eye level alone is at or past the limit
+  // Eye level alone is at or past the limit: it can turn around the pilot, but
+  // not go further out
   for (const auto eyeY: {-3.0f, -4.0f}) {
     const VRPose low {.mX = 0.1f, .mEyeY = eyeY, .mZ = -0.4f};
-    ExpectNear(Position(DragFromAbove(low, 0.1f, 0)), {0, eyeY, 0});
+    const auto after = DragFromAbove(low, 0.1f, 0);
+    EXPECT_EQ(after.mEyeY, eyeY);
+    EXPECT_GT(after.mX, low.mX);
+    EXPECT_NEAR(Position(after).Length(), Position(low).Length(), 1e-4f);
   }
 }
 
@@ -207,21 +213,53 @@ TEST(KneeboardLayout, ZeroDeltaIsNotAnEdit) {
          VRPose {.mX = 0.1f, .mEyeY = -0.2f, .mZ = -5},
          VRPose {.mX = 0, .mEyeY = 0, .mZ = -0.01f},
        }) {
-    EXPECT_EQ(DragInSeatView(Cam(), before, {0, 0}), before);
+    EXPECT_EQ(DragInSeatView(Cam(), before, PadSize, {0, 0}), before);
     EXPECT_EQ(DragFromAbove(before, 0, 0), before);
   }
 }
 
-TEST(KneeboardLayout, SeatDragPastTheViewIsIgnored) {
+TEST(KneeboardLayout, SeatDragStopsAtTheEdge) {
   const VRPose before {};
-  EXPECT_EQ(DragInSeatView(Cam(), before, {100000, 0}), before);
+  const auto cam = Cam();
+  for (const auto delta: {
+         Point {100000, 0},
+         {-100000, 0},
+         {0, 100000},
+         {0, -100000},
+         {500, 40},
+         {-500, -400},
+       }) {
+    const auto after = DragInSeatView(cam, before, PadSize, delta);
+    EXPECT_TRUE(ProjectKneeboard(cam, after, PadSize))
+      << delta.mX << ", " << delta.mY;
+    EXPECT_NE(after, before);
+    EXPECT_NEAR(Position(after).Length(), Position(before).Length(), 1e-4f);
+  }
+  // Up to the edge, and it still follows the pointer along it
+  const auto from = Project(cam, Position(before));
+  const auto to =
+    Project(cam, Position(DragInSeatView(cam, before, PadSize, {500, -40})));
+  ASSERT_TRUE(from && to);
+  EXPECT_NEAR(to->mX, 640, 1);
+  EXPECT_NEAR(to->mY, from->mY - 40, 1);
+}
+
+TEST(KneeboardLayout, SeatDragStopsBeforeACornerIsBehind) {
+  const auto cam = Cam();
+  // Large and near: lower in the drawing, its bottom is behind the camera
+  const VRPose before {.mX = 0, .mEyeY = -0.2f, .mZ = -0.4f};
+  constexpr Geometry2D::Size<float> size {0.2f, 0.5f};
+  ASSERT_TRUE(ProjectKneeboard(cam, before, size));
+  const auto after = DragInSeatView(cam, before, size, {0, -170});
+  EXPECT_NE(after, before);
+  EXPECT_TRUE(ProjectKneeboard(cam, after, size));
 }
 
 TEST(KneeboardLayout, CameraWithoutASize) {
   const VRPose before {};
   for (const auto width: {0.0f, -640.0f}) {
     const auto camera = SeatCamera::ForSize(width, 420);
-    EXPECT_EQ(DragInSeatView(camera, before, {30, -20}), before);
+    EXPECT_EQ(DragInSeatView(camera, before, PadSize, {30, -20}), before);
     ExpectNear(GetDirection(camera, {30, -20}), {0, 0, -1});
   }
 }
@@ -294,6 +332,48 @@ TEST(KneeboardLayout, DraggedCornerLimits) {
   const auto same = DragCorner(cam, edge, size, 1, {5, 5});
   EXPECT_TRUE(std::isfinite(same.mWidth) && std::isfinite(same.mHeight));
   EXPECT_LE(same.mWidth, 3.0f);
+}
+
+TEST(KneeboardLayout, DraggedCornerStopsBeforeItIsBehind) {
+  const auto cam = Cam();
+  // Flat: when its far side grows, so does the side toward the pilot
+  const VRPose pose {
+    .mX = 0,
+    .mEyeY = -0.4f,
+    .mZ = -0.4f,
+    .mRX = -std::numbers::pi_v<float> / 2,
+  };
+  constexpr Geometry2D::Size<float> size {0.2f, 0.3f};
+  ASSERT_TRUE(ProjectKneeboard(cam, pose, size));
+  const auto after = DragCorner(cam, pose, size, 1, {0, -110});
+  EXPECT_GT(after.mHeight, size.mHeight);
+  EXPECT_TRUE(ProjectKneeboard(cam, pose, after));
+}
+
+TEST(KneeboardLayout, StepsBringOutliersBackGradually) {
+  const auto step = [](const VRPose& pose, const Step it) {
+    return Position(StepFromAbove(pose, it));
+  };
+  const VRPose farAway {.mX = 0, .mEyeY = 0, .mZ = -10};
+  ExpectNear(step(farAway, Step::Nearer), {0, 0, -9.99f});
+  ExpectNear(step(farAway, Step::Down), {0, 0, -9.99f});
+  ExpectNear(step(farAway, Step::Left), {-0.01f, 0, -10});
+  ExpectNear(step(farAway, Step::Farther), {0, 0, -10});
+  ExpectNear(step(farAway, Step::Up), {0, 0, -10});
+  ExpectNear(
+    Position(StepInSeatView(Cam(), farAway, Step::Nearer)), {0, 0, -9.99f});
+
+  const VRPose closeUp {.mX = 0, .mEyeY = 0, .mZ = -0.05f};
+  ExpectNear(step(closeUp, Step::Farther), {0, 0, -0.06f});
+  ExpectNear(step(closeUp, Step::Up), {0, 0, -0.06f});
+  ExpectNear(step(closeUp, Step::Nearer), {0, 0, -0.05f});
+  ExpectNear(step(closeUp, Step::Down), {0, 0, -0.05f});
+
+  constexpr Geometry2D::Size<float> wide {5, 0.2f};
+  const VRPose pose {.mX = 0, .mEyeY = -1, .mZ = -4};
+  const auto resized = DragCorner(Cam(), pose, wide, 1, {-4, 0});
+  EXPECT_LT(resized.mWidth, 5);
+  EXPECT_GT(resized.mWidth, 4.5f);
 }
 
 TEST(KneeboardLayout, AboveShowsAtLeastEightyCentimeters) {

@@ -33,16 +33,49 @@ VRPose WithPosition(VRPose pose, const Vec3& position) {
   return pose;
 }
 
+/// One that's already outside the limits isn't pulled back to them, but can't
+/// go further out
+float ClampDistance(
+  const float to,
+  const float from,
+  const float min,
+  const float max) {
+  return std::clamp(
+    to, from > 0 ? std::min(from, min) : min, std::max(from, max));
+}
+
+/// The last of the values from `get(0)` to `get(1)` that's in the drawing
+template <class Get, class IsShown>
+auto GetLastShown(const Get& get, const IsShown& isShown) {
+  if (isShown(get(1.0f)) || !isShown(get(0.0f))) {
+    return get(1.0f);
+  }
+  float shown = 0;
+  float hidden = 1;
+  for (int i = 0; i < 16; ++i) {
+    const auto middle = (shown + hidden) / 2;
+    (isShown(get(middle)) ? shown : hidden) = middle;
+  }
+  return get(shown);
+}
+
 }// namespace
 
 SeatCamera SeatCamera::ForSize(float width, float height) {
   return {0.52f * width, 0.5f * width, 0.43f * height};
 }
 
-bool SeatCamera::Contains(const Point point) const {
+Point SeatCamera::GetNearest(const Point point) const {
   // `ForSize` in reverse
-  return point.mX >= 0 && point.mX <= 2 * mCenterX && point.mY >= 0
-    && point.mY <= mCenterY / 0.43f;
+  return {
+    std::clamp(point.mX, 0.0f, 2 * mCenterX),
+    std::clamp(point.mY, 0.0f, mCenterY / 0.43f),
+  };
+}
+
+bool SeatCamera::Contains(const Point point) const {
+  const auto nearest = this->GetNearest(point);
+  return nearest.mX == point.mX && nearest.mY == point.mY;
 }
 
 std::array<Vec3, 4> GetCorners(
@@ -113,6 +146,7 @@ Vec3 GetDirection(const SeatCamera& camera, Point point) {
 VRPose DragInSeatView(
   const SeatCamera& camera,
   const VRPose& pose,
+  const Geometry2D::Size<float> size,
   Point delta) {
   const auto position = GetPosition(pose);
   const auto from = Project(camera, position);
@@ -120,11 +154,22 @@ VRPose DragInSeatView(
   if (!from || camera.mScale <= 0 || (delta.mX == 0 && delta.mY == 0)) {
     return pose;
   }
-  const auto to = GetDirection(
-                    camera, {from->mX + delta.mX, from->mY + delta.mY})
-    * position.Length();
-  // A captured pointer can go past anything that can be drawn
-  return Project(camera, to) ? WithPosition(pose, to) : pose;
+  Point to {from->mX + delta.mX, from->mY + delta.mY};
+  if (camera.Contains(*from)) {
+    // A captured pointer can leave the drawing: go along its edge
+    to = camera.GetNearest(to);
+  }
+  const auto ret = GetLastShown(
+    [&](const float part) {
+      const Point point {
+        std::lerp(from->mX, to.mX, part), std::lerp(from->mY, to.mY, part)};
+      return WithPosition(
+        pose, GetDirection(camera, point) * position.Length());
+    },
+    [&](const VRPose& it) {
+      return ProjectKneeboard(camera, it, size).has_value();
+    });
+  return Project(camera, GetPosition(ret)) ? ret : pose;
 }
 
 VRPose DragFromAbove(const VRPose& pose, float dxMeters, float dzMeters) {
@@ -139,8 +184,11 @@ VRPose DragFromAbove(const VRPose& pose, float dxMeters, float dzMeters) {
   const auto limit = [y = pose.mEyeY](float distance) {
     return std::sqrt(std::max(0.0f, (distance * distance) - (y * y)));
   };
-  const auto clamped
-    = std::clamp(length, limit(MinDistance), limit(MaxDistance));
+  const auto clamped = ClampDistance(
+    length,
+    Vec3 {pose.mX, 0, pose.mZ}.Length(),
+    limit(MinDistance),
+    limit(MaxDistance));
   if (clamped != length) {
     if (length == 0) {
       ground = {pose.mX, 0, pose.mZ};
@@ -174,7 +222,8 @@ VRPose ChangeDistance(const VRPose& pose, float meters) {
   }
   return WithPosition(
     pose,
-    direction * std::clamp(distance + meters, MinDistance, MaxDistance));
+    direction
+      * ClampDistance(distance + meters, distance, MinDistance, MaxDistance));
 }
 
 Geometry2D::Size<float> DragCorner(
@@ -209,13 +258,23 @@ Geometry2D::Size<float> DragCorner(
   const auto offset = (direction * distance) - center;
   const auto isRight = corner == 1 || corner == 2;
   const auto isBottom = corner >= 2;
-  const auto toSize = [](const float half) {
-    return std::clamp(2 * half, MinSize, MaxDistance);
+  const auto toSize = [](const float half, const float before) {
+    return std::clamp(2 * half, MinSize, std::max(before, MaxDistance));
   };
-  return {
-    toSize(offset.Dot(right) * (isRight ? 1 : -1)),
-    toSize(offset.Dot(down) * (isBottom ? 1 : -1)),
+  const Geometry2D::Size<float> to {
+    toSize(offset.Dot(right) * (isRight ? 1 : -1), size.mWidth),
+    toSize(offset.Dot(down) * (isBottom ? 1 : -1), size.mHeight),
   };
+  return GetLastShown(
+    [&](const float part) {
+      return Geometry2D::Size<float> {
+        std::lerp(size.mWidth, to.mWidth, part),
+        std::lerp(size.mHeight, to.mHeight, part),
+      };
+    },
+    [&](const auto& it) {
+      return ProjectKneeboard(camera, pose, it).has_value();
+    });
 }
 
 AboveCamera AboveCamera::ForKneeboards(

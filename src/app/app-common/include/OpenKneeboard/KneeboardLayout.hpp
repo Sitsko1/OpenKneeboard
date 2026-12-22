@@ -36,7 +36,8 @@ constexpr float MinSize = 0.01f;
 struct SeatCamera {
   float mScale, mCenterX, mCenterY;
   static SeatCamera ForSize(float width, float height);
-  /// Whether it's inside a drawing of that size
+  /// The nearest point inside a drawing of that size
+  Point GetNearest(Point) const;
   bool Contains(Point) const;
 };
 
@@ -51,15 +52,22 @@ ProjectKneeboard(const SeatCamera&, const VRPose&, Geometry2D::Size<float>);
 /// Unit vector from the eyes through a point of the drawing
 Vec3 GetDirection(const SeatCamera&, Point);
 
-/// Keeps the distance from the eyes and the rotation
-VRPose DragInSeatView(const SeatCamera&, const VRPose&, Point delta);
+/// Keeps the distance from the eyes and the rotation. A kneeboard that's in the
+/// drawing stops at its edge.
+VRPose DragInSeatView(
+  const SeatCamera&,
+  const VRPose&,
+  Geometry2D::Size<float>,
+  Point delta);
 /// Never changes eye level
 VRPose DragFromAbove(const VRPose&, float dxMeters, float dzMeters);
 /// Turns to face a grip, given relative to the kneeboard's center
 VRPose TurnTo(const VRPose&, float dxMeters, float dzMeters);
-/// Along the line from the eyes
+/// Along the line from the eyes. Like `DragFromAbove`, keeps it from 0.1 to
+/// 3 m, but one that's already outside only can't go further out.
 VRPose ChangeDistance(const VRPose&, float meters);
 /// Moves one of the corners from `GetCorners` with the mouse. The center stays.
+/// Stops where the kneeboard wouldn't be in the drawing anymore.
 Geometry2D::Size<float> DragCorner(
   const SeatCamera&,
   const VRPose&,

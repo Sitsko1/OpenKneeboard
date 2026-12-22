@@ -29,6 +29,7 @@
 #include <set>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace OpenKneeboard {
@@ -114,7 +115,6 @@ struct KneeboardLayoutPage : KneeboardLayoutPageT<KneeboardLayoutPage>,
 
     /// Has captured the pointer
     UIElement mElement {nullptr};
-    Canvas mCanvas {nullptr};
     Point mFrom;
     std::size_t mCorner {};
     bool mHasMoved {false};
@@ -160,16 +160,19 @@ struct KneeboardLayoutPage : KneeboardLayoutPageT<KneeboardLayoutPage>,
   MakeGrip(const Canvas&, Edit::Kind, std::size_t corner);
   void AddPointerEvents(
     const UIElement&,
-    const Canvas&,
     std::function<winrt::guid()> getID,
     Edit::Kind,
     std::size_t corner);
+  /// The drawing where that is dragged
+  Canvas GetCanvas(Edit::Kind);
   Shape& GetShape(Board&, const Canvas&) const;
 
   void Refresh();
   void RefreshSoon();
   void Redraw();
   void RedrawAbove(const std::vector<std::optional<VRSettings>>&);
+  /// The kneeboard's center, and the grip's
+  std::pair<Point, Point> GetTurnGrip(const VRSettings&) const;
   void RedrawGrips(const std::vector<std::optional<VRSettings>>&);
   void PlaceShape(
     const Shape&,
