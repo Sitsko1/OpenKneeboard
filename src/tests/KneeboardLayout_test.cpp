@@ -163,9 +163,72 @@ TEST(KneeboardLayout, AboveDrag) {
   const auto after = DragFromAbove(before, 0.1f, -0.2f);
   ExpectNear(Position(after), Position(before) + Vec3 {0.1f, 0, -0.2f});
   ExpectSameRotation(after, before);
+}
 
-  EXPECT_NEAR(Position(DragFromAbove(before, 0, -5)).Length(), 3.00f, 1e-4f);
-  const VRPose closeUp {.mX = 0, .mEyeY = 0, .mZ = -0.2f};
-  EXPECT_NEAR(
-    Position(DragFromAbove(closeUp, 0, 0.15f)).Length(), 0.10f, 1e-4f);
+TEST(KneeboardLayout, AboveDragLimitsDistanceWithoutChangingEyeLevel) {
+  const VRPose before {};
+  const auto farAway = DragFromAbove(before, 0, -5);
+  EXPECT_EQ(farAway.mEyeY, before.mEyeY);
+  EXPECT_NEAR(Position(farAway).Length(), 3.00f, 1e-4f);
+  // Only the horizontal part is scaled
+  EXPECT_NEAR(farAway.mX / farAway.mZ, before.mX / (before.mZ - 5), 1e-4f);
+
+  const VRPose level {.mX = 0, .mEyeY = 0, .mZ = -0.2f};
+  const auto closeUp = DragFromAbove(level, 0, 0.15f);
+  EXPECT_EQ(closeUp.mEyeY, 0);
+  ExpectNear(Position(closeUp), {0, 0, -0.10f});
+
+  // Nothing left horizontally: keep the side it was on, else go forward
+  const VRPose right {.mX = 0.2f, .mEyeY = 0, .mZ = 0};
+  ExpectNear(Position(DragFromAbove(right, -0.2f, 0)), {0.10f, 0, 0});
+  const VRPose onEyes {.mX = 0, .mEyeY = 0, .mZ = 0};
+  const VRPose justOff = DragFromAbove(onEyes, 0.01f, 0);
+  ExpectNear(Position(justOff), {0.10f, 0, 0});
+  ExpectNear(Position(DragFromAbove(justOff, -justOff.mX, 0)), {0.10f, 0, 0});
+  // Too small to have a length, from a pose with no side to keep
+  const VRPose below {.mX = 0, .mEyeY = -0.05f, .mZ = 0};
+  const auto forward = DragFromAbove(below, 1e-30f, 0);
+  EXPECT_EQ(forward.mEyeY, below.mEyeY);
+  ExpectNear(
+    Position(forward), {0, -0.05f, -std::sqrt(0.01f - (0.05f * 0.05f))});
+
+  // Eye level alone is at or past the limit
+  for (const auto eyeY: {-3.0f, -4.0f}) {
+    const VRPose low {.mX = 0.1f, .mEyeY = eyeY, .mZ = -0.4f};
+    ExpectNear(Position(DragFromAbove(low, 0.1f, 0)), {0, eyeY, 0});
+  }
+}
+
+TEST(KneeboardLayout, ZeroDeltaIsNotAnEdit) {
+  for (const auto& before: {
+         VRPose {},
+         VRPose {.mX = 0.3f, .mEyeY = -0.55f, .mZ = -0.7f},
+         VRPose {.mX = -0.17f, .mEyeY = -0.62f, .mZ = -0.42f},
+         VRPose {.mX = 0.1f, .mEyeY = -0.2f, .mZ = -5},
+         VRPose {.mX = 0, .mEyeY = 0, .mZ = -0.01f},
+       }) {
+    EXPECT_EQ(DragInSeatView(Cam(), before, {0, 0}), before);
+    EXPECT_EQ(DragFromAbove(before, 0, 0), before);
+  }
+}
+
+TEST(KneeboardLayout, SeatDragPastTheViewIsIgnored) {
+  const VRPose before {};
+  EXPECT_EQ(DragInSeatView(Cam(), before, {100000, 0}), before);
+}
+
+TEST(KneeboardLayout, CameraWithoutASize) {
+  const VRPose before {};
+  for (const auto width: {0.0f, -640.0f}) {
+    const auto camera = SeatCamera::ForSize(width, 420);
+    EXPECT_EQ(DragInSeatView(camera, before, {30, -20}), before);
+    ExpectNear(GetDirection(camera, {30, -20}), {0, 0, -1});
+  }
+}
+
+TEST(KneeboardLayout, NearlyLevelWithTheEyesDoesNotProject) {
+  const auto pitch = 35 * std::numbers::pi_v<float> / 180;
+  const Vec3 ahead {0, -std::sin(pitch), -std::cos(pitch)};
+  EXPECT_FALSE(Project(Cam(), ahead * 0.04f));
+  EXPECT_TRUE(Project(Cam(), ahead * 0.06f));
 }

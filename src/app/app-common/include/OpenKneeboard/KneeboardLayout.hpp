@@ -42,6 +42,7 @@ Vec3 GetDirection(const SeatCamera&, Point);
 
 /// Keeps the distance from the eyes and the rotation
 VRPose DragInSeatView(const SeatCamera&, const VRPose&, Point delta);
+/// Never changes eye level
 VRPose DragFromAbove(const VRPose&, float dxMeters, float dzMeters);
 /// Turns to face a grip, given relative to the kneeboard's center
 VRPose TurnTo(const VRPose&, float dxMeters, float dzMeters);

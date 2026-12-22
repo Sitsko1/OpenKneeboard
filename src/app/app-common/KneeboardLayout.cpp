@@ -72,6 +72,9 @@ std::optional<Point> Project(const SeatCamera& camera, const Vec3& v) {
 Vec3 GetDirection(const SeatCamera& camera, Point point) {
   const auto sin = std::sin(CameraPitch);
   const auto cos = std::cos(CameraPitch);
+  if (camera.mScale <= 0) {
+    return Vec3::Forward;
+  }
   // At a depth of 1
   const auto x = (point.mX - camera.mCenterX) / camera.mScale;
   const auto up = (camera.mCenterY - point.mY) / camera.mScale;
@@ -86,19 +89,42 @@ VRPose DragInSeatView(
   Point delta) {
   const auto position = GetPosition(pose);
   const auto from = Project(camera, position);
-  if (!from) {
+  // A click isn't an edit, and a canvas that isn't laid out has no scale
+  if (!from || camera.mScale <= 0 || (delta.mX == 0 && delta.mY == 0)) {
     return pose;
   }
-  const auto direction
-    = GetDirection(camera, {from->mX + delta.mX, from->mY + delta.mY});
-  return WithPosition(pose, direction * position.Length());
+  const auto to = GetDirection(
+                    camera, {from->mX + delta.mX, from->mY + delta.mY})
+    * position.Length();
+  // A captured pointer can go past anything that can be drawn
+  return Project(camera, to) ? WithPosition(pose, to) : pose;
 }
 
 VRPose DragFromAbove(const VRPose& pose, float dxMeters, float dzMeters) {
-  const auto moved = WithPosition(
-    pose, GetPosition(pose) + Vec3 {dxMeters, 0, dzMeters});
-  // Only applies the distance limits
-  return ChangeDistance(moved, 0);
+  if (dxMeters == 0 && dzMeters == 0) {
+    return pose;
+  }
+
+  // Seen from above, eye level can't change, so the distance limits are applied
+  // to the horizontal part alone
+  Vec3 ground {pose.mX + dxMeters, 0, pose.mZ + dzMeters};
+  const auto length = ground.Length();
+  const auto limit = [y = pose.mEyeY](float distance) {
+    return std::sqrt(std::max(0.0f, (distance * distance) - (y * y)));
+  };
+  const auto clamped
+    = std::clamp(length, limit(MinDistance), limit(MaxDistance));
+  if (clamped != length) {
+    if (length == 0) {
+      ground = {pose.mX, 0, pose.mZ};
+      if (ground.LengthSquared() == 0) {
+        ground = Vec3::Forward;
+      }
+    }
+    ground.Normalize();
+    ground *= clamped;
+  }
+  return WithPosition(pose, {ground.x, pose.mEyeY, ground.z});
 }
 
 VRPose TurnTo(const VRPose& pose, float dxMeters, float dzMeters) {
