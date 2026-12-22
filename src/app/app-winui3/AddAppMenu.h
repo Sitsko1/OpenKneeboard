@@ -36,7 +36,9 @@ void FillAddAppMenu(
   std::function<task<void>(std::vector<std::shared_ptr<ITab>>)> addTabs);
 
 /// For a file or folder app; does nothing for others.
-task<void> ChooseAnotherFile(
+///
+/// Returns false if something was chosen, but the app is gone.
+task<bool> ChooseAnotherFile(
   audited_ptr<KneeboardState>,
   std::shared_ptr<ITab>);
 

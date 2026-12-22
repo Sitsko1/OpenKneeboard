@@ -618,7 +618,9 @@ task<void> FixAppProblem(
   std::shared_ptr<ITab> tab) {
   switch (GetAppProblem(kneeboard.get(), tab)) {
     case AppProblem::FileMissing:
-      co_await ChooseAnotherFile(kneeboard, tab);
+      if (!co_await ChooseAnotherFile(kneeboard, tab)) {
+        co_await ShowSomethingChanged(xamlRoot, _("Nothing was updated"));
+      }
       break;
     case AppProblem::PluginMissing:
       co_await PickAndInstallPlugin(kneeboard, xamlRoot);

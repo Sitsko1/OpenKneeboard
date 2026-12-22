@@ -444,7 +444,7 @@ void FillAddAppMenu(
   });
 }
 
-task<void> ChooseAnotherFile(
+task<bool> ChooseAnotherFile(
   audited_ptr<KneeboardState> kneeboard,
   std::shared_ptr<ITab> tab) {
   // A bound button can switch profile while the picker is open
@@ -453,20 +453,26 @@ task<void> ChooseAnotherFile(
   };
   if (const auto folder = std::dynamic_pointer_cast<FolderTab>(tab)) {
     const auto path = MakePicker(kneeboard.get()).PickSingleFolder();
-    if (!(path && isInProfile())) {
-      co_return;
+    if (!path) {
+      co_return true;
+    }
+    if (!isInProfile()) {
+      co_return false;
     }
     co_await folder->SetPath(*path);
   } else {
     const auto file = std::dynamic_pointer_cast<SingleFileTab>(tab);
     const auto notebook = std::dynamic_pointer_cast<EndlessNotebookTab>(tab);
     if (!(file || notebook)) {
-      co_return;
+      co_return true;
     }
     const auto path =
       MakeSupportedFilesPicker(kneeboard.get()).PickSingleFile();
-    if (!(path && isInProfile())) {
-      co_return;
+    if (!path) {
+      co_return true;
+    }
+    if (!isInProfile()) {
+      co_return false;
     }
     if (file) {
       co_await file->SetPath(*path);
@@ -476,6 +482,7 @@ task<void> ChooseAnotherFile(
   }
   // Changing the path doesn't save it
   tab->evSettingsChangedEvent.Emit();
+  co_return true;
 }
 
 }// namespace OpenKneeboard
