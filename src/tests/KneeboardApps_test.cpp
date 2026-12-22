@@ -330,3 +330,38 @@ TEST(KneeboardApps, Inheritance) {
   EXPECT_FALSE(ShouldInheritKneeboardApps(false, tabsB, tabsA));
   EXPECT_FALSE(ShouldInheritKneeboardApps(true, tabsA, tabsA));
 }
+
+TEST(KneeboardApps, TurningCycleOffNeverBlanksTheKneeboard) {
+  // X is unknown and B's settings are kept, so neither can be shown
+  auto k = With({Kneeboard(K1)}, {{K1, true, {X, B}}});
+  KeepRemovedApp(k, Tab(B));
+  SetCycleAllApps(k, K1, false, {A, C});
+  EXPECT_EQ(List(k, K1), (Guids {X, B, A, C}));
+  EXPECT_EQ(Shown(k, K1, {A, C}), (Guids {A, C}));
+  EXPECT_EQ(Shown(k, K1, {A, B, C}), (Guids {B, A, C}));
+}
+
+// The ID passed in may live in the data being edited
+TEST(KneeboardApps, DeleteByAReferenceToItsOwnID) {
+  auto k =
+    With({Kneeboard(K1), Kneeboard(K2)}, {{K1, false, {A}}, {K2, false, {B}}});
+  DeleteKneeboard(k, k.mViews.mViews[0].mGuid);
+  ASSERT_EQ(k.mViews.mViews.size(), 1);
+  EXPECT_EQ(k.mViews.mViews[0].mGuid, K2);
+  EXPECT_EQ(List(k, K2), (Guids {B}));
+}
+
+TEST(KneeboardApps, RemoveByAReferenceIntoAList) {
+  auto k = With(
+    {Kneeboard(K1), Kneeboard(K2)}, {{K1, false, {A, B}}, {K2, false, {A}}});
+  RemoveAppFromKneeboards(k, k.mApps.mKneeboards[0].mApps[0]);
+  EXPECT_EQ(List(k, K1), (Guids {B}));
+  EXPECT_EQ(List(k, K2), Guids {});
+}
+
+TEST(KneeboardApps, PlaceByAReferenceIntoAList) {
+  auto k = With({Kneeboard(K1), Kneeboard(K2)}, {{K1, false, {A, B}}});
+  PlaceApp(k, k.mApps.mKneeboards[0].mApps[0], K1, K2, 0);
+  EXPECT_EQ(List(k, K1), (Guids {B}));
+  EXPECT_EQ(List(k, K2), (Guids {A}));
+}

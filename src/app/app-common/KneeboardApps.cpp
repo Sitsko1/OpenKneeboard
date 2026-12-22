@@ -147,18 +147,25 @@ void SetCycleAllApps(
   const bool cycle,
   const Guids& available) {
   auto& list = MutableAppList(k, kneeboard);
-  if (list.mCycleAllApps && !cycle && list.mApps.empty()) {
-    list.mApps = available;
+  const auto shown = [&](const winrt::guid& id) {
+    return std::ranges::contains(available, id);
+  };
+  if (list.mCycleAllApps && !cycle && std::ranges::none_of(list.mApps, shown)) {
+    // After the existing entries, so a restored app returns to its place
+    list.mApps.append_range(available);
   }
   list.mCycleAllApps = cycle;
 }
 
 void PlaceApp(
   Kneeboards& k,
-  const winrt::guid& app,
+  const winrt::guid& appRef,
   const std::optional<winrt::guid> from,
-  const winrt::guid& to,
+  const winrt::guid& toRef,
   const std::size_t index) {
+  // Copies: the arguments may live in the lists being edited
+  const auto app = appRef;
+  const auto to = toRef;
   if (from) {
     std::erase(MutableAppList(k, *from).mApps, app);
   }
@@ -167,7 +174,9 @@ void PlaceApp(
   apps.insert(apps.begin() + std::min(index, apps.size()), app);
 }
 
-void RemoveAppFromKneeboards(Kneeboards& k, const winrt::guid& app) {
+void RemoveAppFromKneeboards(Kneeboards& k, const winrt::guid& appRef) {
+  // A copy: the argument may live in the data being edited
+  const auto app = appRef;
   for (auto& list: k.mApps.mKneeboards) {
     std::erase(list.mApps, app);
   }
@@ -273,7 +282,9 @@ std::optional<winrt::guid> AddKneeboard(Kneeboards& k) {
   return view.mGuid;
 }
 
-void DeleteKneeboard(Kneeboards& k, const winrt::guid& id) {
+void DeleteKneeboard(Kneeboards& k, const winrt::guid& idRef) {
+  // A copy: the argument may be the ID of the kneeboard being erased
+  const auto id = idRef;
   auto& views = k.mViews.mViews;
   // Resolve against the old list: changing one mirror can change what another
   // resolves to

@@ -58,8 +58,8 @@ std::set<winrt::guid> GetAppsOnKneeboards(
   const Kneeboards&,
   const Guids& available);
 
-/// Turning it off with an empty list first fills the list with every available
-/// app.
+/// Turning it off with a list that shows no available app first appends every
+/// available app, so the kneeboard isn't blank.
 void SetCycleAllApps(
   Kneeboards&,
   const winrt::guid& kneeboard,
