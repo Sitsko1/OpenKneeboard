@@ -112,7 +112,11 @@ std::string_view KneeboardView::GetName() const noexcept { return mName; }
 void KneeboardView::SetTabs(const std::vector<std::shared_ptr<ITab>>& tabs) {
   mThreadGuard.CheckThread();
 
-  if (tabs == this->GetRootTabs()) {
+  // Not `GetRootTabs()`: it skips tabs that no longer exist, but their views
+  // must go, too
+  if (std::ranges::equal(tabs, mTabViews, {}, {}, [](const auto& tabView) {
+        return tabView->GetRootTab().lock();
+      })) {
     return;
   }
 

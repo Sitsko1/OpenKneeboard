@@ -1077,7 +1077,8 @@ void MainWindow::OnNavigationItemInvoked(
     return;
   }
 
-  const auto tab = mKneeboardView->GetCurrentTabView()->GetRootTab().lock();
+  const auto tabView = mKneeboardView->GetCurrentTabView();
+  const auto tab = tabView ? tabView->GetRootTab().lock() : nullptr;
   if (!tab) {
     return;
   }
