@@ -44,12 +44,14 @@ add_executable(
   VRSettings_test.cpp
   ViewsSettings_test.cpp
   KneeboardApps_test.cpp
+  KneeboardLayout_test.cpp
   OpenXRLayerRegistry_test.cpp
   SpirvBlobs_test.cpp
   # ponytail: compiled directly rather than linking OpenKneeboard-App-Common,
   # which drags in the Windows App SDK, CEF, and more.
   ../app/app-common/AppSettings.cpp
   ../app/app-common/KneeboardApps.cpp
+  ../app/app-common/KneeboardLayout.cpp
   ../app/app-common/NewInstallation.cpp
   ../app/app-common/Plugin.cpp
   ../app/app-common/PluginApproval.cpp

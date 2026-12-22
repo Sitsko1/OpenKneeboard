@@ -80,6 +80,7 @@ ok_add_library(
   IHasDebugInformation.cpp
   InterprocessRenderer.cpp
   KneeboardApps.cpp
+  KneeboardLayout.cpp
   KneeboardState.cpp
   KneeboardView.cpp
   LaunchURI.cpp
@@ -288,6 +289,7 @@ ok_add_library(
   include/OpenKneeboard/IHasDisposeAsync.hpp
   include/OpenKneeboard/InterprocessRenderer.hpp
   include/OpenKneeboard/KneeboardApps.hpp
+  include/OpenKneeboard/KneeboardLayout.hpp
   include/OpenKneeboard/KneeboardState.hpp
   include/OpenKneeboard/KneeboardView.hpp
   include/OpenKneeboard/KneeboardViewID.hpp
