@@ -77,6 +77,10 @@ struct KneeboardPage : KneeboardPageT<KneeboardPage>,
   /// with the same ID
   bool IsGone() const;
 
+  /// Fields save when they lose the focus, which is too late when the page or
+  /// the window closes.
+  void SaveEditedText();
+
  private:
   using VRSettings = OpenKneeboard::IndependentViewVRSettings;
 

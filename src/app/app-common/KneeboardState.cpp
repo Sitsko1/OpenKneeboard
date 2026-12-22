@@ -796,12 +796,12 @@ void KneeboardState::NotifyAppPageOpened(const ITab::RuntimeID app) {
 std::vector<std::shared_ptr<UserInputDevice>> KneeboardState::GetInputDevices()
   const {
   std::vector<std::shared_ptr<UserInputDevice>> devices;
-  for (const auto& subDevices:
-       {mTabletInput->GetDevices(), mDirectInput->GetDevices()}) {
-    devices.reserve(devices.size() + subDevices.size());
-    for (const auto& device: subDevices) {
-      devices.push_back(device);
-    }
+  // Both are gone once the app is closing
+  if (mTabletInput) {
+    devices.append_range(mTabletInput->GetDevices());
+  }
+  if (mDirectInput) {
+    devices.append_range(mDirectInput->GetDevices());
   }
   return devices;
 }

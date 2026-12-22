@@ -67,6 +67,10 @@ struct AppPage : AppPageT<AppPage>, OpenKneeboard::EventReceiver {
   /// Only the window's own page is painted, so it needs to know this one, too.
   OpenKneeboardApp::TabPage GetPreview();
 
+  /// Text boxes save when they lose the focus, which is too late when the page
+  /// moves on to another app or the window closes.
+  void SaveEditedText();
+
  private:
   struct ShowOnTarget {
     winrt::guid mKneeboard;
@@ -93,9 +97,6 @@ struct AppPage : AppPageT<AppPage>, OpenKneeboard::EventReceiver {
   bool mRefreshingTextSize = false;
   Microsoft::UI::Xaml::Controls::TextBox mEditedTextBox {nullptr};
 
-  /// Text boxes save when they lose the focus, which is too late when the page
-  /// moves on to another app.
-  void SaveEditedText();
   void Refresh();
   void RefreshShowOn();
   void RefreshTextSize(const std::shared_ptr<OpenKneeboard::ITab>&);

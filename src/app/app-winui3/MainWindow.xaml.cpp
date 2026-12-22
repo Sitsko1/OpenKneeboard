@@ -727,6 +727,15 @@ OpenKneeboard::task<void> MainWindow::DisposeAsync() noexcept {
   }
 
   self->RemoveAllEventListeners();
+  if (
+    const auto kneeboardPage =
+      Frame().Content().try_as<OpenKneeboardApp::KneeboardPage>()) {
+    get_self<KneeboardPage>(kneeboardPage)->SaveEditedText();
+  } else if (
+    const auto appPage =
+      Frame().Content().try_as<OpenKneeboardApp::AppPage>()) {
+    get_self<AppPage>(appPage)->SaveEditedText();
+  }
   mWinEventHook.reset();
   // TODO: a lot of this should be moved to the Application class.
   dprint("Removing instance data...");
@@ -742,17 +751,23 @@ OpenKneeboard::task<void> MainWindow::DisposeAsync() noexcept {
     co_await mKneeboard->SetAppSettings(settings);
   }
 
-  dprint("Releasing kneeboard resources tied to hwnd");
-  co_await self->mKneeboard->ReleaseHwndResources();
-
-  dprint("Removing window subclass");
-  RemoveWindowSubclass(self->mHwnd, &MainWindow::SubclassProc, 0);
-
   dprint("Stopping frame loop...");
   self->mFrameLoopStopSource.request_stop();
   if (self->mFrameLoop) {
     co_await std::move(self->mFrameLoop).value();
   }
+
+  // The frame loop won't get to these anymore, and they can be changes to the
+  // settings
+  dprint("Finishing queued events...");
+  co_await self->mKneeboard->FlushOrderedEventQueue(
+    std::chrono::steady_clock::time_point::max());
+
+  dprint("Releasing kneeboard resources tied to hwnd");
+  co_await self->mKneeboard->ReleaseHwndResources();
+
+  dprint("Removing window subclass");
+  RemoveWindowSubclass(self->mHwnd, &MainWindow::SubclassProc, 0);
 
   dprint("Stopping event system...");
   {

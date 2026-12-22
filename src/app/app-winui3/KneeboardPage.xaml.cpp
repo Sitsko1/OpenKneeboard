@@ -187,7 +187,11 @@ void KneeboardPage::OnNavigatedTo(const Navigation::NavigationEventArgs& args) {
 
 void KneeboardPage::OnNavigatedFrom(const Navigation::NavigationEventArgs&) {
   this->RemoveAllEventListeners();
-  // Fields save when they lose the focus, which can be too late
+  this->SaveEditedText();
+  mHasLeft = true;
+}
+
+void KneeboardPage::SaveEditedText() {
   for (const auto& field: mFields) {
     const auto text = GetUnsavedText(field.mBox);
     const auto value = text ? field.mParse(*text) : std::nullopt;
@@ -196,7 +200,6 @@ void KneeboardPage::OnNavigatedFrom(const Navigation::NavigationEventArgs&) {
         [set = field.mSet, value = *value](auto& vr) { set(vr, value); });
     }
   }
-  mHasLeft = true;
 }
 
 void KneeboardPage::OnSizeChanged(
@@ -451,11 +454,13 @@ void KneeboardPage::RefreshVR(
     if (GetUnsavedText(field.mBox)) {
       continue;
     }
-    // Rounded, as it's read back when the user leaves the field without
-    // changing it
-    const double value = settings
-      ? field.mParse(field.mFormat(field.mGet(*settings))).value()
-      : std::numeric_limits<double>::quiet_NaN();
+    double value = std::numeric_limits<double>::quiet_NaN();
+    if (settings) {
+      // Rounded, as it's read back when the user leaves the field without
+      // changing it. Values that are too large to read back stay as they are.
+      const auto stored = field.mGet(*settings);
+      value = field.mParse(field.mFormat(stored)).value_or(stored);
+    }
     if (value != field.mBox.Value()) {
       field.mBox.Value(value);
     }
