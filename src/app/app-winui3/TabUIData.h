@@ -53,12 +53,6 @@ struct TabUIData : TabUIDataT<TabUIData>,
   hstring Title() const;
   void Title(hstring);
 
-  bool HasDebugInformation() const;
-  hstring DebugInformation() const;
-
-  hstring Problem() const;
-  bool HasProblem() const;
-
  protected:
   std::weak_ptr<OpenKneeboard::ITab> mTab;
 };

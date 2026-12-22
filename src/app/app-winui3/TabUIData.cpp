@@ -19,7 +19,6 @@
 
 #include <OpenKneeboard/BrowserTab.hpp>
 #include <OpenKneeboard/DCSRadioLogTab.hpp>
-#include <OpenKneeboard/IHasDebugInformation.hpp>
 #include <OpenKneeboard/ITab.hpp>
 #include <OpenKneeboard/KneeboardState.hpp>
 #include <OpenKneeboard/PluginTab.hpp>
@@ -74,34 +73,6 @@ void TabUIData::Title(hstring title) {
   tab->SetTitle(to_string(title));
 }
 
-bool TabUIData::HasDebugInformation() const {
-  const auto tab = mTab.lock();
-  return tab && std::dynamic_pointer_cast<IHasDebugInformation>(tab);
-}
-
-hstring TabUIData::DebugInformation() const {
-  const auto tab = mTab.lock();
-  if (!tab) {
-    return {};
-  }
-  const auto hdi = std::dynamic_pointer_cast<IHasDebugInformation>(tab);
-  if (!hdi) {
-    return {};
-  }
-  return winrt::to_hstring(hdi->GetDebugInformation());
-}
-
-hstring TabUIData::Problem() const {
-  const auto tab = std::dynamic_pointer_cast<PluginTab>(mTab.lock());
-  if (tab && tab->IsPluginMissing()) {
-    return to_hstring(
-      _("Plugin not installed. Reinstall the plugin, or remove this tab."));
-  }
-  return {};
-}
-
-bool TabUIData::HasProblem() const { return !Problem().empty(); }
-
 uint64_t TabUIData::InstanceID() const {
   const auto tab = mTab.lock();
   if (!tab) {
@@ -136,21 +107,6 @@ void TabUIData::InstanceID(uint64_t value) {
     strongThis->mPropertyChangedEvent(
       *strongThis, PropertyChangedEventArgs(L"Title"));
   });
-
-  const auto hdi = std::dynamic_pointer_cast<IHasDebugInformation>(tab);
-  if (!hdi) {
-    return;
-  }
-
-  AddEventListener(
-    hdi->evDebugInformationHasChanged, [weakThis = get_weak()]() {
-      auto self = weakThis.get();
-      if (!self) {
-        return;
-      }
-      self->mPropertyChangedEvent(
-        *self, PropertyChangedEventArgs(L"DebugInformation"));
-    });
 }
 
 bool BrowserTabUIData::IsSimHubIntegrationEnabled() const {
