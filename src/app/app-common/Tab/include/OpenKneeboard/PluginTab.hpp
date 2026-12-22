@@ -89,6 +89,7 @@ class PluginTab final : public TabBase,
   std::shared_ptr<IPageSource> mDelegate;
 
   std::optional<Plugin::TabType> mTabType;
+  uint64_t mLoadCount {};
 
   // Set only for a loaded plugin with a component (not `v1.json`).
   std::string mPluginID;

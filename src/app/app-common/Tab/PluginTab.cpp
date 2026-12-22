@@ -85,10 +85,16 @@ task<void> PluginTab::Reload() {
 }
 
 task<void> PluginTab::Load() {
+  // Everything has to be from the same version of the plugin, so if another
+  // load starts during a wait, this one leaves the rest to it.
+  const auto load = ++mLoadCount;
   const auto disposable =
     std::dynamic_pointer_cast<IHasDisposeAsync>(mDelegate);
   if (disposable) {
     co_await disposable->DisposeAsync();
+    if (load != mLoadCount) {
+      co_return;
+    }
   }
 
   mState = State::Uninit;
@@ -109,6 +115,9 @@ task<void> PluginTab::Load() {
     }
   }
   co_await this->SetDelegates({});
+  if (load != mLoadCount) {
+    co_return;
+  }
 
   if (!mTabType) {
     mState = State::PluginNotFound;
@@ -155,9 +164,16 @@ task<void> PluginTab::Load() {
         settings.mPluginID = plugin.mID;
       }
 
-      mDelegate = co_await ChromiumPageSource::Create(
+      const auto delegate = co_await ChromiumPageSource::Create(
         mDXResources, mKneeboard, WebPageSourceKind::Plugin, settings);
+      if (load != mLoadCount) {
+        co_return;
+      }
+      mDelegate = delegate;
       co_await this->SetDelegates({mDelegate});
+      if (load != mLoadCount) {
+        co_return;
+      }
       mState = State::OK;
       if (plugin.HasComponent()) {
         mPluginID = plugin.mID;
