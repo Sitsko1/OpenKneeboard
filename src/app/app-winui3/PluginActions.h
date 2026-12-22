@@ -61,7 +61,8 @@ task<bool> RestoreDefaultApps(
   winrt::Microsoft::UI::Xaml::XamlRoot,
   audited_ptr<KneeboardState>);
 
-/// From `mRemovedApps`. The entry stays there unless the app is back.
+/// From `mRemovedApps`. The entry stays there unless the app is back and
+/// saved.
 task<bool> RestoreApp(audited_ptr<KneeboardState>, winrt::guid app);
 /// `RestoreApp` for each, and says so if it doesn't work.
 task<void> RestoreApps(

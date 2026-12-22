@@ -9,6 +9,7 @@
 #include <OpenKneeboard/KneeboardApps.hpp>
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace OpenKneeboard {
@@ -36,5 +37,10 @@ std::string RemoveAppText(
 std::string UninstallPluginText(
   const std::vector<std::string>& apps,
   const std::vector<std::string>& kneeboards);
+
+/// The offer to restore a plugin's apps after it's installed again.
+std::string RestorePluginAppsText(
+  std::string_view plugin,
+  const std::vector<std::string>& apps);
 
 }// namespace OpenKneeboard

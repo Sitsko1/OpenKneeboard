@@ -231,13 +231,18 @@ TEST(KneeboardApps, AppToRestore) {
   EXPECT_EQ(*own, Tab(B, "kept"));
 }
 
-TEST(KneeboardApps, OwnVersions) {
-  const auto parent = nlohmann::json::array({Tab(A), Tab(B)});
-  EXPECT_FALSE(HasOwnVersions(parent, parent));
-  EXPECT_FALSE(HasOwnVersions(nlohmann::json::array({Tab(C)}), parent));
-  EXPECT_TRUE(
-    HasOwnVersions(nlohmann::json::array({Tab(A), Tab(B, "own")}), parent));
-  EXPECT_FALSE(HasOwnVersions(parent, nullptr));
+TEST(KneeboardApps, SavedAppTitle) {
+  EXPECT_EQ(GetSavedAppTitle({{"Title", "Map"}}), "Map");
+  for (const nlohmann::json& it: {
+         nlohmann::json {{"Title", 3}},
+         nlohmann::json {{"Title", nullptr}},
+         nlohmann::json {{"Title", ""}},
+         nlohmann::json::object(),
+         nlohmann::json("text"),
+         nlohmann::json(),
+       }) {
+    EXPECT_EQ(GetSavedAppTitle(it), "Untitled");
+  }
 }
 
 TEST(KneeboardApps, RemovedPluginApps) {

@@ -120,6 +120,15 @@ winrt::guid GetSavedAppID(const nlohmann::json& tab) {
   }
 }
 
+std::string GetSavedAppTitle(const nlohmann::json& tab) {
+  if (tab.is_object() && tab.contains("Title") && tab.at("Title").is_string()) {
+    if (auto title = tab.at("Title").get<std::string>(); !title.empty()) {
+      return title;
+    }
+  }
+  return _("Untitled");
+}
+
 KneeboardAppList GetAppList(
   const KneeboardAppsSettings& apps,
   const winrt::guid& kneeboard) {
@@ -244,15 +253,6 @@ std::optional<nlohmann::json> GetAppToRestore(
     SetNewID(removed);
   }
   return removed;
-}
-
-bool HasOwnVersions(
-  const nlohmann::json& tabs,
-  const nlohmann::json& parentTabs) {
-  return std::ranges::any_of(tabs, [&](const auto& tab) {
-    const auto parent = FindSavedApp(parentTabs, GetSavedAppID(tab));
-    return parent && *parent != tab;
-  });
 }
 
 std::vector<nlohmann::json> GetRemovedPluginApps(

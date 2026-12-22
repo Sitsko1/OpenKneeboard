@@ -79,4 +79,24 @@ std::string UninstallPluginText(
                        : std::format(_("on {}"), JoinNames(kneeboards)));
 }
 
+std::string RestorePluginAppsText(
+  std::string_view plugin,
+  const std::vector<std::string>& apps) {
+  const auto names = JoinNames(apps);
+  if (apps.size() == 1) {
+    return std::format(
+      _("The plugin '{}' is now installed. You kept the settings of its app "
+        "{}. Do you want to restore the app, with its bookmarks and places on "
+        "kneeboards?"),
+      plugin,
+      names);
+  }
+  return std::format(
+    _("The plugin '{}' is now installed. You kept the settings of its apps "
+      "{}. Do you want to restore the apps, with their bookmarks and places on "
+      "kneeboards?"),
+    plugin,
+    names);
+}
+
 }// namespace OpenKneeboard

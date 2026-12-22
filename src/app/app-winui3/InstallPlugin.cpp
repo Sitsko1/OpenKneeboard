@@ -650,25 +650,17 @@ static task<void> InstallPlugin(
       plugin.mTabTypes | std::views::transform(&Plugin::TabType::mID)
         | std::ranges::to<std::vector>());
     !removed.empty()) {
-    const auto names =
-      JoinNames(removed | std::views::transform([](const auto& app) {
-                  return app.value("Title", std::string {});
-                })
-                | std::ranges::to<std::vector>());
+    const auto names = removed | std::views::transform(&GetSavedAppTitle)
+      | std::ranges::to<std::vector>();
     TextBlock text;
     text.TextWrapping(TextWrapping::Wrap);
-    text.Text(to_hstring(
-      std::format(
-        _("The plugin '{}' is now installed. You kept the settings of {} when "
-          "you removed it. Do you want to restore it with its bookmarks and "
-          "places on kneeboards?"),
-        displayName,
-        names)));
+    text.Text(to_hstring(RestorePluginAppsText(displayName, names)));
     ContentDialog dialog;
     dialog.XamlRoot(xamlRoot);
     dialog.Title(winrt::box_value(to_hstring(_(L"Plugin Installed"))));
     dialog.Content(text);
-    dialog.PrimaryButtonText(to_hstring(std::format(_("Restore {}"), names)));
+    dialog.PrimaryButtonText(
+      to_hstring(std::format(_("Restore {}"), JoinNames(names))));
     dialog.CloseButtonText(_(L"Close"));
     dialog.DefaultButton(ContentDialogButton::Primary);
     if (co_await dialog.ShowAsync() == ContentDialogResult::Primary) {

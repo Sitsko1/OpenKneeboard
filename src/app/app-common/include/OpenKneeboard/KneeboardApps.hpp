@@ -12,6 +12,7 @@
 
 #include <optional>
 #include <set>
+#include <string>
 #include <vector>
 
 namespace OpenKneeboard {
@@ -83,6 +84,9 @@ void RemoveAppFromKneeboards(Kneeboards&, const winrt::guid& app);
 /// one, so a hand-edited file can't throw.
 winrt::guid GetSavedAppID(const nlohmann::json& tab);
 
+/// The title of such an entry. "Untitled" if it has no usable one.
+std::string GetSavedAppTitle(const nlohmann::json& tab);
+
 /// Settings kept: stores the entry. Its places in lists stay, and are skipped
 /// until it's restored. The same entry isn't stored twice; a different one with
 /// the same ID gets a new ID, so neither is lost.
@@ -99,11 +103,6 @@ void SeparateRemovedApps(Kneeboards&, const nlohmann::json& tabs);
 std::optional<nlohmann::json> GetAppToRestore(
   nlohmann::json removed,
   const nlohmann::json& tabs);
-
-/// Whether an app is in both, but with other settings, bookmarks or name.
-bool HasOwnVersions(
-  const nlohmann::json& tabs,
-  const nlohmann::json& parentTabs);
 
 /// The removed apps that are one of these plugin tab types.
 std::vector<nlohmann::json> GetRemovedPluginApps(

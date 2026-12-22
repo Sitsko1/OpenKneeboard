@@ -384,7 +384,7 @@ MenuFlyoutSubItem MakeRemovedAppsMenu(
       continue;
     }
     MenuFlyoutSubItem item;
-    item.Text(winrt::to_hstring(app.value("Title", std::string {})));
+    item.Text(winrt::to_hstring(GetSavedAppTitle(app)));
     item.Items().Append(MakeItem(
       _("Restore"), "\ue7a7", [ctx, id]() { RunRestoreApp(ctx, id); }));
     item.Items().Append(

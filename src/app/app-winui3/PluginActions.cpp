@@ -85,6 +85,14 @@ Settings LoadSavedSettings(KneeboardState* kneeboard) {
   return Settings::Load(profiles.mDefaultProfile, profiles.mActiveProfile);
 }
 
+/// Saving doesn't report failures, so this reads the file back.
+bool AreSaved(KneeboardState* kneeboard, const Guids& apps) {
+  const auto saved = LoadSavedSettings(kneeboard).mTabs;
+  return std::ranges::all_of(apps, [&](const auto& app) {
+    return std::ranges::contains(saved, app, &GetSavedAppID);
+  });
+}
+
 ContentDialog MakeDialog(
   const XamlRoot& xamlRoot,
   std::string_view title,
@@ -108,18 +116,36 @@ ShowMessage(XamlRoot xamlRoot, std::string title, std::string message) {
   co_await dialog.ShowAsync();
 }
 
+task<void> ShowSomethingChanged(XamlRoot xamlRoot) {
+  co_await ShowMessage(
+    xamlRoot,
+    _("Nothing was removed"),
+    _("Nothing was removed because your apps or profile changed. Try again."));
+}
+
+std::string CheckFolderText() {
+  return std::format(
+    _("Check that OpenKneeboard can write to '{}', then try again."),
+    to_utf8(Filesystem::GetSettingsDirectory().wstring()));
+}
+
 /// Stores the apps' settings as removed apps. If this returns false, the apps
 /// must stay, as removing them would lose their settings.
 task<bool> KeepSettings(
   XamlRoot xamlRoot,
   audited_ptr<KneeboardState> kneeboard,
-  std::vector<nlohmann::json> entries) {
+  std::vector<nlohmann::json> entries,
+  const winrt::guid profile) {
   const auto before = kneeboard->GetKneeboards();
   auto kneeboards = before;
   for (const auto& entry: entries) {
     KeepRemovedApp(kneeboards, entry);
   }
   co_await kneeboard->SetKneeboards(kneeboards);
+  if (GetActiveProfile(kneeboard.get()) != profile) {
+    co_await ShowSomethingChanged(xamlRoot);
+    co_return false;
+  }
 
   // Saving doesn't report failures, so read them back
   const auto saved =
@@ -133,26 +159,29 @@ task<bool> KeepSettings(
   co_await ShowMessage(
     xamlRoot,
     _("Nothing was removed"),
-    std::format(
-      _("OpenKneeboard couldn't save the settings you want to keep. Check that "
-        "it can write to '{}', then try again."),
-      to_utf8(Filesystem::GetSettingsDirectory().wstring())));
+    _("OpenKneeboard couldn't save the settings you want to keep. ")
+      + CheckFolderText());
   co_return false;
 }
 
+/// `profile` is the one the user was asked about.
 task<bool> RemoveApps(
   XamlRoot xamlRoot,
   audited_ptr<KneeboardState> kneeboard,
   Tabs apps,
-  RemoveChoice choice) {
+  RemoveChoice choice,
+  const winrt::guid profile) {
+  if (choice == RemoveChoice::Cancel) {
+    co_return false;
+  }
   const auto tabsList = kneeboard->GetTabsList();
   auto tabs = tabsList->GetTabs();
-  // They're gone if the profile was switched while a dialog was open
   if (
-    choice == RemoveChoice::Cancel
+    GetActiveProfile(kneeboard.get()) != profile
     || !std::ranges::all_of(apps, [&](const auto& app) {
          return std::ranges::contains(tabs, app);
        })) {
+    co_await ShowSomethingChanged(xamlRoot);
     co_return false;
   }
 
@@ -163,12 +192,12 @@ task<bool> RemoveApps(
                      return tabsList->GetTabSettings(app);
                    })
       | std::ranges::to<std::vector>();
-    if (!co_await KeepSettings(xamlRoot, kneeboard, std::move(entries))) {
+    if (!co_await KeepSettings(
+          xamlRoot, kneeboard, std::move(entries), profile)) {
       co_return false;
     }
   }
 
-  const auto profile = GetActiveProfile(kneeboard.get());
   std::erase_if(
     tabs, [&](const auto& tab) { return std::ranges::contains(apps, tab); });
   co_await tabsList->SetTabs(tabs);
@@ -253,6 +282,7 @@ task<bool> RemoveApp(
   const auto hasOriginalFile = std::dynamic_pointer_cast<SingleFileTab>(tab)
     || std::dynamic_pointer_cast<FolderTab>(tab)
     || std::dynamic_pointer_cast<EndlessNotebookTab>(tab);
+  const auto profile = GetActiveProfile(kneeboard.get());
   const auto choice = co_await AskHowToRemove(
     xamlRoot,
     std::format(_("Remove {}?"), tab->GetTitle()),
@@ -262,7 +292,7 @@ task<bool> RemoveApp(
         {tab->GetPersistentID()},
         GetIDs(kneeboard->GetTabsList()->GetTabs())),
       hasOriginalFile));
-  co_return co_await RemoveApps(xamlRoot, kneeboard, {tab}, choice);
+  co_return co_await RemoveApps(xamlRoot, kneeboard, {tab}, choice, profile);
 }
 
 task<bool> UninstallPlugin(
@@ -304,11 +334,13 @@ task<bool> UninstallPlugin(
   if (
     GetActiveProfile(kneeboard.get()) != profile
     || GetPluginTabs(kneeboard.get(), plugin) != apps) {
+    co_await ShowSomethingChanged(xamlRoot);
     co_return false;
   }
   // Before the plugin goes: its apps lose their pages with it
   if (
-    !apps.empty() && !co_await RemoveApps(xamlRoot, kneeboard, apps, choice)) {
+    !apps.empty()
+    && !co_await RemoveApps(xamlRoot, kneeboard, apps, choice, profile)) {
     co_return false;
   }
 
@@ -348,26 +380,24 @@ task<bool> RestoreDefaultApps(
   const auto profiles = kneeboard->GetProfileSettings();
   const auto isDefault = profiles.mActiveProfile == profiles.mDefaultProfile;
 
-  std::string message = isDefault
+  const std::string message = isDefault
     ? _("This replaces all apps in this profile with the ones OpenKneeboard "
         "starts with. Kneeboards left without apps will show all of them.")
     : _("This replaces this profile's apps with the ones in Default. "
         "Kneeboards left without apps will show all of them.");
-  if (
-    !isDefault
-    && HasOwnVersions(
-      tabsList->GetSettings(),
-      Settings::Load(profiles.mDefaultProfile, profiles.mDefaultProfile)
-        .mTabs)) {
-    message +=
-      _(" If you keep settings, your own versions of these apps go to Removed "
-        "apps.");
-  }
   const auto choice = co_await AskHowToRemove(
-    xamlRoot, _("Restore default apps?"), message, _("Replace"));
-  if (
-    choice == RemoveChoice::Cancel
-    || GetActiveProfile(kneeboard.get()) != profiles.mActiveProfile) {
+    xamlRoot,
+    _("Restore default apps?"),
+    message
+      + _(
+        " Apps that don't come back unchanged go to Removed apps if you keep "
+        "settings, and are deleted if you don't."),
+    _("Replace"));
+  if (choice == RemoveChoice::Cancel) {
+    co_return false;
+  }
+  if (GetActiveProfile(kneeboard.get()) != profiles.mActiveProfile) {
+    co_await ShowSomethingChanged(xamlRoot);
     co_return false;
   }
 
@@ -376,7 +406,8 @@ task<bool> RestoreDefaultApps(
     if (!co_await KeepSettings(
           xamlRoot,
           kneeboard,
-          tabsList->GetSettings().get<std::vector<nlohmann::json>>())) {
+          tabsList->GetSettings().get<std::vector<nlohmann::json>>(),
+          profiles.mActiveProfile)) {
       co_return false;
     }
   }
@@ -402,6 +433,7 @@ task<bool> RestoreApp(
     co_return false;
   }
 
+  auto restored = app;
   if (const auto entry = GetAppToRestore(*removed, tabsList->GetSettings())) {
     std::shared_ptr<ITab> tab;
     try {
@@ -418,12 +450,13 @@ task<bool> RestoreApp(
     auto tabs = tabsList->GetTabs();
     tabs.push_back(tab);
     co_await tabsList->SetTabs(tabs);
-
-    // Saving doesn't report failures, so read it back
-    const auto saved = LoadSavedSettings(kneeboard.get()).mTabs;
-    if (!std::ranges::contains(saved, tab->GetPersistentID(), &GetSavedAppID)) {
-      co_return true;
-    }
+    restored = tab->GetPersistentID();
+  } else {
+    // Already back, but perhaps that couldn't be saved. This tries it again.
+    co_await kneeboard->SetKneeboards(kneeboard->GetKneeboards());
+  }
+  if (!AreSaved(kneeboard.get(), {restored})) {
+    co_return false;
   }
   co_await kneeboard->SetKneeboards(kneeboards);
   co_return true;
@@ -437,12 +470,22 @@ task<void> RestoreApps(
   for (const auto& app: apps) {
     restored &= co_await RestoreApp(kneeboard, app);
   }
-  if (!restored) {
+  if (restored) {
+    co_return;
+  }
+  if (AreSaved(kneeboard.get(), GetIDs(kneeboard->GetTabsList()->GetTabs()))) {
     co_await ShowMessage(
       xamlRoot,
       _("Couldn't restore everything"),
       _("What couldn't be restored is still in Removed apps, with its "
         "settings."));
+  } else {
+    co_await ShowMessage(
+      xamlRoot,
+      _("Couldn't save what you restored"),
+      _("Restored apps will be gone after a restart, but their settings stay "
+        "in Removed apps. ")
+        + CheckFolderText());
   }
 }
 
@@ -455,24 +498,36 @@ task<bool> DeleteRemovedApp(
   if (!removed) {
     co_return false;
   }
+  // The places belong to an app in the profile, if it has the same ID
+  const auto isInProfile = [&]() {
+    return std::ranges::contains(
+      GetIDs(kneeboard->GetTabsList()->GetTabs()), app);
+  };
+  const auto keepPlaces = isInProfile();
+  const auto profile = GetActiveProfile(kneeboard.get());
   auto dialog = MakeDialog(
     xamlRoot,
-    std::format(
-      _("Delete the settings of {}?"), removed->value("Title", std::string {})),
-    _("This deletes its settings, bookmarks and places on kneeboards. You "
-      "can't undo this."));
+    std::format(_("Delete the settings of {}?"), GetSavedAppTitle(*removed)),
+    keepPlaces
+      ? _("This deletes its kept settings and bookmarks. The same app in "
+          "this profile stays, with its places on kneeboards. You can't undo "
+          "this.")
+      : _("This deletes its settings, bookmarks and places on kneeboards. You "
+          "can't undo this."));
   dialog.PrimaryButtonText(_(L"Delete settings"));
   if (co_await dialog.ShowAsync() != ContentDialogResult::Primary) {
     co_return false;
   }
 
   kneeboards = kneeboard->GetKneeboards();
-  if (TakeRemovedApp(kneeboards, app) != removed) {
+  if (
+    GetActiveProfile(kneeboard.get()) != profile
+    || TakeRemovedApp(kneeboards, app) != removed
+    || isInProfile() != keepPlaces) {
+    co_await ShowSomethingChanged(xamlRoot);
     co_return false;
   }
-  // The places belong to an app in the profile, if it has the same ID
-  if (!std::ranges::contains(
-        GetIDs(kneeboard->GetTabsList()->GetTabs()), app)) {
+  if (!keepPlaces) {
     RemoveAppFromKneeboards(kneeboards, app);
   }
   co_await kneeboard->SetKneeboards(kneeboards);

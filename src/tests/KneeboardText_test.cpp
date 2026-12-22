@@ -81,3 +81,16 @@ TEST(KneeboardText, UninstallPlugin) {
       .starts_with(
         "This removes Map from this profile (not on any kneeboard). "));
 }
+
+TEST(KneeboardText, RestorePluginApps) {
+  EXPECT_EQ(
+    RestorePluginAppsText("Tools", {"Map"}),
+    "The plugin 'Tools' is now installed. You kept the settings of its app "
+    "Map. Do you want to restore the app, with its bookmarks and places on "
+    "kneeboards?");
+  EXPECT_EQ(
+    RestorePluginAppsText("Tools", {"Map", "Log"}),
+    "The plugin 'Tools' is now installed. You kept the settings of its apps "
+    "Map and Log. Do you want to restore the apps, with their bookmarks and "
+    "places on kneeboards?");
+}
