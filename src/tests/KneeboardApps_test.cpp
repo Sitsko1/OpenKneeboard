@@ -365,3 +365,30 @@ TEST(KneeboardApps, PlaceByAReferenceIntoAList) {
   EXPECT_EQ(List(k, K1), (Guids {B}));
   EXPECT_EQ(List(k, K2), (Guids {A}));
 }
+
+TEST(KneeboardApps, DefaultProfileSavesOnlyWhenThereIsSomethingToSay) {
+  const auto tabs = nlohmann::json::array({Tab(A)});
+  EXPECT_FALSE(ShouldSaveKneeboardApps(true, {}, {}, tabs, {}));
+  EXPECT_TRUE(ShouldSaveKneeboardApps(
+    true, {.mKneeboards = {{.mID = K1}}}, {}, tabs, {}));
+  EXPECT_TRUE(
+    ShouldSaveKneeboardApps(true, {.mRemovedApps = {Tab(B)}}, {}, tabs, {}));
+}
+
+TEST(KneeboardApps, SharingProfileGetsNoFileOfItsOwn) {
+  const KneeboardAppsSettings lists {.mKneeboards = {{K1, false, {A}}}};
+  const auto tabs = nlohmann::json::array({Tab(A)});
+  const auto otherTabs = nlohmann::json::array({Tab(B)});
+  EXPECT_FALSE(ShouldSaveKneeboardApps(false, lists, lists, tabs, tabs));
+  EXPECT_TRUE(ShouldSaveKneeboardApps(false, {}, lists, tabs, tabs));
+  // Its own apps: the file is what keeps it from looking like it has no lists
+  EXPECT_TRUE(ShouldSaveKneeboardApps(false, lists, lists, otherTabs, tabs));
+}
+
+TEST(KneeboardApps, SavedChangesKeepTheAppBeingShown) {
+  EXPECT_TRUE(ShouldShowDefaultApp(A, std::nullopt, false)) << "new kneeboard";
+  EXPECT_FALSE(ShouldShowDefaultApp(A, A, true)) << "moved";
+  EXPECT_TRUE(ShouldShowDefaultApp(B, A, true)) << "new default app";
+  EXPECT_TRUE(ShouldShowDefaultApp(A, A, false)) << "shown app was removed";
+  EXPECT_FALSE(ShouldShowDefaultApp({}, A, false)) << "no default app";
+}

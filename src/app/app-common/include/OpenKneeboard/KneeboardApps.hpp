@@ -114,6 +114,23 @@ bool ShouldInheritKneeboardApps(
   const nlohmann::json& tabs,
   const nlohmann::json& parentTabs);
 
+/// Whether the profile needs its own KneeboardApps.json. Otherwise it follows
+/// its parent; the default profile has none, and an empty file says nothing.
+bool ShouldSaveKneeboardApps(
+  bool isDefaultProfile,
+  const KneeboardAppsSettings&,
+  const KneeboardAppsSettings& parentApps,
+  const nlohmann::json& tabs,
+  const nlohmann::json& parentTabs);
+
+/// Whether applying settings switches a kneeboard to its default app.
+/// `lastApplied` is nullopt for a new kneeboard. Without a reason to switch,
+/// the user keeps the app they are looking at.
+bool ShouldShowDefaultApp(
+  const winrt::guid& defaultApp,
+  const std::optional<winrt::guid>& lastApplied,
+  bool shownAppStays);
+
 OPENKNEEBOARD_DECLARE_SPARSE_JSON(KneeboardAppsSettings);
 
 }// namespace OpenKneeboard

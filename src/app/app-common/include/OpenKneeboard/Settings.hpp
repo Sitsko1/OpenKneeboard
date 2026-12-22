@@ -9,6 +9,7 @@
 #include <OpenKneeboard/AppSettings.hpp>
 #include <OpenKneeboard/DirectInputSettings.hpp>
 #include <OpenKneeboard/DoodleSettings.hpp>
+#include <OpenKneeboard/KneeboardApps.hpp>
 #include <OpenKneeboard/TabletSettings.hpp>
 #include <OpenKneeboard/TextSettings.hpp>
 #include <OpenKneeboard/UISettings.hpp>
@@ -24,6 +25,7 @@ namespace OpenKneeboard {
 #define OPENKNEEBOARD_PER_PROFILE_SETTINGS_SECTIONS \
   IT(DirectInputSettings, DirectInput) \
   IT(DoodleSettings, Doodles) \
+  IT(KneeboardAppsSettings, KneeboardApps) \
   IT(TextSettings, Text) \
   IT(TabletSettings, TabletInput) \
   IT(nlohmann::json, Tabs) \

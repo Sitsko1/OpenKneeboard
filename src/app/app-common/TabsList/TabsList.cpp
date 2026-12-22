@@ -253,7 +253,9 @@ task<void> TabsList::SetTabs(std::vector<std::shared_ptr<ITab>> tabs) {
   }
 
   {
-    const auto oldTabs = std::exchange(mTabs, {});
+    // Not empty while waiting: saving or moving a kneeboard then would lose
+    // the apps
+    const auto oldTabs = std::exchange(mTabs, tabs);
     std::vector<task<void>> disposers;
     for (auto tab: oldTabs) {
       if (!std::ranges::contains(tabs, tab->GetRuntimeID(), [](auto it) {
@@ -269,7 +271,6 @@ task<void> TabsList::SetTabs(std::vector<std::shared_ptr<ITab>> tabs) {
     }
   }
 
-  mTabs = tabs;
   for (auto token: mTabEvents) {
     RemoveEventListener(token);
   }

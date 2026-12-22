@@ -50,6 +50,7 @@ add_executable(
   # which drags in the Windows App SDK, CEF, and more.
   ../app/app-common/AppSettings.cpp
   ../app/app-common/KneeboardApps.cpp
+  ../app/app-common/NewInstallation.cpp
   ../app/app-common/Plugin.cpp
   ../app/app-common/PluginApproval.cpp
   ../app/app-common/PluginBackendReply.cpp

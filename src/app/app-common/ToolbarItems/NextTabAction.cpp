@@ -20,13 +20,19 @@ NextTabAction::NextTabAction(
   AddEventListener(
     kneeboardView->evCurrentTabChangedEvent, this->evStateChangedEvent);
   AddEventListener(
+    kneeboardView->evTabsChangedEvent, this->evStateChangedEvent);
+  AddEventListener(
     kneeboardState->evSettingsChangedEvent, this->evStateChangedEvent);
 }
 
 NextTabAction::~NextTabAction() { this->RemoveAllEventListeners(); }
 
 bool NextTabAction::IsEnabled() const {
-  const auto count = mKneeboardState->GetTabsList()->GetTabs().size();
+  auto kbv = mKneeboardView.lock();
+  if (!kbv) {
+    return false;
+  }
+  const auto count = kbv->GetRootTabs().size();
 
   if (count < 2) {
     return false;
@@ -36,8 +42,7 @@ bool NextTabAction::IsEnabled() const {
     return true;
   }
 
-  auto kbv = mKneeboardView.lock();
-  return kbv && ((kbv->GetTabIndex() + 1) < count);
+  return (kbv->GetTabIndex() + 1) < count;
 }
 
 task<void> NextTabAction::Execute() {

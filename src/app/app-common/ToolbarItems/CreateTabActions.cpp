@@ -78,7 +78,7 @@ InGameActions InGameActions::Create(
           _("More"),
           Items {
             std::make_shared<SwitchProfileFlyout>(kneeboardState),
-            std::make_shared<SwitchTabFlyout>(kneeboardState, kneeboardView),
+            std::make_shared<SwitchTabFlyout>(kneeboardView),
             std::make_shared<ToolbarSeparator>(),
             CreateClearNotesItem(kneeboardState, kneeboardView, tabView),
             CreateReloadItem(kneeboardState, kneeboardView, tabView),

@@ -347,15 +347,16 @@ PreferredSize KneeboardView::GetPreferredSize() const {
 
 void KneeboardView::PostCursorEvent(const CursorEvent& ev) {
   mThreadGuard.CheckThread();
-  if (!mCurrentTabView) {
-    return;
-  }
 
   if (ev.mTouchState == CursorTouchState::NotNearSurface) {
     mCursorCanvasPoint.reset();
   } else {
     mMostRecentCursorCanvasPoint = {ev.mX, ev.mY};
     mCursorCanvasPoint = {ev.mX, ev.mY};
+  }
+
+  if (!mCurrentTabView) {
+    return;
   }
 
   auto [first, rest] = this->GetUILayers();
@@ -383,7 +384,7 @@ task<void> KneeboardView::RenderWithChrome(
   if (!mCurrentTabView) {
     auto d2d = rt->d2d();
     d2d->FillRectangle(rect, mErrorBackgroundBrush.get());
-    mErrorRenderer->Render(d2d, _("No Tabs"), rect);
+    mErrorRenderer->Render(d2d, _("No apps. Add some in OpenKneeboard."), rect);
     co_return;
   }
 
@@ -444,6 +445,9 @@ task<void> KneeboardView::PostUserAction(UserAction action) {
     case UserAction::NEXT_PAGE:
     case UserAction::TOGGLE_BOOKMARK:
     case UserAction::PREVIOUS_PAGE:
+      if (!mCurrentTabView) {
+        co_return;
+      }
       if (
         auto handler = UserActionHandler::Create(
           mKneeboard, shared_from_this(), this->GetCurrentTabView(), action)) {
@@ -536,6 +540,9 @@ bool KneeboardView::CurrentPageHasBookmark() const {
 
 void KneeboardView::RemoveBookmarkForCurrentPage() {
   auto view = this->GetCurrentTabView();
+  if (!view) {
+    return;
+  }
   auto tab = view->GetRootTab().lock();
   auto page = view->GetPageID();
 
@@ -561,6 +568,9 @@ std::optional<Bookmark> KneeboardView::AddBookmarkForCurrentPage() {
   std::unique_lock lock(*mKneeboard);
 
   auto view = this->GetCurrentTabView();
+  if (!view) {
+    return {};
+  }
   if (view->GetTabMode() != TabMode::Normal) {
     OPENKNEEBOARD_BREAK;
     return {};
@@ -704,6 +714,9 @@ void KneeboardView::SetBookmark(RelativePosition pos) {
 }
 
 std::optional<Bookmark> KneeboardView::GetBookmark(RelativePosition pos) const {
+  if (!mCurrentTabView) {
+    return {};
+  }
   const auto tab = mCurrentTabView->GetRootTab().lock();
   if (!tab) {
     return {};
@@ -813,11 +826,15 @@ void KneeboardView::SetTabViews(
     mCurrentTabView = currentView;
     evCurrentTabChangedEvent.Emit(this->GetTabIndex());
   }
+  evTabsChangedEvent.Emit();
 }
 
 void KneeboardView::PostCustomAction(
   std::string_view id,
   const nlohmann::json& arg) {
+  if (!mCurrentTabView) {
+    return;
+  }
   const auto it =
     std::dynamic_pointer_cast<PluginTab>(mCurrentTabView->GetRootTab().lock());
   if (!it) {

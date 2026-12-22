@@ -5,22 +5,18 @@
 // This program is open source; see the LICENSE file in the root of the
 // OpenKneeboard repository.
 #include <OpenKneeboard/ITab.hpp>
-#include <OpenKneeboard/KneeboardState.hpp>
 #include <OpenKneeboard/KneeboardView.hpp>
 #include <OpenKneeboard/SwitchTabAction.hpp>
 #include <OpenKneeboard/SwitchTabFlyout.hpp>
 #include <OpenKneeboard/TabView.hpp>
-#include <OpenKneeboard/TabsList.hpp>
 
 namespace OpenKneeboard {
 
 SwitchTabFlyout::SwitchTabFlyout(
-  KneeboardState* kbs,
   const std::shared_ptr<KneeboardView>& kneeboardView)
-  : mKneeboardState(kbs),
-    mKneeboardView(kneeboardView) {
+  : mKneeboardView(kneeboardView) {
   AddEventListener(
-    kbs->GetTabsList()->evTabsChangedEvent, this->evStateChangedEvent);
+    kneeboardView->evTabsChangedEvent, this->evStateChangedEvent);
 }
 
 SwitchTabFlyout::~SwitchTabFlyout() { RemoveAllEventListeners(); }
@@ -38,7 +34,7 @@ std::vector<std::shared_ptr<IToolbarItem>> SwitchTabFlyout::GetSubItems()
     return ret;
   }
 
-  for (const auto& tab: mKneeboardState->GetTabsList()->GetTabs()) {
+  for (const auto& tab: kbv->GetRootTabs()) {
     ret.push_back(std::make_shared<SwitchTabAction>(kbv, tab));
   }
   return ret;

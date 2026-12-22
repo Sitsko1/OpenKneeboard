@@ -48,15 +48,20 @@ BookmarksUILayer::BookmarksUILayer(
 
 void BookmarksUILayer::Init() {
   // Need the shared_ptr to exist first
-  AddEventListener(
-    mKneeboardView->evBookmarksChangedEvent,
-    {
-      weak_from_this(),
-      [](auto self) {
-        self->mButtons = {};
-        self->evNeedsRepaintEvent.Emit();
-      },
-    });
+  // An app's bookmarks come and go with the app
+  for (auto event:
+       {&mKneeboardView->evBookmarksChangedEvent,
+        &mKneeboardView->evTabsChangedEvent}) {
+    AddEventListener(
+      *event,
+      {
+        weak_from_this(),
+        [](auto self) {
+          self->mButtons = {};
+          self->evNeedsRepaintEvent.Emit();
+        },
+      });
+  }
 }
 
 BookmarksUILayer::~BookmarksUILayer() { this->RemoveAllEventListeners(); }
@@ -199,7 +204,8 @@ task<void> BookmarksUILayer::Render(
 
   size_t buttonNumber = 0;
   const auto currentTabView = mKneeboardView->GetCurrentTabView();
-  const auto currentTab = currentTabView->GetTab().lock();
+  const auto currentTab =
+    currentTabView ? currentTabView->GetTab().lock() : nullptr;
   if (!currentTab) {
     co_return;
   }
@@ -296,13 +302,8 @@ BookmarksUILayer::Buttons BookmarksUILayer::LayoutButtons() {
 }
 
 void BookmarksUILayer::OnClick(const Button& button) {
-  const auto tab = mKneeboardView->GetCurrentTabView()->GetRootTab().lock();
-  if ((!tab) || (tab->GetRuntimeID() != button.mBookmark.mTabID)) {
-    mKneeboardView->SetCurrentTabByRuntimeID(button.mBookmark.mTabID);
-  }
-  auto tabView = mKneeboardView->GetCurrentTabView();
-  tabView->SetTabMode(TabMode::Normal);
-  tabView->SetPageID(button.mBookmark.mPageID);
+  // Does nothing if the app has left the kneeboard
+  mKneeboardView->GoToBookmark(button.mBookmark);
 }
 
 }// namespace OpenKneeboard

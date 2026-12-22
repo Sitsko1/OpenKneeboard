@@ -29,7 +29,8 @@ bool SwitchTabAction::IsChecked() const {
   if (!kbv) {
     return false;
   }
-  const auto tab = kbv->GetCurrentTabView()->GetRootTab().lock();
+  const auto tabView = kbv->GetCurrentTabView();
+  const auto tab = tabView ? tabView->GetRootTab().lock() : nullptr;
   return tab && tab->GetRuntimeID() == mTabID;
 }
 

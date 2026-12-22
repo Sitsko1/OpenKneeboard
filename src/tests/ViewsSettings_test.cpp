@@ -5,10 +5,14 @@
 // This program is open source; see the LICENSE file in the root of the
 // OpenKneeboard repository.
 #include <OpenKneeboard/KneeboardApps.hpp>
+#include <OpenKneeboard/NewInstallation.hpp>
 
 #include <OpenKneeboard/json.hpp>
 
 #include <gtest/gtest.h>
+
+#include <filesystem>
+#include <fstream>
 
 using namespace OpenKneeboard;
 
@@ -68,4 +72,25 @@ TEST(ViewsSettings, KneeboardAppsRoundTrip) {
   EXPECT_EQ(
     nlohmann::json::object().get<KneeboardAppsSettings>(),
     KneeboardAppsSettings {});
+}
+
+TEST(NewInstallation, OnlyUntilTheFirstSave) {
+  const auto dir = std::filesystem::temp_directory_path()
+    / std::format("OpenKneeboard-Tests-{}", random_guid());
+  EXPECT_TRUE(IsNewInstallation(dir)) << "missing";
+
+  std::filesystem::create_directories(dir);
+  EXPECT_TRUE(IsNewInstallation(dir)) << "empty";
+
+  std::ofstream(dir / "Profiles.json") << "{}";
+  EXPECT_TRUE(IsNewInstallation(dir)) << "only Profiles.json";
+
+  std::filesystem::create_directory(dir / "Profiles");
+  EXPECT_FALSE(IsNewInstallation(dir)) << "Profiles folder";
+  std::filesystem::remove(dir / "Profiles");
+
+  std::ofstream(dir / "Settings.json") << "{}";
+  EXPECT_FALSE(IsNewInstallation(dir)) << "legacy Settings.json";
+
+  std::filesystem::remove_all(dir);
 }

@@ -12,6 +12,7 @@
 #include <OpenKneeboard/DXResources.hpp>
 #include <OpenKneeboard/Events.hpp>
 #include <OpenKneeboard/IHasDisposeAsync.hpp>
+#include <OpenKneeboard/KneeboardApps.hpp>
 #include <OpenKneeboard/KneeboardView.hpp>
 #include <OpenKneeboard/ProfileSettings.hpp>
 #include <OpenKneeboard/RunnerThread.hpp>
@@ -27,6 +28,8 @@
 
 #include <winrt/Windows.Foundation.h>
 
+#include <array>
+#include <map>
 #include <memory>
 #include <queue>
 #include <shared_mutex>
@@ -132,6 +135,15 @@ class KneeboardState final
   OPENKNEEBOARD_SETTINGS_SECTIONS
 #undef IT
 
+  /// The kneeboards and their app lists, for changes that touch both
+  Kneeboards GetKneeboards() const;
+  /// Applies and saves both parts together
+  task<void> SetKneeboards(const Kneeboards&);
+
+  /// The apps a kneeboard's saved list resolves to, in order
+  std::vector<std::shared_ptr<ITab>> GetTabsForKneeboard(
+    const winrt::guid&) const;
+
   void SaveSettings();
 
   [[nodiscard]] task<void> PostUserAction(UserAction action);
@@ -190,6 +202,16 @@ class KneeboardState final
   std::shared_ptr<KneeboardView> mAppWindowView;
   bool mAppWindowIsForeground {false};
 
+  /// What a view was last given. `mSettings` can't tell what a change changed:
+  /// it already has the new values.
+  struct AppliedApps {
+    std::vector<ITab::RuntimeID> mApps;
+    winrt::guid mDefaultApp;
+  };
+  std::map<winrt::guid, AppliedApps> mAppliedApps;
+  /// Set while 'swap first two views' is in effect
+  std::optional<std::array<std::shared_ptr<KneeboardView>, 2>> mSwappedViews;
+
   PixelSize mLastNonVRPixelSize {};
 
   std::shared_ptr<TabsList> mTabsList;
@@ -237,7 +259,10 @@ class KneeboardState final
   void StartOpenVRThread();
   void StartTabletInput();
 
+  /// The view a 'set tab' request is for
+  std::shared_ptr<KneeboardView> GetTargetView(const BaseSetTabEvent&) const;
   void SetCurrentTab(
+    const std::shared_ptr<KneeboardView>& view,
     const std::shared_ptr<ITab>& tab,
     const BaseSetTabEvent& metadata);
 
@@ -248,6 +273,8 @@ class KneeboardState final
   [[nodiscard]] task<void> SwitchProfile(Direction);
 
   void InitializeViews();
+  /// Gives each view its apps. Views whose apps didn't change are left alone.
+  void ApplyAppsToViews();
 };
 
 }// namespace OpenKneeboard

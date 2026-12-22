@@ -84,6 +84,7 @@ ok_add_library(
   KneeboardView.cpp
   LaunchURI.cpp
   Lua.cpp
+  NewInstallation.cpp
   OpenXRMode.cpp
   PageSource/ChromiumPageSource.cpp
   PageSource/ChromiumPageSource_Client.cpp

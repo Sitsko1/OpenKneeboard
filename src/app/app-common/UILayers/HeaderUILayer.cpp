@@ -44,6 +44,9 @@ HeaderUILayer::HeaderUILayer(
   AddEventListener(
     kneeboardView->evCurrentTabChangedEvent,
     std::bind_front(&HeaderUILayer::OnTabChanged, this));
+  AddEventListener(
+    kneeboardView->evTabsChangedEvent,
+    std::bind_front(&HeaderUILayer::OnTabChanged, this));
 
   ctx->CreateSolidColorBrush(
     {0.7f, 0.7f, 0.7f, 0.8f},

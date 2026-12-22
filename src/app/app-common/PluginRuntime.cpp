@@ -260,8 +260,14 @@ void PluginRuntime::Reschedule() {
 #ifdef _WIN64
   std::set<std::string> activeTabTypeIDs;
   if (const auto tabs = mKneeboard->GetTabsList()) {
-    for (auto&& tab: tabs->GetTabs()) {
-      if (const auto pluginTab = std::dynamic_pointer_cast<PluginTab>(tab)) {
+    const auto all = tabs->GetTabs();
+    const auto onKneeboards = GetAppsOnKneeboards(
+      mKneeboard->GetKneeboards(),
+      all | std::views::transform(&ITab::GetPersistentID)
+        | std::ranges::to<Guids>());
+    for (auto&& tab: all) {
+      const auto pluginTab = std::dynamic_pointer_cast<PluginTab>(tab);
+      if (pluginTab && onKneeboards.contains(tab->GetPersistentID())) {
         activeTabTypeIDs.insert(pluginTab->GetPluginTabTypeID());
       }
     }

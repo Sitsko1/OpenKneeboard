@@ -59,7 +59,7 @@ class PluginRuntime final : private EventReceiver,
 
   task<void> DisposeAsync();// stops every back end (reason appExit)
   Status GetStatus(std::string_view pluginID) const;
-  void Reschedule();// after approvals, plugins or tabs change
+  void Reschedule();// after approvals, plugins, tabs or kneeboards change
   void OnTabReloaded(std::string_view pluginID);// clears a fault stop
 
   Event<std::string> evStatusChanged;// plugin ID

@@ -312,4 +312,24 @@ bool ShouldInheritKneeboardApps(
   return !hasOwnFile && tabs == parentTabs;
 }
 
+bool ShouldSaveKneeboardApps(
+  const bool isDefaultProfile,
+  const KneeboardAppsSettings& apps,
+  const KneeboardAppsSettings& parentApps,
+  const nlohmann::json& tabs,
+  const nlohmann::json& parentTabs) {
+  if (isDefaultProfile) {
+    return apps != KneeboardAppsSettings {};
+  }
+  return tabs != parentTabs || apps != parentApps;
+}
+
+bool ShouldShowDefaultApp(
+  const winrt::guid& defaultApp,
+  const std::optional<winrt::guid>& lastApplied,
+  const bool shownAppStays) {
+  return defaultApp != winrt::guid {}
+  && (!shownAppStays || defaultApp != lastApplied);
+}
+
 }// namespace OpenKneeboard

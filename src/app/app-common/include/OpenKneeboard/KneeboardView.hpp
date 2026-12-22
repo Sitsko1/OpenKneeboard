@@ -49,6 +49,8 @@ class KneeboardView final : private EventReceiver,
   std::string_view GetName() const noexcept;
 
   void SetTabs(const std::vector<std::shared_ptr<ITab>>& tabs);
+  /// This view's own apps, in the order that 'next tab' uses
+  std::vector<std::shared_ptr<ITab>> GetRootTabs() const;
   [[nodiscard]]
   task<void> PostUserAction(UserAction);
 
@@ -109,6 +111,8 @@ class KneeboardView final : private EventReceiver,
   void SwapState(KneeboardView& other);
 
   Event<TabIndex> evCurrentTabChangedEvent;
+  /// The list from `GetRootTabs()` changed
+  Event<> evTabsChangedEvent;
   // TODO - cursor and repaint?
   Event<> evNeedsRepaintEvent;
   Event<CursorEvent> evCursorEvent;
@@ -127,7 +131,6 @@ class KneeboardView final : private EventReceiver,
   };
   std::optional<Bookmark> GetBookmark(RelativePosition) const;
   void SetBookmark(RelativePosition);
-  std::vector<std::shared_ptr<ITab>> GetRootTabs() const;
 
   KneeboardView(
     const audited_ptr<DXResources>&,

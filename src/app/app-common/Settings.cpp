@@ -5,6 +5,7 @@
 // This program is open source; see the LICENSE file in the root of the
 // OpenKneeboard repository.
 #include <OpenKneeboard/Filesystem.hpp>
+#include <OpenKneeboard/NewInstallation.hpp>
 #include <OpenKneeboard/ProfileSettings.hpp>
 #include <OpenKneeboard/Settings.hpp>
 
@@ -85,6 +86,15 @@ static void MaybeSaveJSON(
   }
 }
 
+static void SaveWholeJSON(
+  const nlohmann::json& value,
+  const std::filesystem::path& fullPath) {
+  std::filesystem::create_directories(fullPath.parent_path());
+
+  std::ofstream f(fullPath);
+  f << std::setw(2) << value << std::endl;
+}
+
 /** Used for GamesList and TabsList, where we don't want to merge configs -
  * either inherit, or overwrite */
 template <>
@@ -95,18 +105,35 @@ void MaybeSaveJSON<nlohmann::json>(
   const auto fullPath =
     path.is_absolute() ? path : Filesystem::GetSettingsDirectory() / path;
 
-  if (value == parentValue && std::filesystem::exists(fullPath)) {
+  if (value == parentValue) {
+    // Does nothing if the profile already inherits it
     std::filesystem::remove(fullPath);
     return;
   }
 
-  const auto parentPath = fullPath.parent_path();
-  if (!std::filesystem::exists(parentPath)) {
-    std::filesystem::create_directories(parentPath);
+  SaveWholeJSON(value, fullPath);
+}
+
+/** Whole, as the lists only make sense with the apps they were made for: a
+ * profile that follows its parent's apps follows its lists, too. */
+static void SaveKneeboardApps(
+  const Settings& parent,
+  const Settings& settings,
+  const bool isDefaultProfile,
+  const std::filesystem::path& fullPath) {
+  if (!ShouldSaveKneeboardApps(
+        isDefaultProfile,
+        settings.mKneeboardApps,
+        parent.mKneeboardApps,
+        settings.mTabs,
+        parent.mTabs)) {
+    std::filesystem::remove(fullPath);
+    return;
   }
 
-  std::ofstream f(fullPath);
-  f << std::setw(2) << value << std::endl;
+  auto j = nlohmann::json::object();
+  to_json(j, settings.mKneeboardApps);
+  SaveWholeJSON(j, fullPath);
 }
 
 void Settings::Save(
@@ -127,8 +154,18 @@ void Settings::Save(
   const auto profileDir = std::filesystem::path {"Profiles"}
     / ProfileSettings::Profile::GetDirectoryName(activeProfile);
 
+  // Before the apps: a profile with its own apps but without this file would
+  // lose its lists if saving was interrupted
+  SaveKneeboardApps(
+    parentSettings,
+    *this,
+    activeProfile == defaultProfile,
+    Filesystem::GetSettingsDirectory() / profileDir / "KneeboardApps.json");
+
 #define IT(cpptype, x) \
-  MaybeSaveJSON(parentSettings.m##x, this->m##x, profileDir / #x ".json");
+  if constexpr (!std::same_as<cpptype, KneeboardAppsSettings>) { \
+    MaybeSaveJSON(parentSettings.m##x, this->m##x, profileDir / #x ".json"); \
+  }
   OPENKNEEBOARD_PER_PROFILE_SETTINGS_SECTIONS
 #undef IT
 #define IT(cpptype, x) \
@@ -252,6 +289,12 @@ Settings Settings::Load(
   std::optional<Settings> parentSettings;
   Settings settings;
 
+  if (
+    activeProfile == defaultProfile
+    && IsNewInstallation(Filesystem::GetSettingsDirectory())) {
+    settings.mViews.mViews.clear();
+  }
+
   MigrateToProfiles(settings, defaultProfile, activeProfile);
 
   if (activeProfile != defaultProfile) {
@@ -272,6 +315,18 @@ Settings Settings::Load(
 #define IT(cpptype, x) MaybeSetFromJSON(settings.m##x, #x ".json");
   OPENKNEEBOARD_GLOBAL_SETTINGS_SECTIONS
 #undef IT
+
+  // The parent's lists must not show through: it could hide this profile's apps
+  const auto kneeboardApps = profileDir / "KneeboardApps.json";
+  if (
+    parentSettings
+    && !ShouldInheritKneeboardApps(
+      std::filesystem::exists(kneeboardApps),
+      settings.mTabs,
+      parentSettings->mTabs)) {
+    settings.mKneeboardApps = {};
+    MaybeSetFromJSON(settings.mKneeboardApps, kneeboardApps);
+  }
 
   if (
     parentSettings
