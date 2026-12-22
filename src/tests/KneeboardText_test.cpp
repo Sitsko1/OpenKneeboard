@@ -103,6 +103,42 @@ TEST(KneeboardText, CountApps) {
   EXPECT_EQ(CountApps(2), "2 apps");
 }
 
+TEST(KneeboardText, DescribeApps) {
+  EXPECT_EQ(DescribeApps(0, {}, true), "No apps yet.");
+  EXPECT_EQ(DescribeApps(0, {}, false), "No apps yet.");
+  EXPECT_EQ(DescribeApps(1, {}, true), "1 app.");
+  EXPECT_EQ(DescribeApps(9, {}, true), "9 apps.");
+  EXPECT_EQ(
+    DescribeApps(9, {"Radio log"}, true),
+    "9 apps. Radio log isn't on any kneeboard.");
+  EXPECT_EQ(
+    DescribeApps(9, {"Radio log", "Notes"}, true),
+    "9 apps. Radio log and Notes aren't on any kneeboard.");
+  // Names would get too long
+  EXPECT_EQ(
+    DescribeApps(9, {"A", "B", "C"}, true),
+    "9 apps. 3 of them aren't on any kneeboard.");
+  EXPECT_EQ(
+    DescribeApps(3, {"A", "B", "C"}, true),
+    "3 apps. None of them is on a kneeboard.");
+  // Without kneeboards, that's true for each of them
+  EXPECT_EQ(DescribeApps(1, {"A"}, false), "1 app ready to use.");
+  EXPECT_EQ(DescribeApps(2, {"A", "B"}, false), "2 apps ready to use.");
+}
+
+TEST(KneeboardText, DescribeAppsKeepsBraces) {
+  EXPECT_EQ(
+    DescribeApps(2, {"{0} {}"}, true),
+    "2 apps. {0} {} isn't on any kneeboard.");
+}
+
+TEST(KneeboardText, CountMore) {
+  EXPECT_EQ(CountMore(0, 4), "");
+  EXPECT_EQ(CountMore(4, 4), "");
+  EXPECT_EQ(CountMore(5, 4), "and 1 more");
+  EXPECT_EQ(CountMore(16, 4), "and 12 more");
+}
+
 TEST(KneeboardText, FormatOffset) {
   EXPECT_EQ(FormatOffset(-0.17f, "left", "right"), "17 cm left");
   EXPECT_EQ(FormatOffset(0, "left", "right"), "0 cm");

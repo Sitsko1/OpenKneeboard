@@ -25,6 +25,7 @@ ok_add_executable(
   ExecutableIconFactory.cpp ExecutableIconFactory.h
   FilePicker.cpp FilePicker.h
   Globals.cpp Globals.h
+  HomePage.idl HomePage.xaml HomePage.xaml.cpp HomePage.xaml.h
   HorizontalMirrorVRViewUIKind.cpp HorizontalMirrorVRViewUIKind.h
   IndependentVRViewUIKind.cpp IndependentVRViewUIKind.h
   IndependentVRViewSettingsControl.idl IndependentVRViewSettingsControl.xaml IndependentVRViewSettingsControl.xaml.cpp IndependentVRViewSettingsControl.xaml.h

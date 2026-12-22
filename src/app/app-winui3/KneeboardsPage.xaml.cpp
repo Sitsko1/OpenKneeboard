@@ -198,14 +198,12 @@ Button KneeboardsPage::MakeCard(
     row.Children().Append(text);
     content.Children().Append(row);
   }
-  if (count > MaxAppsOnCard) {
-    addText(
-      std::format(_("and {} more"), count - MaxAppsOnCard),
-      L"CardCaptionStyle");
+  if (const auto more = CountMore(count, MaxAppsOnCard); !more.empty()) {
+    addText(more, L"CardCaptionStyle");
   }
 
   const auto picture = CreateKneeboardThumbnail(
-    *std::ranges::find(views, card.mID, &ViewSettings::mGuid),
+    {*std::ranges::find(views, card.mID, &ViewSettings::mGuid)},
     views,
     PictureSize);
   Border frame;

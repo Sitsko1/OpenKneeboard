@@ -11,7 +11,9 @@
     Background="{ThemeResource SystemChromeMediumColor}"
     x:Name="RootGrid">
     <Grid.Resources>
+      <!-- Below the title bar; the second one is for narrow windows -->
       <Thickness x:Key="NavigationViewContentMargin">0,48,0,0</Thickness>
+      <Thickness x:Key="NavigationViewMinimalContentMargin">0,48,0,0</Thickness>
     </Grid.Resources>
     <Grid
       x:Name="AppTitleBar"
@@ -40,8 +42,7 @@
       DisplayModeChanged="UpdateTitleBarMargins"
       PaneOpening="UpdateTitleBarMargins"
       PaneClosing="UpdateTitleBarMargins"
-      BackRequested="OnBackRequested"
-      MenuItemsSource="{x:Bind NavigationItems,Mode=OneWay}">
+      BackRequested="OnBackRequested">
       <NavigationView.PaneCustomContent>
         <Button
           x:Name="ProfileSwitcher"
@@ -81,7 +82,12 @@
           </Button.Resources>
         </Button>
       </NavigationView.PaneCustomContent>
-      <NavigationView.FooterMenuItems>
+      <NavigationView.MenuItems>
+        <NavigationViewItem
+          x:Name="HomeNavItem"
+          Content="Home"
+          Icon="Home"
+        />
         <NavigationViewItem
           x:Name="AppsNavItem"
           Content="Apps">
@@ -96,6 +102,8 @@
             <FontIcon Glyph="&#xE7C3;"/>
           </NavigationViewItem.Icon>
         </NavigationViewItem>
+      </NavigationView.MenuItems>
+      <NavigationView.FooterMenuItems>
         <NavigationViewItem
           x:Name="HelpNavItem"
           Content="Help"
@@ -104,6 +112,7 @@
       </NavigationView.FooterMenuItems>
       <Frame
         x:Name="Frame"
+        Navigated="OnNavigated"
       />
     </NavigationView>
   </Grid>

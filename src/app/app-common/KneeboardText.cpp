@@ -99,6 +99,37 @@ std::string CountApps(const std::size_t count) {
                     : std::format(_("{} apps"), count);
 }
 
+std::string DescribeApps(
+  const std::size_t count,
+  const std::vector<std::string>& notOnKneeboard,
+  const bool isAnyKneeboard) {
+  if (count == 0) {
+    return _("No apps yet.");
+  }
+  if (!isAnyKneeboard) {
+    return std::format(_("{} ready to use."), CountApps(count));
+  }
+  auto ret = std::format("{}.", CountApps(count));
+  const auto missing = notOnKneeboard.size();
+  if (missing == 1) {
+    ret +=
+      std::format(_(" {} isn't on any kneeboard."), notOnKneeboard.front());
+  } else if (missing == 2) {
+    ret +=
+      std::format(_(" {} aren't on any kneeboard."), JoinNames(notOnKneeboard));
+  } else if (missing > 2 && missing == count) {
+    ret += _(" None of them is on a kneeboard.");
+  } else if (missing > 2) {
+    ret += std::format(_(" {} of them aren't on any kneeboard."), missing);
+  }
+  return ret;
+}
+
+std::string CountMore(const std::size_t count, const std::size_t max) {
+  return count > max ? std::format(_("and {} more"), count - max)
+                     : std::string {};
+}
+
 std::string RemoveAppText(
   const std::vector<std::string>& kneeboards,
   const bool hasOriginalFile) {

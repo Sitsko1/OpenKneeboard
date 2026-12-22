@@ -29,10 +29,10 @@ void DrawSeat(
   const Microsoft::UI::Xaml::Controls::Canvas&,
   const OpenKneeboard::KneeboardLayout::SeatCamera&);
 
-/// Where one kneeboard sits, seen from the pilot's seat. The kneeboard is left
-/// out if it isn't in that view.
+/// Where the kneeboards in `shown` sit, seen from the pilot's seat. Kneeboards
+/// that aren't in that view are left out.
 Microsoft::UI::Xaml::Controls::Canvas CreateKneeboardThumbnail(
-  const OpenKneeboard::ViewSettings&,
+  const std::vector<OpenKneeboard::ViewSettings>& shown,
   const std::vector<OpenKneeboard::ViewSettings>& all,
   Windows::Foundation::Size);
 

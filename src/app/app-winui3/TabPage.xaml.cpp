@@ -174,7 +174,12 @@ void TabPage::InitializePointerSource() {
   });
 }
 
-void TabPage::OnNavigatedTo(const NavigationEventArgs&) noexcept {
+void TabPage::OnNavigatedTo(const NavigationEventArgs& args) noexcept {
+  if (const auto app = unbox_value_or<uint64_t>(args.Parameter(), 0)) {
+    mAppID = ITab::RuntimeID::FromTemporaryValue(app);
+    mKneeboard->GetAppWindowView()->SetCurrentTabByRuntimeID(mAppID);
+    mKneeboard->NotifyAppPageOpened(mAppID);
+  }
   this->UpdateKneeboardView();
   this->PaintLater();
 }

@@ -13,14 +13,22 @@
 #include "WhileFlyingControl.g.h"
 
 #include <OpenKneeboard/Events.hpp>
+#include <OpenKneeboard/UserAction.hpp>
 
 #include <OpenKneeboard/audited_ptr.hpp>
+
+#include <string>
 
 namespace OpenKneeboard {
 class KneeboardState;
 }// namespace OpenKneeboard
 
 namespace winrt::OpenKneeboardApp::implementation {
+
+/// Every device can have its own; empty if none has
+std::string DescribeBindings(
+  OpenKneeboard::KneeboardState*,
+  OpenKneeboard::UserAction);
 
 struct WhileFlyingControl : WhileFlyingControlT<WhileFlyingControl>,
                             OpenKneeboard::EventReceiver {

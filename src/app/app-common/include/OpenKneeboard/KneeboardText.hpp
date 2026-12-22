@@ -25,6 +25,14 @@ GetKneeboardNames(const Kneeboards&, const Guids& apps, const Guids& available);
 
 /// "No apps", "1 app" or "2 apps"
 std::string CountApps(std::size_t);
+/// "9 apps. Radio log isn't on any kneeboard." `isAnyKneeboard` is false while
+/// there are no kneeboards at all: then it's "9 apps ready to use."
+std::string DescribeApps(
+  std::size_t count,
+  const std::vector<std::string>& notOnKneeboard,
+  bool isAnyKneeboard);
+/// "and 3 more" for a list that shows only the first `max`, or empty
+std::string CountMore(std::size_t count, std::size_t max);
 
 /// "On Main and Notes", or "Not on any kneeboard"
 std::string DescribeKneeboards(

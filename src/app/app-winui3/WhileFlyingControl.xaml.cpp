@@ -30,9 +30,6 @@ using namespace winrt::Microsoft::UI::Xaml::Controls;
 
 namespace winrt::OpenKneeboardApp::implementation {
 
-namespace {
-
-/// Every device can have its own; empty if none has
 std::string DescribeBindings(KneeboardState* kneeboard, UserAction action) {
   std::string ret;
   for (const auto& device: kneeboard->GetInputDevices()) {
@@ -51,8 +48,6 @@ std::string DescribeBindings(KneeboardState* kneeboard, UserAction action) {
   }
   return ret;
 }
-
-}// namespace
 
 WhileFlyingControl::WhileFlyingControl() {
   InitializeComponent();

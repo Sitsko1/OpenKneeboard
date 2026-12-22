@@ -111,7 +111,7 @@ void DrawSeat(const Canvas& canvas, const SeatCamera& camera) {
 }
 
 Canvas CreateKneeboardThumbnail(
-  const ViewSettings& view,
+  const std::vector<ViewSettings>& shown,
   const std::vector<ViewSettings>& all,
   const Windows::Foundation::Size size) {
   Canvas canvas;
@@ -127,11 +127,15 @@ Canvas CreateKneeboardThumbnail(
 
   const auto camera = SeatCamera::ForWidth(size.Width);
   DrawSeat(canvas, camera);
-  const auto settings = ResolveSettings(view, all);
-  const auto corners = settings
-    ? ProjectKneeboard(camera, settings->mPose, settings->mMaximumPhysicalSize)
-    : std::nullopt;
-  if (corners) {
+  for (const auto& view: shown) {
+    const auto settings = ResolveSettings(view, all);
+    const auto corners = settings
+      ? ProjectKneeboard(
+          camera, settings->mPose, settings->mMaximumPhysicalSize)
+      : std::nullopt;
+    if (!corners) {
+      continue;
+    }
     Shapes::Polygon shape;
     shape.Style(GetAppStyle(L"SelectedKneeboardShapeStyle"));
     shape.StrokeThickness(2);

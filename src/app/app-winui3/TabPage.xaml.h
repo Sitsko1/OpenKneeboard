@@ -10,6 +10,7 @@
 #include <OpenKneeboard/CursorEvent.hpp>
 #include <OpenKneeboard/DXResources.hpp>
 #include <OpenKneeboard/Events.hpp>
+#include <OpenKneeboard/ITab.hpp>
 #include <OpenKneeboard/Pixels.hpp>
 #include <OpenKneeboard/Plugin.hpp>
 #include <OpenKneeboard/TabView.hpp>
@@ -66,6 +67,10 @@ struct TabPage : TabPageT<TabPage>, EventReceiver {
     const RoutedEventArgs&);
   void OnPluginSettingsClick(const IInspectable&, const RoutedEventArgs&);
 
+  /// Only while it's a page of its own: inside another page, it shows whatever
+  /// app the window shows
+  ITab::RuntimeID GetAppID() const { return mAppID; }
+
   /// For a page that shows this one inside it, and says itself what the app
   /// needs.
   void HideApprovalBar();
@@ -76,6 +81,7 @@ struct TabPage : TabPageT<TabPage>, EventReceiver {
  private:
   bool mShuttingDown = false;
   winrt::apartment_context mUIThread;
+  ITab::RuntimeID mAppID {nullptr};
   std::shared_ptr<TabView> mTabView;
   EventHandlerToken mTabViewRepaintToken;
   std::unique_ptr<CursorRenderer> mCursorRenderer;

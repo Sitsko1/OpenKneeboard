@@ -381,7 +381,7 @@ void AssignAppsPage::RefreshColumns(Kneeboards& k) {
     for (std::size_t i = 0; i < views.size(); ++i) {
       mColumns.at(i)
         .Find<Border>(L"Picture")
-        .Child(CreateKneeboardThumbnail(views.at(i), views, PictureSize));
+        .Child(CreateKneeboardThumbnail({views.at(i)}, views, PictureSize));
     }
   }
   for (std::size_t i = 0; i < views.size(); ++i) {
