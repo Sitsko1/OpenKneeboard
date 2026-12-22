@@ -199,54 +199,54 @@
                   ColumnDefinitions="*,*,*"
                   RowSpacing="12"
                   ColumnSpacing="12">
-            <NumberBox
-              x:Name="SideBox"
-              Grid.Row="0"
-              Grid.Column="0"
-              Header="Left or right"
-              SpinButtonPlacementMode="Compact"/>
-            <NumberBox
-              x:Name="EyeLevelBox"
-              Grid.Row="0"
-              Grid.Column="1"
-              Header="Eye level"
-              SpinButtonPlacementMode="Compact"/>
-            <NumberBox
-              x:Name="ForwardBox"
-              Grid.Row="0"
-              Grid.Column="2"
-              Header="Forward"
-              SpinButtonPlacementMode="Compact"/>
-            <NumberBox
-              x:Name="TiltBox"
-              Grid.Row="1"
-              Grid.Column="0"
-              Header="Tilt"
-              SpinButtonPlacementMode="Compact"/>
-            <NumberBox
-              x:Name="TurnBox"
-              Grid.Row="1"
-              Grid.Column="1"
-              Header="Turn"
-              SpinButtonPlacementMode="Compact"/>
-            <NumberBox
-              x:Name="RollBox"
-              Grid.Row="1"
-              Grid.Column="2"
-              Header="Roll"
-              SpinButtonPlacementMode="Compact"/>
-            <NumberBox
-              x:Name="MaxWidthBox"
-              Grid.Row="2"
-              Grid.Column="0"
-              Header="Max width"
-              SpinButtonPlacementMode="Compact"/>
-            <NumberBox
-              x:Name="MaxHeightBox"
-              Grid.Row="2"
-              Grid.Column="1"
-              Header="Max height"
-              SpinButtonPlacementMode="Compact"/>
+                  <NumberBox
+                    x:Name="SideBox"
+                    Grid.Row="0"
+                    Grid.Column="0"
+                    Header="Left or right"
+                    SpinButtonPlacementMode="Compact"/>
+                  <NumberBox
+                    x:Name="EyeLevelBox"
+                    Grid.Row="0"
+                    Grid.Column="1"
+                    Header="Eye level"
+                    SpinButtonPlacementMode="Compact"/>
+                  <NumberBox
+                    x:Name="ForwardBox"
+                    Grid.Row="0"
+                    Grid.Column="2"
+                    Header="Forward"
+                    SpinButtonPlacementMode="Compact"/>
+                  <NumberBox
+                    x:Name="TiltBox"
+                    Grid.Row="1"
+                    Grid.Column="0"
+                    Header="Tilt"
+                    SpinButtonPlacementMode="Compact"/>
+                  <NumberBox
+                    x:Name="TurnBox"
+                    Grid.Row="1"
+                    Grid.Column="1"
+                    Header="Turn"
+                    SpinButtonPlacementMode="Compact"/>
+                  <NumberBox
+                    x:Name="RollBox"
+                    Grid.Row="1"
+                    Grid.Column="2"
+                    Header="Roll"
+                    SpinButtonPlacementMode="Compact"/>
+                  <NumberBox
+                    x:Name="MaxWidthBox"
+                    Grid.Row="2"
+                    Grid.Column="0"
+                    Header="Max width"
+                    SpinButtonPlacementMode="Compact"/>
+                  <NumberBox
+                    x:Name="MaxHeightBox"
+                    Grid.Row="2"
+                    Grid.Column="1"
+                    Header="Max height"
+                    SpinButtonPlacementMode="Compact"/>
                 </Grid>
                 <Grid
                   ColumnDefinitions="*,Auto"
@@ -284,12 +284,12 @@
                   ColumnDefinitions="*,*"
                   RowSpacing="12"
                   ColumnSpacing="12">
-            <NumberBox
-              x:Name="ZoomBox"
-              Grid.Row="0"
-              Grid.Column="0"
-              Header="Zoom"
-              SpinButtonPlacementMode="Compact"/>
+                  <NumberBox
+                    x:Name="ZoomBox"
+                    Grid.Row="0"
+                    Grid.Column="0"
+                    Header="Zoom"
+                    SpinButtonPlacementMode="Compact"/>
                   <ComboBox
                     x:Name="LookAreaCombo"
                     Grid.Column="1"
@@ -301,30 +301,30 @@
                     <x:String>Large</x:String>
                     <x:String>Custom</x:String>
                   </ComboBox>
-            <NumberBox
-              x:Name="LookWidthBox"
-              Grid.Row="1"
-              Grid.Column="0"
-              Header="Look area width"
-              SpinButtonPlacementMode="Compact"/>
-            <NumberBox
-              x:Name="LookHeightBox"
-              Grid.Row="1"
-              Grid.Column="1"
-              Header="Look area height"
-              SpinButtonPlacementMode="Compact"/>
-            <NumberBox
-              x:Name="OpacityBox"
-              Grid.Row="2"
-              Grid.Column="0"
-              Header="Opacity"
-              SpinButtonPlacementMode="Compact"/>
-            <NumberBox
-              x:Name="LookOpacityBox"
-              Grid.Row="2"
-              Grid.Column="1"
-              Header="When looked at"
-              SpinButtonPlacementMode="Compact"/>
+                  <NumberBox
+                    x:Name="LookWidthBox"
+                    Grid.Row="1"
+                    Grid.Column="0"
+                    Header="Look area width"
+                    SpinButtonPlacementMode="Compact"/>
+                  <NumberBox
+                    x:Name="LookHeightBox"
+                    Grid.Row="1"
+                    Grid.Column="1"
+                    Header="Look area height"
+                    SpinButtonPlacementMode="Compact"/>
+                  <NumberBox
+                    x:Name="OpacityBox"
+                    Grid.Row="2"
+                    Grid.Column="0"
+                    Header="Opacity"
+                    SpinButtonPlacementMode="Compact"/>
+                  <NumberBox
+                    x:Name="LookOpacityBox"
+                    Grid.Row="2"
+                    Grid.Column="1"
+                    Header="When looked at"
+                    SpinButtonPlacementMode="Compact"/>
                   <ComboBox
                     x:Name="MirrorCombo"
                     Grid.Row="3"
