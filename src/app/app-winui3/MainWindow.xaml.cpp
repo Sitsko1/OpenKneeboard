@@ -54,6 +54,7 @@
 #include <Shellapi.h>
 
 #include <winrt/Microsoft.UI.Windowing.h>
+#include <winrt/Microsoft.UI.Xaml.Automation.h>
 #include <winrt/Microsoft.UI.Xaml.Media.Animation.h>
 #include <winrt/Windows.ApplicationModel.Core.h>
 #include <winrt/Windows.Foundation.h>
@@ -606,9 +607,12 @@ OpenKneeboard::fire_and_forget MainWindow::UpdateProfileSwitcherVisibility() {
       item.IsChecked(true);
       ProfileSwitcherLabel().Text(wname);
 
+      const auto description =
+        std::format(_(L"Switch profiles - current is '{}'"), wname);
+      Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(
+        ProfileSwitcher(), description);
       ToolTip tooltip;
-      tooltip.Content(
-        box_value(std::format(_(L"Switch profiles - current is '{}'"), wname)));
+      tooltip.Content(box_value(description));
       ToolTipService::SetToolTip(ProfileSwitcher(), tooltip);
       title += std::format(L" - {}", wname);
     }
