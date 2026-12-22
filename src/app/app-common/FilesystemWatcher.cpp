@@ -57,10 +57,27 @@ void FilesystemWatcher::Initialize() {
   }
   // The file may be missing; we're then waiting for it
   std::error_code ec;
-  if (const auto time = std::filesystem::last_write_time(mPath, ec); !ec) {
-    mLastWriteTime = time;
-  }
+  const auto time = std::filesystem::last_write_time(mPath, ec);
   mImpl = this->Run();
+  if (ec) {
+    return;
+  }
+  if (
+    std::filesystem::is_regular_file(mPath, ec)
+    && !Win32::CreateFile(
+      mPath.c_str(),
+      GENERIC_READ,
+      FILE_SHARE_READ,
+      nullptr,
+      OPEN_EXISTING,
+      FILE_ATTRIBUTE_NORMAL,
+      NULL)
+    && GetLastError() == ERROR_SHARING_VIOLATION) {
+    // Releasing a file isn't a change to it: wait until it can be read
+    this->OnContentsChanged();
+    return;
+  }
+  mLastWriteTime = time;
 }
 
 task<void> FilesystemWatcher::Run() {
@@ -86,9 +103,12 @@ OpenKneeboard::fire_and_forget FilesystemWatcher::OnContentsChanged() {
 
   try {
     const auto exists = std::filesystem::exists(mPath);
-    if (!exists) {
-      // Moving a file back doesn't change its time
-      mLastWriteTime = {};
+    // Moving a file back doesn't change its time, so forget it. Once it's gone,
+    // other changes in its folder are none of our business
+    if (
+      (!exists)
+      && std::exchange(mLastWriteTime, {}) == decltype(mLastWriteTime) {}) {
+      co_return;
     }
     if ((!exists) || std::filesystem::is_directory(mPath)) {
       this->evFilesystemModifiedEvent.EnqueueForContext(mOwnerThread, mPath);

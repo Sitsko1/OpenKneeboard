@@ -112,7 +112,7 @@ task<void> SingleFileTab::Reload() {
   co_await this->SetPath(path);
 }
 
-OpenKneeboard::fire_and_forget SingleFileTab::OnMissingFileChanged(
+OpenKneeboard::fire_and_forget SingleFileTab::OnUnloadedFileChanged(
   std::filesystem::path) {
   // Loading suspends, and the app can be removed meanwhile
   const auto keepAlive = shared_from_this();
@@ -144,13 +144,11 @@ task<void> SingleFileTab::SetPath(std::filesystem::path rawPath) {
     co_return;
   }
   if (!delegate) {
-    std::error_code ec;
-    if (!std::filesystem::exists(mPath, ec)) {
-      mWatcher = FilesystemWatcher::Create(mPath);
-      AddEventListener(
-        mWatcher->evFilesystemModifiedEvent,
-        &SingleFileTab::OnMissingFileChanged | bind_refs_front(this));
-    }
+    // Missing, locked or still being written: try again when it changes
+    mWatcher = FilesystemWatcher::Create(mPath);
+    AddEventListener(
+      mWatcher->evFilesystemModifiedEvent,
+      &SingleFileTab::OnUnloadedFileChanged | bind_refs_front(this));
     co_return;
   }
 

@@ -42,7 +42,6 @@ OpenKneeboard::fire_and_forget DisplaySettingsPage::RestoreDefaults(
   ui.mTint = {};
   ui.mInGameUI = {};
   co_await mKneeboard->SetUISettings(ui);
-  co_await mKneeboard->ResetTextSettings();
   mPropertyChangedEvent(*this, PropertyChangedEventArgs(L""));
 }
 

@@ -75,10 +75,10 @@ class SingleFileTab final : public TabBase,
     KneeboardState*,
     const winrt::guid& persistentID,
     std::string_view title);
-  OpenKneeboard::fire_and_forget OnMissingFileChanged(std::filesystem::path);
+  OpenKneeboard::fire_and_forget OnUnloadedFileChanged(std::filesystem::path);
 
   winrt::apartment_context mUIThread;
-  /// Only while the file is missing; otherwise its page source watches it
+  /// Only while the file can't be loaded; otherwise its page source watches it
   std::shared_ptr<FilesystemWatcher> mWatcher;
 
   audited_ptr<DXResources> mDXR;
