@@ -20,7 +20,6 @@ namespace winrt::OpenKneeboardApp::implementation {
 
 RenameTabDialog::RenameTabDialog() {
   InitializeComponent();
-  mPrompt = _(L"What would you like to rename this tab to?");
 }
 
 RenameTabDialog::~RenameTabDialog() = default;

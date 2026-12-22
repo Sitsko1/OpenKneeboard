@@ -68,9 +68,9 @@
           OnContent="First and last pages loop"
           IsOn="{x:Bind LoopPages}"/>
         <ToggleSwitch
-          Header="Tabs"
-          OffContent="Tabs do not loop"
-          OnContent="First and last tabs loop"
+          Header="Apps"
+          OffContent="Apps do not loop"
+          OnContent="First and last apps loop"
           IsOn="{x:Bind LoopTabs}"/>
         <ToggleSwitch
           Header="Profiles"
@@ -92,7 +92,7 @@
 					loop so that if you're on the first page, 'Previous Page' will take
 					you to the last page, and if you're on the last page, 'Next Page'
 					will take you to the first page. Looping is similarly supported for
-          tabs, profiles, and bookmarks.
+          apps, profiles, and bookmarks.
         </TextBlock>
       </StackPanel>
       <Grid ColumnDefinitions="*, Auto">

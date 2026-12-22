@@ -22,7 +22,7 @@ SwitchTabFlyout::SwitchTabFlyout(
 SwitchTabFlyout::~SwitchTabFlyout() { RemoveAllEventListeners(); }
 
 std::string_view SwitchTabFlyout::GetGlyph() const { return {}; }
-std::string_view SwitchTabFlyout::GetLabel() const { return _("Switch tab"); }
+std::string_view SwitchTabFlyout::GetLabel() const { return _("Switch app"); }
 
 bool SwitchTabFlyout::IsEnabled() const { return true; }
 

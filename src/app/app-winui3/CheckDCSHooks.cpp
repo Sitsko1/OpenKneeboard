@@ -170,7 +170,7 @@ task<std::optional<std::filesystem::path>> ChooseDCSSavedGamesFolder(
     dialog.Content(box_value(to_hstring(
       _("We couldn't find your DCS saved games folder; "
         "would you like to set it now? "
-        "This is required for the DCS tabs to work."))));
+        "This is required for the DCS apps to work."))));
     dialog.PrimaryButtonText(to_hstring(_("Choose Saved Games Folder")));
     dialog.CloseButtonText(to_hstring(_("Not Now")));
     dialog.DefaultButton(ContentDialogButton::Primary);

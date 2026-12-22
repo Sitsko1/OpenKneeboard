@@ -11,6 +11,6 @@ Currently the following are supported:
 
 * `openkneeboard:///Settings/Games`: Open Settings -> Games
 * `openkneeboard:///Settings/Input`: Open Settings -> Input
-* `openkneeboard:///Settings/Tabs`: Open Settings -> Tabs
+* `openkneeboard:///Settings/Tabs`: Open Apps
 
 Others can be added to `MainWindow::LaunchOpenKneeboardURI()` if needed.

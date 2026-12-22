@@ -347,7 +347,7 @@ static task<void> InstallPlugin(
   const auto displayAuthor = PluginDisplayText(plugin.mMetadata.mAuthor);
   if (plugin.mTabTypes.empty()) {
     co_await ShowPluginInstallationError(
-      xamlRoot, path, "It contains no tab types, so does nothing");
+      xamlRoot, path, _("It contains no apps, so does nothing"));
     co_return;
   }
 
@@ -446,7 +446,7 @@ static task<void> InstallPlugin(
             _("Plugin '{}' v{} is already installed."),
             displayName,
             displayVersion))));
-      dialog.PrimaryButtonText(_(L"Tab Settings"));
+      dialog.PrimaryButtonText(_(L"Go to Apps"));
       dialog.CloseButtonText(_(L"OK"));
       dialog.DefaultButton(ContentDialogButton::Close);
 
@@ -489,9 +489,8 @@ static task<void> InstallPlugin(
       dialog.XamlRoot(xamlRoot);
       dialog.Title(winrt::box_value(to_hstring(_(L"Update Plugin?"))));
       auto text = std::format(
-        _("Do you want to update the plugin '{}' to version {}? Any tabs "
-          "from "
-          "this plugin will be reloaded."),
+        _("Do you want to update the plugin '{}' to version {}? Any apps "
+          "from this plugin will be reloaded."),
         displayName,
         displayVersion);
       if (plugin.HasComponent() && !PermissionLines(newPermissions).empty()) {
@@ -636,7 +635,7 @@ static task<void> InstallPlugin(
       winrt::box_value(to_hstring(
         std::format(
           _("'{}' has been updated to v{}"), displayName, displayVersion))));
-    dialog.PrimaryButtonText(_(L"Tab Settings"));
+    dialog.PrimaryButtonText(_(L"Go to Apps"));
     dialog.CloseButtonText(_(L"OK"));
     dialog.DefaultButton(ContentDialogButton::Close);
 
@@ -699,7 +698,7 @@ static task<void> InstallPlugin(
     layout.Children().Append(caption);
     caption.Text(to_hstring(
       std::format(
-        _("The plugin '{}' is now installed; would you like to add tabs from "
+        _("The plugin '{}' is now installed; would you like to add apps from "
           "this plugin?"),
         displayName)));
     caption.TextWrapping(TextWrapping::WrapWholeWords);
@@ -714,7 +713,7 @@ static task<void> InstallPlugin(
 
       checkBox.IsChecked(true);
       checkBox.Content(
-        box_value(to_hstring(std::format(_("Add a '{}' tab"), tabType.mName))));
+        box_value(to_hstring(std::format(_("Add {}"), tabType.mName))));
       checkBox.Checked([&tabsToAppend, id = tabType.mID, dialog](auto&&...) {
         tabsToAppend.push_back(id);
         dialog.IsPrimaryButtonEnabled(!tabsToAppend.empty());
@@ -728,7 +727,7 @@ static task<void> InstallPlugin(
       });
     }
 
-    dialog.PrimaryButtonText(_(L"Add tabs"));
+    dialog.PrimaryButtonText(_(L"Add apps"));
     dialog.CloseButtonText(_(L"Close"));
     dialog.DefaultButton(ContentDialogButton::Primary);
 

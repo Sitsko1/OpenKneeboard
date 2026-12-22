@@ -14,7 +14,7 @@ namespace OpenKneeboard {
 PreviousTabAction::PreviousTabAction(
   KneeboardState* kneeboardState,
   const std::shared_ptr<KneeboardView>& kneeboardView)
-  : ToolbarAction("\uE74A", _("Previous Tab")),
+  : ToolbarAction("\uE74A", _("Previous app")),
     mKneeboardState(kneeboardState),
     mKneeboardView(kneeboardView) {
   AddEventListener(

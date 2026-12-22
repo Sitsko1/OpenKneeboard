@@ -656,7 +656,7 @@ task<void> TabPage::PaintNow(std::source_location loc) noexcept {
       mCanvas->GetDesc(&desc);
       mErrorRenderer->Render(
         ctx,
-        _("No Active Tab"),
+        _("No app"),
         {
           0,
           0,

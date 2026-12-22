@@ -55,7 +55,7 @@ void ClearUserInputAction::SubscribeToEvents() {
 }
 
 ClearUserInputAction::ClearUserInputAction(KneeboardState* kbs, AllTabs_t)
-  : ToolbarAction({}, _("All tabs")),
+  : ToolbarAction({}, _("All apps")),
     mMode(Mode::AllTabs),
     mKneeboardState(kbs) {
   SubscribeToEvents();
@@ -128,9 +128,9 @@ std::string_view ClearUserInputAction::GetConfirmationTitle() const {
     case Mode::CurrentPage:
       return _("Clear this page?");
     case Mode::ThisTab:
-      return _("Clear all pages in this tab?");
+      return _("Clear all pages in this app?");
     case Mode::AllTabs:
-      return _("Clear all pages in every tab?");
+      return _("Clear all pages in every app?");
   }
   std::unreachable();
 }
@@ -144,9 +144,9 @@ std::string_view ClearUserInputAction::GetConfirmButtonLabel() const {
     case Mode::CurrentPage:
       return _("Clear page");
     case Mode::ThisTab:
-      return _("Clear tab");
+      return _("Clear app");
     case Mode::AllTabs:
-      return _("Clear all pages and tabs");
+      return _("Clear every app");
   }
   std::unreachable();
 }

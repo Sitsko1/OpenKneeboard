@@ -422,7 +422,7 @@ void HeaderUILayer::DrawHeaderText(
 
   const std::shared_ptr<ITab> tab =
     tabView ? tabView->GetRootTab().lock() : nullptr;
-  const auto title = tab ? winrt::to_hstring(tab->GetTitle()) : _(L"No Tab");
+  const auto title = tab ? winrt::to_hstring(tab->GetTitle()) : _(L"No app");
   auto& dwf = mDXResources->mDWriteFactory;
 
   FLOAT dpix {}, dpiy {};
