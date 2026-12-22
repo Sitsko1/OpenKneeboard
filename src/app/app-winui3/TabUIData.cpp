@@ -36,8 +36,7 @@ using namespace winrt::Microsoft::UI::Xaml::Data;
 
 namespace winrt::OpenKneeboardApp::implementation {
 
-OpenKneeboardApp::TabUIData CreateTabUIData(
-  const std::shared_ptr<ITab>& tab) {
+OpenKneeboardApp::TabUIData CreateTabUIData(const std::shared_ptr<ITab>& tab) {
   OpenKneeboardApp::TabUIData tabData {nullptr};
   if (std::dynamic_pointer_cast<BrowserTab>(tab)) {
     tabData = winrt::make<BrowserTabUIData>();
@@ -65,6 +64,11 @@ hstring TabUIData::Title() const {
 void TabUIData::Title(hstring title) {
   auto tab = mTab.lock();
   if (!tab) {
+    return;
+  }
+  if (title.empty()) {
+    // It would have nothing to show in lists; put the old one back
+    this->EmitPropertyChangedEvent(L"Title");
     return;
   }
   tab->SetTitle(to_string(title));
@@ -149,25 +153,41 @@ void TabUIData::InstanceID(uint64_t value) {
 }
 
 bool BrowserTabUIData::IsSimHubIntegrationEnabled() const {
-  return GetTab()->IsSimHubIntegrationEnabled();
+  const auto tab = GetTab();
+  if (!tab) {
+    return {};
+  }
+  return tab->IsSimHubIntegrationEnabled();
 }
 
 OpenKneeboard::fire_and_forget BrowserTabUIData::IsSimHubIntegrationEnabled(
   bool value) {
-  co_await GetTab()->SetSimHubIntegrationEnabled(value);
+  const auto tab = GetTab();
+  if (!tab) {
+    co_return;
+  }
+  co_await tab->SetSimHubIntegrationEnabled(value);
 }
 
 bool BrowserTabUIData::AreOpenKneeboardAPIsEnabled() const {
-  return GetTab()->AreOpenKneeboardAPIsEnabled();
+  const auto tab = GetTab();
+  if (!tab) {
+    return {};
+  }
+  return tab->AreOpenKneeboardAPIsEnabled();
 }
 
 OpenKneeboard::fire_and_forget BrowserTabUIData::AreOpenKneeboardAPIsEnabled(
   const bool value) {
-  if (value == GetTab()->AreOpenKneeboardAPIsEnabled()) {
+  const auto tab = GetTab();
+  if (!tab) {
+    co_return;
+  }
+  if (value == tab->AreOpenKneeboardAPIsEnabled()) {
     co_return;
   }
   const auto weak = get_weak();
-  co_await GetTab()->SetOpenKneeboardAPIsEnabled(value);
+  co_await tab->SetOpenKneeboardAPIsEnabled(value);
   if (const auto self = weak.get(); self && self->mPropertyChangedEvent) {
     self->mPropertyChangedEvent(
       *self, PropertyChangedEventArgs(L"AreOpenKneeboardAPIsEnabled"));
@@ -175,12 +195,20 @@ OpenKneeboard::fire_and_forget BrowserTabUIData::AreOpenKneeboardAPIsEnabled(
 }
 
 bool BrowserTabUIData::IsBackgroundTransparent() const {
-  return GetTab()->IsBackgroundTransparent();
+  const auto tab = GetTab();
+  if (!tab) {
+    return {};
+  }
+  return tab->IsBackgroundTransparent();
 }
 
 OpenKneeboard::fire_and_forget BrowserTabUIData::IsBackgroundTransparent(
   bool value) {
-  co_await GetTab()->SetBackgroundTransparent(value);
+  const auto tab = GetTab();
+  if (!tab) {
+    co_return;
+  }
+  co_await tab->SetBackgroundTransparent(value);
 }
 
 std::shared_ptr<BrowserTab> BrowserTabUIData::GetTab() const {
@@ -223,95 +251,167 @@ void DCSRadioLogTabUIData::MissionStartBehavior(uint8_t value) {
 }
 
 bool DCSRadioLogTabUIData::TimestampsEnabled() const {
-  return this->GetTab()->GetTimestampsEnabled();
+  const auto tab = GetTab();
+  if (!tab) {
+    return {};
+  }
+  return tab->GetTimestampsEnabled();
 }
 
 void DCSRadioLogTabUIData::TimestampsEnabled(bool value) {
-  this->GetTab()->SetTimestampsEnabled(value);
+  const auto tab = GetTab();
+  if (!tab) {
+    return;
+  }
+  tab->SetTimestampsEnabled(value);
 }
 
 winrt::hstring WindowCaptureTabUIData::WindowTitle() {
-  return to_hstring(GetTab()->GetMatchSpecification().mTitle);
+  const auto tab = GetTab();
+  if (!tab) {
+    return {};
+  }
+  return to_hstring(tab->GetMatchSpecification().mTitle);
 }
 
 OpenKneeboard::fire_and_forget WindowCaptureTabUIData::WindowTitle(
   const hstring& title) {
-  auto spec = GetTab()->GetMatchSpecification();
+  const auto tab = GetTab();
+  if (!tab) {
+    co_return;
+  }
+  auto spec = tab->GetMatchSpecification();
   spec.mTitle = to_string(title);
-  co_await GetTab()->SetMatchSpecification(spec);
+  co_await tab->SetMatchSpecification(spec);
 }
 
 bool WindowCaptureTabUIData::MatchWindowClass() {
-  return GetTab()->GetMatchSpecification().mMatchWindowClass;
+  const auto tab = GetTab();
+  if (!tab) {
+    return {};
+  }
+  return tab->GetMatchSpecification().mMatchWindowClass;
 }
 
 OpenKneeboard::fire_and_forget WindowCaptureTabUIData::MatchWindowClass(
   bool value) {
-  auto spec = GetTab()->GetMatchSpecification();
+  const auto tab = GetTab();
+  if (!tab) {
+    co_return;
+  }
+  auto spec = tab->GetMatchSpecification();
   spec.mMatchWindowClass = value;
-  co_await GetTab()->SetMatchSpecification(spec);
+  co_await tab->SetMatchSpecification(spec);
 }
 
 uint8_t WindowCaptureTabUIData::MatchWindowTitle() {
-  return static_cast<uint8_t>(GetTab()->GetMatchSpecification().mMatchTitle);
+  const auto tab = GetTab();
+  if (!tab) {
+    return {};
+  }
+  return static_cast<uint8_t>(tab->GetMatchSpecification().mMatchTitle);
 }
 
 OpenKneeboard::fire_and_forget WindowCaptureTabUIData::MatchWindowTitle(
   uint8_t value) {
-  auto spec = GetTab()->GetMatchSpecification();
+  const auto tab = GetTab();
+  if (!tab) {
+    co_return;
+  }
+  auto spec = tab->GetMatchSpecification();
   spec.mMatchTitle =
     static_cast<WindowCaptureTab::MatchSpecification::TitleMatchKind>(value);
-  co_await GetTab()->SetMatchSpecification(spec);
+  co_await tab->SetMatchSpecification(spec);
 }
 
 bool WindowCaptureTabUIData::IsInputEnabled() const {
-  return GetTab()->IsInputEnabled();
+  const auto tab = GetTab();
+  if (!tab) {
+    return {};
+  }
+  return tab->IsInputEnabled();
 }
 
 void WindowCaptureTabUIData::IsInputEnabled(bool value) {
-  GetTab()->SetIsInputEnabled(value);
+  const auto tab = GetTab();
+  if (!tab) {
+    return;
+  }
+  tab->SetIsInputEnabled(value);
 }
 
 bool WindowCaptureTabUIData::IsCursorCaptureEnabled() const {
-  return GetTab()->IsCursorCaptureEnabled();
+  const auto tab = GetTab();
+  if (!tab) {
+    return {};
+  }
+  return tab->IsCursorCaptureEnabled();
 }
 
 OpenKneeboard::fire_and_forget WindowCaptureTabUIData::IsCursorCaptureEnabled(
   bool value) {
-  co_await GetTab()->SetCursorCaptureEnabled(value);
+  const auto tab = GetTab();
+  if (!tab) {
+    co_return;
+  }
+  co_await tab->SetCursorCaptureEnabled(value);
 }
 
 bool WindowCaptureTabUIData::CaptureClientArea() const {
-  return GetTab()->GetCaptureArea() == HWNDPageSource::CaptureArea::ClientArea;
+  const auto tab = GetTab();
+  if (!tab) {
+    return {};
+  }
+  return tab->GetCaptureArea() == HWNDPageSource::CaptureArea::ClientArea;
 }
 
 OpenKneeboard::fire_and_forget WindowCaptureTabUIData::CaptureClientArea(
   bool enabled) {
-  co_await GetTab()->SetCaptureArea(
+  const auto tab = GetTab();
+  if (!tab) {
+    co_return;
+  }
+  co_await tab->SetCaptureArea(
     enabled ? HWNDPageSource::CaptureArea::ClientArea
             : HWNDPageSource::CaptureArea::FullWindow);
 }
 
 hstring WindowCaptureTabUIData::ExecutablePathPattern() const {
-  return to_hstring(GetTab()->GetMatchSpecification().mExecutablePathPattern);
+  const auto tab = GetTab();
+  if (!tab) {
+    return {};
+  }
+  return to_hstring(tab->GetMatchSpecification().mExecutablePathPattern);
 }
 
 OpenKneeboard::fire_and_forget WindowCaptureTabUIData::ExecutablePathPattern(
   hstring pattern) {
-  auto spec = GetTab()->GetMatchSpecification();
+  const auto tab = GetTab();
+  if (!tab) {
+    co_return;
+  }
+  auto spec = tab->GetMatchSpecification();
   spec.mExecutablePathPattern = to_string(pattern);
-  co_await GetTab()->SetMatchSpecification(spec);
+  co_await tab->SetMatchSpecification(spec);
 }
 
 hstring WindowCaptureTabUIData::WindowClass() const {
-  return to_hstring(GetTab()->GetMatchSpecification().mWindowClass);
+  const auto tab = GetTab();
+  if (!tab) {
+    return {};
+  }
+  return to_hstring(tab->GetMatchSpecification().mWindowClass);
 }
 
 OpenKneeboard::fire_and_forget WindowCaptureTabUIData::WindowClass(
   hstring value) {
-  auto spec = GetTab()->GetMatchSpecification();
+  const auto tab = GetTab();
+  if (!tab) {
+    co_return;
+  }
+  auto spec = tab->GetMatchSpecification();
   spec.mWindowClass = to_string(value);
-  co_await GetTab()->SetMatchSpecification(spec);
+  co_await tab->SetMatchSpecification(spec);
 }
 
 std::shared_ptr<WindowCaptureTab> WindowCaptureTabUIData::GetTab() const {
