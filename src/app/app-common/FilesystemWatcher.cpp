@@ -72,9 +72,12 @@ OpenKneeboard::fire_and_forget FilesystemWatcher::OnContentsChanged() {
   const auto weak = weak_from_this();
 
   try {
-    if (
-      (!std::filesystem::exists(mPath))
-      || std::filesystem::is_directory(mPath)) {
+    const auto exists = std::filesystem::exists(mPath);
+    if (!exists) {
+      // Moving a file back doesn't change its time
+      mLastWriteTime = {};
+    }
+    if ((!exists) || std::filesystem::is_directory(mPath)) {
       this->evFilesystemModifiedEvent.EnqueueForContext(mOwnerThread, mPath);
       co_return;
     }
@@ -113,6 +116,7 @@ OpenKneeboard::fire_and_forget FilesystemWatcher::OnContentsChanged() {
         mPath,
         static_cast<uint32_t>(e.code().value()),
         e.what());
+      mLastWriteTime = {};
       this->evFilesystemModifiedEvent.EnqueueForContext(mOwnerThread, mPath);
       co_return;
     }

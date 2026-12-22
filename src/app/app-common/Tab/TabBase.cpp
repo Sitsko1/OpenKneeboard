@@ -154,15 +154,34 @@ void TabBase::OnContentChanged() {
     return;
   }
 
-  auto restored = mBookmarks;
-  for (auto it = restored.begin(); it != restored.end();) {
-    if (std::ranges::contains(pageIDs, it->mPageID)) {
-      ++it;
-      continue;
+  std::vector<Bookmark> restored;
+  for (auto bookmark: mBookmarks) {
+    if (!std::ranges::contains(pageIDs, bookmark.mPageID)) {
+      // Reloading a file can replace all its pages at once
+      const auto id = mBookmarkIDs.find(bookmark.mPageID);
+      if (
+        id == mBookmarkIDs.end()
+        || id->second == FirstPageFallbackBookmarkPersistentId) {
+        continue;
+      }
+      const auto page = this->GetPageIDFromPersistentID(id->second);
+      if (!page) {
+        // A page like "[file deleted]" stands in for the missing ones
+        if (std::ranges::none_of(pageIDs, [this](const auto& it) {
+              return this->GetPersistentIDForPage(it).has_value();
+            })) {
+          mPendingBookmarks.emplace_back(id->second, bookmark.mTitle);
+        }
+        continue;
+      }
+      bookmark.mPageID = *page;
     }
-    it = restored.erase(it);
+    if (!std::ranges::contains(
+          restored, bookmark.mPageID, &Bookmark::mPageID)) {
+      restored.push_back(bookmark);
+    }
   }
-  bool modified = restored.size() != mBookmarks.size();
+  bool modified = restored != mBookmarks;
 
   for (auto it = mPendingBookmarks.begin(); it != mPendingBookmarks.end();) {
     const auto& [persistentID, title] = *it;

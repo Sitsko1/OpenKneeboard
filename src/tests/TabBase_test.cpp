@@ -161,3 +161,61 @@ TEST(TabBase, BookmarkOfADeletedPageIsDropped) {
   tab.evContentChangedEvent.Emit();
   EXPECT_EQ(tab.Saved(), Texts {});
 }
+
+TEST(TabBase, BookmarksFollowTheirPersistentID) {
+  FakeTab tab;
+  tab.SetPages({"a", "b", "c"});
+  tab.Bookmark(1, "x");
+  tab.Bookmark(2, "y");
+  const Texts saved {"b=x", "c=y"};
+  // The file was replaced by a copy, or found in another place: all pages are
+  // new, and nothing was sent in between
+  tab.SetPages({"new", "a", "b", "c"});
+  EXPECT_EQ(tab.Shown(), (Texts {"2=x", "3=y"}));
+  EXPECT_EQ(tab.Saved(), saved);
+  tab.SetPages({"c", "b"});
+  EXPECT_EQ(tab.Shown(), (Texts {"1=x", "0=y"}));
+  EXPECT_EQ(tab.Saved(), saved);
+}
+
+TEST(TabBase, FollowingThePersistentIDAddsNoDuplicates) {
+  FakeTab tab;
+  // Two copies of the same file in a folder
+  tab.SetPages({"a", "a"});
+  tab.Bookmark(0, "first copy");
+  tab.Bookmark(1, "second copy");
+  tab.SetPages({"a"});
+  EXPECT_EQ(tab.Shown(), (Texts {"0=first copy"}));
+}
+
+TEST(TabBase, BookmarkWithoutAMatchingPageIsDropped) {
+  FakeTab tab;
+  tab.SetPages({"a", "b"});
+  tab.Bookmark(0, "x");
+  tab.Bookmark(1, "y");
+  tab.SetPages({"b", "c"});
+  EXPECT_EQ(tab.Shown(), (Texts {"0=y"}));
+  EXPECT_EQ(tab.Saved(), (Texts {"b=y"}));
+
+  // The first page has no persistent ID, so nothing says it's the same page
+  tab.SetPages({"", ""});
+  tab.SetBookmarks({});
+  tab.Bookmark(0, "z");
+  tab.SetPages({"", ""});
+  EXPECT_EQ(tab.Shown(), Texts {});
+}
+
+TEST(TabBase, BookmarksSurviveAPlaceholderPage) {
+  FakeTab tab;
+  tab.SetPages({"a", "b"});
+  tab.Bookmark(0, "x");
+  tab.Bookmark(1, "y");
+  const Texts saved {"a=x", "b=y"};
+  // "[file deleted]"
+  tab.SetPages({""});
+  EXPECT_EQ(tab.Shown(), Texts {});
+  EXPECT_EQ(tab.Saved(), saved);
+  tab.SetPages({"a", "b"});
+  EXPECT_EQ(tab.Shown(), (Texts {"0=x", "1=y"}));
+  EXPECT_EQ(tab.Saved(), saved);
+}
