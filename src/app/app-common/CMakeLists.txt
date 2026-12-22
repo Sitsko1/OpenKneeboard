@@ -392,6 +392,13 @@ target_include_directories(
 
 target_link_windows_app_sdk(OpenKneeboard-App-Common)
 
+target_precompile_headers(OpenKneeboard-App-Common PRIVATE pch.hpp)
+set_source_files_properties(
+  # Must include <winsock2.h> before anything includes <Windows.h>
+  UserInput/OTDIPCClient.cpp
+  PROPERTIES SKIP_PRECOMPILE_HEADERS ON
+)
+
 # The plugin host (rust/crates/okb-plugin-ffi, built by Corrosion as
 # okb_plugin_ffi), shipped next to the app as OpenKneeboard-PluginHost.dll.
 # App-only and x64 only: wasmtime must never reach a game process.

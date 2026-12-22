@@ -14,7 +14,11 @@ on:
       - "scripts/coverage-*.ps1"
       - "vcpkg.json"
       - ".github/workflows/ci.yml"
+  # Branches are built through their pull request; building their pushes too
+  # would run everything twice.
   push:
+    branches: [master]
+    tags: ["**"]
     paths:
       - "assets/**"
       - "installer/**"
@@ -29,12 +33,16 @@ on:
       - "vcpkg.json"
       - ".github/workflows/ci.yml"
   workflow_dispatch:
+concurrency:
+  # A new push to a pull request replaces the run in progress
+  group: ${{github.workflow}}-${{github.event.pull_request.number || github.run_id}}
+  cancel-in-progress: true
 permissions:
   packages: write
 env:
   USERNAME: ${{github.repository_owner}}
   FEED_URL: https://nuget.pkg.github.com/${{github.repository_owner}}/index.json
-  VCPKG_BINARY_SOURCES: "clear;nuget,https://nuget.pkg.github.com/${{github.repository_owner}}/index.json,${{ github.event_name == 'push' && 'readwrite' || 'read' }}"
+  VCPKG_BINARY_SOURCES: "clear;nuget,https://nuget.pkg.github.com/${{github.repository_owner}}/index.json,${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'readwrite' || 'read' }}"
 jobs:
   populate-vcpkg-cache:
     name: Populate vcpkg cache (${{matrix.triplet}})
@@ -81,6 +89,12 @@ jobs:
         # No arguments: installs the toolchain and components pinned in
         # rust/rust-toolchain.toml
         run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            rust
+            rust/test-guests
+            plugins
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest,cargo-llvm-cov,cbindgen@0.29.4
@@ -169,6 +183,23 @@ jobs:
       - name: Install Rust toolchain from rust-toolchain.toml
         working-directory: source/rust
         run: rustup toolchain install
+      - name: Find Cargo target directories
+        # Corrosion names them after a hash of the manifest path; see
+        # `cargo_path_hash` in its Corrosion.cmake.
+        id: cargo-dirs
+        shell: pwsh
+        run: |
+          $manifest = "${{github.workspace}}/source/rust/Cargo.toml" -replace '\\', '/'
+          $sha1 = [Security.Cryptography.SHA1]::HashData([Text.Encoding]::UTF8.GetBytes($manifest))
+          $dir = "${{matrix.config}}/cargo/rust_" + [Convert]::ToHexString($sha1).ToLower().Substring(0, 5)
+          Add-Content $env:GITHUB_OUTPUT "x64=../../build/x64/$dir"
+          Add-Content $env:GITHUB_OUTPUT "x86=../../build/build32/Win32/$dir"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{matrix.config}}
+          workspaces: |
+            source/rust -> ${{steps.cargo-dirs.outputs.x64}}
+            source/rust -> ${{steps.cargo-dirs.outputs.x86}}
       - name: Make build directory
         run: cmake -E make_directory build
       - name: Configure
