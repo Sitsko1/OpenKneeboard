@@ -1,0 +1,36 @@
+{
+  "ID": "settings.openkneeboard-tests.invalid",
+  "Metadata": {
+    "PluginName": "Settings Plugin",
+    "PluginReadableVersion": "1",
+    "PluginSemanticVersion": "1.0.0",
+    "OKBMinimumVersion": "1.13"
+  },
+  "TabTypes": [
+    {
+      "ID": "settings.openkneeboard-tests.invalid;map",
+      "Name": "Map",
+      "Implementation": "WebBrowser",
+      "ImplementationArgs": { "URI": "plugin://index.html" },
+      "Settings": [
+        {
+          "ID": "url",
+          "Name": "Tile server URL",
+          "Description": "Where map tiles come from",
+          "Type": "Text",
+          "Default": "https://tiles.invalid/{z}/{x}/{y}.png"
+        },
+        {
+          "ID": "zoom",
+          "Name": "Zoom when opened",
+          "Type": "Choice",
+          "Default": "10",
+          "Choices": [
+            { "Value": "8", "Name": "Far" },
+            { "Value": "10", "Name": "Middle" }
+          ]
+        }
+      ]
+    }
+  ]
+}

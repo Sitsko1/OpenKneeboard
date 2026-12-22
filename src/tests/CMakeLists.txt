@@ -41,6 +41,7 @@ add_executable(
   PluginMission_test.cpp
   PluginRuntime_test.cpp
   PluginSchedule_test.cpp
+  PluginSettings_test.cpp
   VRSettings_test.cpp
   ViewsSettings_test.cpp
   KneeboardApps_test.cpp
@@ -66,6 +67,7 @@ add_executable(
   ../app/app-common/PluginInstallText.cpp
   ../app/app-common/PluginMission.cpp
   ../app/app-common/PluginSchedule.cpp
+  ../app/app-common/PluginSettings.cpp
   ../app/app-common/ProcessShutdownBlock.cpp
   ../app/app-common/PageSource/IPageSource.cpp
   ../app/app-common/Tab/TabBase.cpp

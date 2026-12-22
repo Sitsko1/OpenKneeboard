@@ -25,6 +25,7 @@
 #include <OpenKneeboard/PluginComponentValidate.hpp>
 #include <OpenKneeboard/PluginInstallText.hpp>
 #include <OpenKneeboard/PluginRuntime.hpp>
+#include <OpenKneeboard/PluginSettings.hpp>
 #include <OpenKneeboard/PluginStore.hpp>
 #include <OpenKneeboard/PluginTab.hpp>
 #include <OpenKneeboard/TabsList.hpp>
@@ -372,6 +373,10 @@ static task<void> InstallPlugin(
           tabIdPrefix);
         co_return;
       }
+    }
+    if (const auto error = ValidatePluginSettings(tab)) {
+      co_await ShowPluginInstallationError(xamlRoot, path, *error);
+      co_return;
     }
   }
 

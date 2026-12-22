@@ -7,6 +7,7 @@
 
 #include <OpenKneeboard/Elevation.hpp>
 #include <OpenKneeboard/Filesystem.hpp>
+#include <OpenKneeboard/PluginSettings.hpp>
 #include <OpenKneeboard/PluginStore.hpp>
 #include <OpenKneeboard/Registry.hpp>
 
@@ -103,6 +104,12 @@ void PluginStore::TryAppend(const std::filesystem::path& jsonPath) {
       nlohmann::json::parse(std::ifstream {jsonPath, std::ios::binary})
         .get<Plugin>();
     plugin.mJSONPath = jsonPath;
+    // Plugins from the registry were never checked by an install
+    for (auto& tabType: plugin.mTabTypes) {
+      for (const auto& error: DropInvalidPluginSettings(tabType)) {
+        dprint.Warning("Ignoring a plugin setting: {}", error);
+      }
+    }
     dprint(
       "Parsed plugin ID `{}` (`{}`), version `{}`",
       plugin.mID,

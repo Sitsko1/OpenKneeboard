@@ -59,6 +59,9 @@ std::optional<size_t> FindPluginZipEntry(
 /// than 100 characters are cut to 100 plus an ellipsis.
 std::string PluginDisplayText(std::string_view);
 
+/// The number of code points; nullopt if it isn't valid UTF-8.
+std::optional<size_t> CountUTF8Characters(std::string_view);
+
 /// One human-readable line per granted permission, in the order UITab,
 /// StoragePluginDir, NetHttp, SimDcsRead. Empty if nothing is granted.
 std::vector<std::string> PermissionLines(const Plugin::Permissions&);

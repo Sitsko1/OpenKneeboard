@@ -47,6 +47,25 @@ struct Plugin {
       WebBrowser,
     };
 
+    struct Setting {
+      enum class Type { Invalid, Text, Choice };
+      struct Choice {
+        std::string mValue;
+        std::string mName;
+
+        bool operator==(const Choice&) const noexcept = default;
+      };
+
+      std::string mID;
+      std::string mName;
+      std::string mDescription;
+      Type mType {Type::Invalid};
+      std::string mDefault;
+      std::vector<Choice> mChoices;
+
+      bool operator==(const Setting&) const noexcept = default;
+    };
+
     using EmptyArgs = std::monostate;
     struct InvalidImplementationArgs {
       std::string mName;
@@ -70,6 +89,8 @@ struct Plugin {
     std::string mCategoryID;
 
     std::vector<CustomAction> mCustomActions;
+    /// v2.json only
+    std::vector<Setting> mSettings;
 
     Implementation mImplementation {Implementation::Invalid};
     ImplementationArgs mImplementationArgs {};

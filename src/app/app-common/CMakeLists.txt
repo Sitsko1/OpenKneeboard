@@ -128,6 +128,7 @@ ok_add_library(
   PluginMission.cpp
   PluginRuntime.cpp
   PluginSchedule.cpp
+  PluginSettings.cpp
   PluginStore.cpp
   ProcessShutdownBlock.cpp
   ProfileSettings.cpp
@@ -311,6 +312,7 @@ ok_add_library(
   include/OpenKneeboard/PluginMission.hpp
   include/OpenKneeboard/PluginRuntime.hpp
   include/OpenKneeboard/PluginSchedule.hpp
+  include/OpenKneeboard/PluginSettings.hpp
   include/OpenKneeboard/PluginStore.hpp
   include/OpenKneeboard/ProcessShutdownBlock.hpp
   include/OpenKneeboard/ProfileSettings.hpp

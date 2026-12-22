@@ -25,6 +25,9 @@ class PluginTab final : public TabBase,
  public:
   struct Settings {
     std::string mPluginTabTypeID;
+    /// What differs from the manifest's defaults. Kept as it is, also without
+    /// the plugin; see `SetPluginSetting()`.
+    nlohmann::json mAppSettings;
 
     bool operator==(const Settings&) const noexcept = default;
   };
@@ -46,6 +49,10 @@ class PluginTab final : public TabBase,
   task<void> RenderPage(RenderContext, PageID, PixelRect rect) override;
 
   std::string GetPluginTabTypeID() const noexcept;
+  /// Every setting the plugin declares for this app; empty without the plugin.
+  nlohmann::json GetAppSettings() const;
+  /// Ignores invalid values.
+  void SetAppSetting(std::string_view id, nlohmann::json value);
   bool IsPluginMissing() const noexcept {
     return mState == State::PluginNotFound;
   }

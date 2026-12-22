@@ -10,6 +10,7 @@
 #include <OpenKneeboard/IHasDisposeAsync.hpp>
 #include <OpenKneeboard/KneeboardState.hpp>
 #include <OpenKneeboard/PluginRuntime.hpp>
+#include <OpenKneeboard/PluginSettings.hpp>
 #include <OpenKneeboard/PluginStore.hpp>
 #include <OpenKneeboard/PluginTab.hpp>
 
@@ -204,6 +205,21 @@ std::string PluginTab::GetPluginTabTypeID() const noexcept {
   return mSettings.mPluginTabTypeID;
 }
 
+nlohmann::json PluginTab::GetAppSettings() const {
+  if (!mTabType) {
+    return nlohmann::json::object();
+  }
+  return ResolvePluginSettings(*mTabType, mSettings.mAppSettings);
+}
+
+void PluginTab::SetAppSetting(std::string_view id, nlohmann::json value) {
+  if (
+    mTabType
+    && SetPluginSetting(*mTabType, mSettings.mAppSettings, id, value)) {
+    evSettingsChangedEvent.Emit();
+  }
+}
+
 void PluginTab::OnPluginStatusChanged() {
   if (
     mState == State::Uninit || mState == State::PluginNotFound
@@ -268,6 +284,9 @@ PluginTab::RenderPage(RenderContext ctx, PageID page, PixelRect rect) {
   std::unreachable();
 }
 
-OPENKNEEBOARD_DEFINE_SPARSE_JSON(PluginTab::Settings, mPluginTabTypeID);
+OPENKNEEBOARD_DEFINE_SPARSE_JSON(
+  PluginTab::Settings,
+  mPluginTabTypeID,
+  mAppSettings);
 
 }// namespace OpenKneeboard
