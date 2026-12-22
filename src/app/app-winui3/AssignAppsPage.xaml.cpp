@@ -74,12 +74,7 @@ AssignAppsPage::AssignAppsPage() {
   mScrollTimer.Interval(ScrollInterval);
   mScrollTimer.Tick([weak = get_weak()](const auto&, const auto&) {
     if (const auto self = weak.get()) {
-      const auto scroller = self->Scroller();
-      scroller.ChangeView(
-        scroller.HorizontalOffset() + self->mScrollStep,
-        nullptr,
-        nullptr,
-        true);
+      self->ScrollDuringDrag();
     }
   });
 }
@@ -833,6 +828,7 @@ void AssignAppsPage::OnAppDragOver(
     mDrag->mFrom ? DataPackageOperation::Move : DataPackageOperation::Copy);
   const auto ui = args.DragUIOverride();
   ui.IsGlyphVisible(false);
+  ui.IsCaptionVisible(true);
   ui.Caption(to_hstring(
     mDrag->mFrom ? std::format(_("Move to {}"), column.mName)
                  : std::format(_("Add to {}"), column.mName)));
@@ -900,14 +896,61 @@ void AssignAppsPage::OnScrollerDragOver(
     return;
   }
   const auto scroller = Scroller();
-  const auto x = args.GetPosition(scroller).X;
+  mDragPosition = args.GetPosition(scroller);
+  const auto x = mDragPosition.X;
   mScrollStep = x < ScrollEdge                ? -ScrollStep
     : x > scroller.ActualWidth() - ScrollEdge ? ScrollStep
                                               : 0;
-  if (mScrollStep == 0) {
+  if (!this->CanScroll()) {
     mScrollTimer.Stop();
-  } else if (!mScrollTimer.IsEnabled()) {
+    return;
+  }
+  if (!mScrollTimer.IsEnabled()) {
     mScrollTimer.Start();
+  }
+  // Another kneeboard can be there by the time it's dropped, without another
+  // DragOver: allow that, and don't name the one that's there now.
+  args.AcceptedOperation(
+    mDrag->mFrom ? DataPackageOperation::Move : DataPackageOperation::Copy);
+  args.DragUIOverride().IsCaptionVisible(false);
+}
+
+void AssignAppsPage::OnScrollerDragLeave(
+  const IInspectable&,
+  const DragEventArgs&) {
+  // Also when it leaves a kneeboard; the next DragOver starts it again
+  mScrollTimer.Stop();
+}
+
+bool AssignAppsPage::CanScroll() {
+  const auto scroller = Scroller();
+  const auto offset = scroller.HorizontalOffset();
+  return (mScrollStep < 0 && offset > 0)
+    || (mScrollStep > 0 && offset < scroller.ScrollableWidth());
+}
+
+void AssignAppsPage::ScrollDuringDrag() {
+  const auto scroller = Scroller();
+  const auto it = std::ranges::find_if(mColumns, [&](const Column& column) {
+    const auto [x, y] =
+      scroller.TransformToVisual(column.mRoot).TransformPoint(mDragPosition);
+    return x >= 0 && x < column.mRoot.ActualWidth() && y >= 0
+      && y < column.mRoot.ActualHeight();
+  });
+  if (it == mColumns.end()) {
+    this->ShowDropTarget(nullptr);
+  } else {
+    const auto y = scroller.TransformToVisual(it->Find<Grid>(L"ListArea"))
+                     .TransformPoint(mDragPosition)
+                     .Y;
+    this->ShowDropTarget(&*it, this->GetDropIndex(*it, y));
+  }
+
+  if (this->CanScroll()) {
+    scroller.ChangeView(
+      scroller.HorizontalOffset() + mScrollStep, nullptr, nullptr, true);
+  } else {
+    mScrollTimer.Stop();
   }
 }
 

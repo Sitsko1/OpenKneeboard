@@ -73,18 +73,24 @@ task<bool> RestoreDefaultApps(
   winrt::Microsoft::UI::Xaml::XamlRoot,
   audited_ptr<KneeboardState>);
 
+/// A loaded app that isn't added to a profile. Without this, destroying it is a
+/// fatal error.
+task<void> DiscardApp(std::shared_ptr<ITab>);
+
 /// From `mRemovedApps`. The entry stays there unless the app is back and
 /// saved.
 /// Returns its ID, which is a new one if `app` was taken.
-task<std::optional<winrt::guid>> RestoreApp(
-  audited_ptr<KneeboardState>,
-  winrt::guid app);
+/// Does nothing in another profile than `profile`: a copied one has the same
+/// removed apps.
+task<std::optional<winrt::guid>>
+RestoreApp(audited_ptr<KneeboardState>, winrt::guid app, winrt::guid profile);
 /// `RestoreApp` for each, and says so if it doesn't work. Returns the restored
-/// ones.
+/// ones. `profile` is the one the user chose them in.
 task<Guids> RestoreApps(
   winrt::Microsoft::UI::Xaml::XamlRoot,
   audited_ptr<KneeboardState>,
-  std::vector<winrt::guid>);
+  std::vector<winrt::guid>,
+  winrt::guid profile);
 task<bool> DeleteRemovedApp(
   winrt::Microsoft::UI::Xaml::XamlRoot,
   audited_ptr<KneeboardState>,

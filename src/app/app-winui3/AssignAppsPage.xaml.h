@@ -70,6 +70,9 @@ struct AssignAppsPage : AssignAppsPageT<AssignAppsPage>,
   void OnScrollerDragOver(
     const IInspectable&,
     const Microsoft::UI::Xaml::DragEventArgs&);
+  void OnScrollerDragLeave(
+    const IInspectable&,
+    const Microsoft::UI::Xaml::DragEventArgs&);
 
   /// Another profile is active
   bool IsGone() const;
@@ -129,6 +132,8 @@ struct AssignAppsPage : AssignAppsPageT<AssignAppsPage>,
   /// Runs while a drag is at the left or right edge
   Microsoft::UI::Xaml::DispatcherTimer mScrollTimer;
   double mScrollStep {};
+  /// In the scroller
+  Windows::Foundation::Point mDragPosition {};
   std::optional<Focus> mFocusNext;
 
   void Refresh();
@@ -156,6 +161,9 @@ struct AssignAppsPage : AssignAppsPageT<AssignAppsPage>,
   int32_t GetDropIndex(const Column&, double y) const;
   /// Without a column, only the one that the page is for is highlighted
   void ShowDropTarget(const Column*, int32_t index = 0);
+  /// There is more to see in the direction of `mScrollStep`
+  bool CanScroll();
+  void ScrollDuringDrag();
 
   void Enqueue(std::function<void(OpenKneeboard::Kneeboards&)>);
   /// Saves it, so that it can be undone

@@ -16,6 +16,7 @@
 #include <OpenKneeboard/EndlessNotebookTab.hpp>
 #include <OpenKneeboard/Filesystem.hpp>
 #include <OpenKneeboard/FolderTab.hpp>
+#include <OpenKneeboard/IHasDisposeAsync.hpp>
 #include <OpenKneeboard/KneeboardState.hpp>
 #include <OpenKneeboard/KneeboardText.hpp>
 #include <OpenKneeboard/LaunchURI.hpp>
@@ -427,9 +428,19 @@ task<bool> RestoreDefaultApps(
   co_return true;
 }
 
+task<void> DiscardApp(std::shared_ptr<ITab> app) {
+  if (const auto it = std::dynamic_pointer_cast<IHasDisposeAsync>(app)) {
+    co_await it->DisposeAsync();
+  }
+}
+
 task<std::optional<winrt::guid>> RestoreApp(
   audited_ptr<KneeboardState> kneeboard,
-  const winrt::guid app) {
+  const winrt::guid app,
+  const winrt::guid profile) {
+  if (GetActiveProfile(kneeboard.get()) != profile) {
+    co_return std::nullopt;
+  }
   const auto tabsList = kneeboard->GetTabsList();
   auto kneeboards = kneeboard->GetKneeboards();
   const auto removed = TakeRemovedApp(kneeboards, app);
@@ -448,7 +459,10 @@ task<std::optional<winrt::guid>> RestoreApp(
     // Loading takes a while: it may have been restored or deleted, or the
     // profile switched
     kneeboards = kneeboard->GetKneeboards();
-    if (!tab || TakeRemovedApp(kneeboards, app) != removed) {
+    if (
+      !tab || GetActiveProfile(kneeboard.get()) != profile
+      || TakeRemovedApp(kneeboards, app) != removed) {
+      co_await DiscardApp(tab);
       co_return std::nullopt;
     }
     auto tabs = tabsList->GetTabs();
@@ -469,14 +483,35 @@ task<std::optional<winrt::guid>> RestoreApp(
 task<Guids> RestoreApps(
   XamlRoot xamlRoot,
   audited_ptr<KneeboardState> kneeboard,
-  std::vector<winrt::guid> apps) {
+  std::vector<winrt::guid> apps,
+  const winrt::guid profile) {
+  const auto removed = kneeboard->GetKneeboards().mApps.mRemovedApps;
   Guids restored;
+  std::vector<std::string> restoredNames;
+  std::vector<std::string> otherNames;
   for (const auto& app: apps) {
-    if (const auto id = co_await RestoreApp(kneeboard, app)) {
+    const auto id = co_await RestoreApp(kneeboard, app, profile);
+    if (id) {
       restored.push_back(*id);
+    }
+    if (
+      const auto it = std::ranges::find(removed, app, &GetSavedAppID);
+      it != removed.end()) {
+      (id ? restoredNames : otherNames).push_back(GetSavedAppTitle(*it));
     }
   }
   if (restored.size() == apps.size()) {
+    co_return restored;
+  }
+  if (GetActiveProfile(kneeboard.get()) != profile) {
+    if (restored.empty()) {
+      co_await ShowSomethingChanged(xamlRoot, _("Nothing was restored"));
+    } else {
+      co_await ShowMessage(
+        xamlRoot,
+        _("Couldn't restore everything"),
+        PartlyRestoredText(restoredNames, otherNames));
+    }
     co_return restored;
   }
   if (AreSaved(kneeboard.get(), GetIDs(kneeboard->GetTabsList()->GetTabs()))) {

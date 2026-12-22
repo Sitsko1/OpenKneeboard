@@ -128,6 +128,17 @@ std::string UninstallPluginText(
                        : std::format(_("on {}"), JoinNames(kneeboards)));
 }
 
+std::string PartlyRestoredText(
+  const std::vector<std::string>& restored,
+  const std::vector<std::string>& notRestored) {
+  return std::format(
+    _("Restored: {}. Not restored: {}, because the profile changed. What "
+      "wasn't restored is still in Removed apps, in the profile you started "
+      "from."),
+    JoinNames(restored),
+    JoinNames(notRestored));
+}
+
 std::string RestorePluginAppsText(
   std::string_view plugin,
   const std::vector<std::string>& apps) {

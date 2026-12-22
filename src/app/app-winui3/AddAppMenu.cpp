@@ -341,8 +341,9 @@ fire_and_forget RunUninstallPlugin(AddAppContext ctx, Plugin plugin) {
   co_await UninstallPlugin(ctx.mGetXamlRoot(), ctx.mKneeboard, plugin);
 }
 
-fire_and_forget RunRestoreApp(AddAppContext ctx, winrt::guid app) {
-  co_await RestoreApps(ctx.mGetXamlRoot(), ctx.mKneeboard, {app});
+fire_and_forget
+RunRestoreApp(AddAppContext ctx, winrt::guid app, winrt::guid profile) {
+  co_await RestoreApps(ctx.mGetXamlRoot(), ctx.mKneeboard, {app}, profile);
 }
 
 fire_and_forget RunDeleteRemovedApp(AddAppContext ctx, winrt::guid app) {
@@ -379,6 +380,8 @@ MenuFlyoutSubItem MakeRemovedAppsMenu(
   const std::vector<nlohmann::json>& apps) {
   MenuFlyoutSubItem ret;
   ret.Text(_(L"Removed apps"));
+  // A bound button can switch profile while the menu is open
+  const auto profile = ctx.mKneeboard->GetProfileSettings().mActiveProfile;
   for (const auto& app: apps) {
     const auto id = GetSavedAppID(app);
     if (id == winrt::guid {}) {
@@ -386,8 +389,9 @@ MenuFlyoutSubItem MakeRemovedAppsMenu(
     }
     MenuFlyoutSubItem item;
     item.Text(winrt::to_hstring(GetSavedAppTitle(app)));
-    item.Items().Append(MakeItem(
-      _("Restore"), "\ue7a7", [ctx, id]() { RunRestoreApp(ctx, id); }));
+    item.Items().Append(MakeItem(_("Restore"), "\ue7a7", [ctx, id, profile]() {
+      RunRestoreApp(ctx, id, profile);
+    }));
     item.Items().Append(
       MakeItem(_("Delete settings\u2026"), "\ue74d", [ctx, id]() {
         RunDeleteRemovedApp(ctx, id);

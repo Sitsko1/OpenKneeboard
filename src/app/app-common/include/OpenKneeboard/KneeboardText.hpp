@@ -42,6 +42,11 @@ std::string UninstallPluginText(
   const std::vector<std::string>& apps,
   const std::vector<std::string>& kneeboards);
 
+/// Restoring stopped halfway, because the profile changed.
+std::string PartlyRestoredText(
+  const std::vector<std::string>& restored,
+  const std::vector<std::string>& notRestored);
+
 /// The offer to restore a plugin's apps after it's installed again.
 std::string RestorePluginAppsText(
   std::string_view plugin,

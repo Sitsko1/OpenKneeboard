@@ -672,21 +672,13 @@ static task<void> InstallPlugin(
     if (co_await dialog.ShowAsync() != ContentDialogResult::Primary) {
       co_return;
     }
-    const auto isSameProfile = [&]() {
-      return kneeboard->GetProfileSettings().mActiveProfile == profile;
-    };
-    // A bound button can switch profile while the dialog is open. A copied
-    // profile has the same removed apps.
-    if (!isSameProfile()) {
-      co_await ShowSomethingChanged(xamlRoot, _("Nothing was restored"));
-      co_return;
-    }
     const auto restored = co_await RestoreApps(
       xamlRoot,
       kneeboard,
       removed | std::views::transform(&GetSavedAppID)
-        | std::ranges::to<std::vector>());
-    if (isSameProfile()) {
+        | std::ranges::to<std::vector>(),
+      profile);
+    if (kneeboard->GetProfileSettings().mActiveProfile == profile) {
       co_await OfferToAssignPluginApps(kneeboard, restored);
     }
     co_return;
@@ -758,6 +750,9 @@ static task<void> InstallPlugin(
     }
     // A bound button can switch profile while the dialog is open
     if (kneeboard->GetProfileSettings().mActiveProfile != profile) {
+      for (const auto& tab: added) {
+        co_await DiscardApp(tab);
+      }
       co_await ShowSomethingChanged(xamlRoot, _("Nothing was added"));
       co_return;
     }

@@ -217,3 +217,11 @@ TEST(KneeboardText, DescribeFullPosition) {
     DescribeFullPosition({.mX = 0.17f, .mEyeY = 0, .mZ = 0}),
     "17 cm right, at eye level, 0 cm forward");
 }
+
+TEST(KneeboardText, PartlyRestored) {
+  EXPECT_EQ(
+    PartlyRestoredText({"Map"}, {"Log", "Notes"}),
+    "Restored: Map. Not restored: Log and Notes, because the profile changed. "
+    "What wasn't restored is still in Removed apps, in the profile you started "
+    "from.");
+}
