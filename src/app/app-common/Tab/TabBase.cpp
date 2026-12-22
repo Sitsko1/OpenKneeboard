@@ -127,14 +127,12 @@ std::optional<std::string> TabBase::GetPersistentIDForBookmark(
     return id;
   }
   const auto pages = this->GetPageIDs();
-  if (!(pages.empty() || std::ranges::contains(pages, page))) {
-    return std::nullopt;
-  }
-  // The page or its file is gone
+  // The page or its file is gone, maybe only for a moment, e.g. a reload that
+  // nothing was told about
   const auto it = mBookmarkIDs.find(page);
   if (
     it != mBookmarkIDs.end()
-    && (pages.empty() || it->second != FirstPageFallbackBookmarkPersistentId)) {
+    && (!std::ranges::contains(pages, page) || it->second != FirstPageFallbackBookmarkPersistentId)) {
     return it->second;
   }
   if (!pages.empty() && page == pages.front()) {

@@ -180,9 +180,14 @@ void ImageFilePageSource::OnFileModified(const std::filesystem::path& path) {
 }
 
 std::vector<std::filesystem::path> ImageFilePageSource::GetPaths() const {
-  auto view = std::ranges::views::transform(
-    mPages, [](const auto& page) { return page.mPath; });
-  return {view.begin(), view.end()};
+  // In step with `GetPageIDs()`
+  std::vector<std::filesystem::path> ret;
+  for (const auto& page: mPages) {
+    if (!page.mMissing) {
+      ret.push_back(page.mPath);
+    }
+  }
+  return ret;
 }
 
 ImageFilePageSource::~ImageFilePageSource() { this->RemoveAllEventListeners(); }

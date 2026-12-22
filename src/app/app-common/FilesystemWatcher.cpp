@@ -131,7 +131,12 @@ OpenKneeboard::fire_and_forget FilesystemWatcher::OnContentsChanged() {
   static_assert(tickDelta == std::chrono::nanoseconds(100));
 
   mSettling = true;
-  const scope_exit settled([this]() { mSettling = false; });
+  // The last owner can let go while we wait
+  const scope_exit settled([this, weak]() {
+    if (const auto self = weak.lock()) {
+      mSettling = false;
+    }
+  });
 
   while (true) {
     auto self = weak.lock();

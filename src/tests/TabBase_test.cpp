@@ -332,7 +332,7 @@ TEST(TabBase, BookmarkFollowsItsPageNumberThroughARewrite) {
   EXPECT_EQ(tab.Saved(), (Texts {"b2=x"}));
 }
 
-TEST(TabBase, BookmarkingAnEditedPageAgainLeavesOneEntry) {
+TEST(TabBase, BookmarkLostAndRestoredRepeatedlyStaysOne) {
   FakeTab tab;
   tab.SetPages({"a", "b"});
   tab.Bookmark(1, "old");
@@ -343,6 +343,22 @@ TEST(TabBase, BookmarkingAnEditedPageAgainLeavesOneEntry) {
     tab.evContentChangedEvent.Emit();
   }
   EXPECT_EQ(tab.Saved(), (Texts {"b=old"}));
+}
+
+TEST(TabBase, ChangingBookmarksDuringASilentReloadKeepsTheOthers) {
+  FakeTab tab;
+  tab.SetPages({"a", "b"});
+  tab.Bookmark(1, "pdf");
+  // A PDF in a folder reloads: its pages go without an event
+  const auto page = tab.mPages.back();
+  tab.mPages.pop_back();
+  tab.Bookmark(0, "other");
+  EXPECT_EQ(tab.Saved(), (Texts {"b=pdf", "a=other"}));
+  tab.evContentChangedEvent.Emit();
+  EXPECT_EQ(tab.Saved(), (Texts {"a=other", "b=pdf"}));
+  tab.mPages.emplace_back(PageID {}, page.second);
+  tab.evContentChangedEvent.Emit();
+  EXPECT_EQ(tab.Shown(), (Texts {"0=other", "1=pdf"}));
 }
 
 TEST(TabBase, ARemovedBookmarkDoesNotComeBack) {
