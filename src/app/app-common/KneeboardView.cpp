@@ -125,7 +125,8 @@ void KneeboardView::SetTabs(const std::vector<std::shared_ptr<ITab>>& tabs) {
   for (const auto& tab: tabs) {
     auto it = std::ranges::find_if(
       mTabViews, [&tab](const std::shared_ptr<TabView>& tv) {
-        return tab == tv->GetTab().lock();
+        // Not `GetTab()`: that's the sub-tab while the app's contents are open
+        return tab == tv->GetRootTab().lock();
       });
     const auto tabView = (it != mTabViews.end())
       ? (*it)
