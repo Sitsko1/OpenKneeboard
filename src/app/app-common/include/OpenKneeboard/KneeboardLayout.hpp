@@ -35,9 +35,12 @@ constexpr float MinSize = 0.01f;
 /// Seen from the pilot's eyes, looking 35 degrees down.
 struct SeatCamera {
   float mScale, mCenterX, mCenterY;
-  static SeatCamera ForSize(float width, float height);
-  /// The nearest point inside a drawing of that size
-  Point GetNearest(Point) const;
+  static constexpr float HeightPerWidth = 420.0f / 640;
+  /// Not for the drawing's own height, which is rounded to whole pixels:
+  /// resizing the window would show or hide kneeboards near the edge
+  static SeatCamera ForWidth(float width);
+  /// The nearest point that's this far inside the drawing
+  Point GetNearest(Point, float inset) const;
   bool Contains(Point) const;
 };
 
@@ -97,11 +100,18 @@ enum class Step {
   Nearer,
 };
 /// Keeps the distance, except for `Farther` and `Nearer`. Doesn't take a
-/// kneeboard that's in the drawing out of it sideways.
-VRPose StepInSeatView(const SeatCamera&, const VRPose&, Step);
+/// kneeboard that's in the drawing out of it.
+VRPose
+StepInSeatView(const SeatCamera&, const VRPose&, Geometry2D::Size<float>, Step);
 /// `Up` and `Down` are away from and toward the pilot, at the same eye level
 VRPose StepFromAbove(const VRPose&, Step);
 /// `Right` and `Up` are larger
 Geometry2D::Size<float> StepSize(Geometry2D::Size<float>, Step);
+/// Doesn't hide a kneeboard that's in the drawing
+Geometry2D::Size<float> StepSizeInSeatView(
+  const SeatCamera&,
+  const VRPose&,
+  Geometry2D::Size<float>,
+  Step);
 
 }// namespace OpenKneeboard::KneeboardLayout

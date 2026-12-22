@@ -71,10 +71,10 @@ AssignAppsPage::AssignAppsPage() {
 
 AssignAppsPage::~AssignAppsPage() { this->RemoveAllEventListeners(); }
 
-void AssignAppsPage::Open(
+bool AssignAppsPage::Open(
   const Controls::Frame& frame,
   const AssignAppsTarget& target) {
-  frame.Navigate(
+  return frame.Navigate(
     xaml_typename<OpenKneeboardApp::AssignAppsPage>(),
     box_value(to_hstring(target.ToString())));
 }

@@ -40,7 +40,7 @@ struct AssignAppsPage : AssignAppsPageT<AssignAppsPage>,
   AssignAppsPage();
   ~AssignAppsPage();
 
-  static void Open(
+  static bool Open(
     const Microsoft::UI::Xaml::Controls::Frame&,
     const OpenKneeboard::AssignAppsTarget& = {});
 

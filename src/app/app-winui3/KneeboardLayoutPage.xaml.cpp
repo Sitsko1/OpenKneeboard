@@ -57,7 +57,6 @@ constexpr double MinFieldWidth = 122;
 constexpr double MinWrappedFieldWidth = 190;
 /// The proportions that the seat view is designed for
 constexpr double SeatShareOfWidth = 0.68;
-constexpr double DrawingHeight = 420.0 / 640;
 
 /// So that a click doesn't move anything
 constexpr float MinDrag = 3;
@@ -202,7 +201,7 @@ void KneeboardLayoutPage::OnSizeChanged(
     isStacked ? Orientation::Vertical : Orientation::Horizontal);
   const auto available = isStacked ? width : width - Drawings().Spacing();
   const auto seatWidth = isStacked ? width : available * SeatShareOfWidth;
-  const auto height = seatWidth * DrawingHeight;
+  const auto height = seatWidth * SeatCamera::HeightPerWidth;
   SeatColumn().Width(seatWidth);
   SeatFrame().Height(height);
   AboveFrame().Width(isStacked ? width : available - seatWidth);
@@ -224,9 +223,7 @@ void KneeboardLayoutPage::OnCanvasSizeChanged(
   const auto canvas = sender.as<Canvas>();
   canvas.Clip(clip);
   if (canvas == SeatCanvas()) {
-    DrawSeat(
-      SeatBackdrop(),
-      SeatCamera::ForSize(args.NewSize().Width, args.NewSize().Height));
+    DrawSeat(SeatBackdrop(), SeatCamera::ForWidth(args.NewSize().Width));
   }
   this->Redraw();
 }
@@ -342,12 +339,12 @@ void KneeboardLayoutPage::AddPointerEvents(
   std::function<winrt::guid()> getID,
   const Edit::Kind kind,
   const std::size_t corner) {
-  const auto getPoint =
-    [kind](const auto& self, const Input::PointerRoutedEventArgs& args) {
-      const auto position =
-        args.GetCurrentPoint(self->GetCanvas(kind)).Position();
-      return Point {position.X, position.Y};
-    };
+  // In the window: saving what was typed can move the drawing, and the page
+  // then scrolls it back some time after the press
+  const auto getPoint = [](const Input::PointerRoutedEventArgs& args) {
+    const auto position = args.GetCurrentPoint(nullptr).Position();
+    return Point {position.X, position.Y};
+  };
 
   element.PointerPressed(
     [=, weak = get_weak()](
@@ -367,7 +364,7 @@ void KneeboardLayoutPage::AddPointerEvents(
           .mKind = kind,
           .mID = id,
           .mElement = element,
-          .mFrom = getPoint(self, args),
+          .mFrom = getPoint(args),
           .mCorner = corner,
         })) {
         // Saving what was typed can take it out of the view, and capturing the
@@ -389,7 +386,15 @@ void KneeboardLayoutPage::AddPointerEvents(
       const IInspectable& sender, const Input::PointerRoutedEventArgs& args) {
       if (const auto self = weak.get(); isDragging(self, sender)) {
         args.Handled(true);
-        self->MoveEdit(getPoint(self, args));
+        self->MoveEdit(getPoint(args));
+      }
+    });
+  element.PointerWheelChanged(
+    [=, weak = get_weak()](
+      const IInspectable& sender, const Input::PointerRoutedEventArgs& args) {
+      if (isDragging(weak.get(), sender)) {
+        // Don't scroll it away from the pointer
+        args.Handled(true);
       }
     });
   element.PointerReleased(
@@ -397,7 +402,7 @@ void KneeboardLayoutPage::AddPointerEvents(
       const IInspectable& sender, const Input::PointerRoutedEventArgs& args) {
       if (const auto self = weak.get(); isDragging(self, sender)) {
         args.Handled(true);
-        self->MoveEdit(getPoint(self, args));
+        self->MoveEdit(getPoint(args));
         self->FinishEdit(true);
       }
     });
@@ -601,12 +606,17 @@ void KneeboardLayoutPage::OnKneeboardKeyDown(
 
   const auto now = FindView(mShown, id)->mVR.GetIndependentSettings();
   if (isShift) {
-    this->ApplyEdit(now.mPose, StepSize(now.mMaximumPhysicalSize, *step));
+    const auto& size = now.mMaximumPhysicalSize;
+    this->ApplyEdit(
+      now.mPose,
+      canvas == SeatCanvas() ? StepSizeInSeatView(mSeat, now.mPose, size, *step)
+                             : StepSize(size, *step));
     return;
   }
   this->ApplyEdit(
-    canvas == SeatCanvas() ? StepInSeatView(mSeat, now.mPose, *step)
-                           : StepFromAbove(now.mPose, *step),
+    canvas == SeatCanvas()
+      ? StepInSeatView(mSeat, now.mPose, now.mMaximumPhysicalSize, *step)
+      : StepFromAbove(now.mPose, *step),
     now.mMaximumPhysicalSize);
 }
 
@@ -803,9 +813,7 @@ void KneeboardLayoutPage::Redraw() {
                         })
     | std::ranges::to<std::vector>();
 
-  mSeat = SeatCamera::ForSize(
-    static_cast<float>(SeatCanvas().ActualWidth()),
-    static_cast<float>(SeatCanvas().ActualHeight()));
+  mSeat = SeatCamera::ForWidth(static_cast<float>(SeatCanvas().ActualWidth()));
   std::vector<KneeboardChoice> notInView;
   std::optional<Control> focus;
   for (std::size_t i = 0; i < views.size(); ++i) {
@@ -1268,17 +1276,20 @@ void KneeboardLayoutPage::OnMoreSettingsClick(
   const IInspectable&,
   const IInspectable&) {
   const auto id = mSelected;
-  Frame().Navigate(
-    xaml_typename<OpenKneeboardApp::KneeboardPage>(), box_value(id));
-  this->SelectOnReturn(id);
+  if (
+    Frame().Navigate(
+      xaml_typename<OpenKneeboardApp::KneeboardPage>(), box_value(id))) {
+    this->SelectOnReturn(id);
+  }
 }
 
 void KneeboardLayoutPage::OnAssignAppsClick(
   const IInspectable&,
   const IInspectable&) {
   const auto id = mSelected;
-  AssignAppsPage::Open(Frame(), {.mKneeboard = id});
-  this->SelectOnReturn(id);
+  if (AssignAppsPage::Open(Frame(), {.mKneeboard = id})) {
+    this->SelectOnReturn(id);
+  }
 }
 
 void KneeboardLayoutPage::SelectOnReturn(const winrt::guid& id) {

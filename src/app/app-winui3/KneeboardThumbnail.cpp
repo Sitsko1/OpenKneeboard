@@ -125,7 +125,7 @@ Canvas CreateKneeboardThumbnail(
   Automation::AutomationProperties::SetAccessibilityView(
     canvas, Automation::Peers::AccessibilityView::Raw);
 
-  const auto camera = SeatCamera::ForSize(size.Width, size.Height);
+  const auto camera = SeatCamera::ForWidth(size.Width);
   DrawSeat(canvas, camera);
   const auto settings = ResolveSettings(view, all);
   const auto corners = settings

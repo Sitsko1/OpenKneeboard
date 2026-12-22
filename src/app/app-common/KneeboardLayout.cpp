@@ -21,6 +21,8 @@ constexpr float NearPlane = 0.05f;
 constexpr float MinDistance = 0.10f;
 constexpr float MaxDistance = 3.00f;
 constexpr float StepLength = 0.01f;
+/// Rounding would take a kneeboard at the exact edge out of the drawing
+constexpr float EdgeInset = 1;
 
 Vec3 GetPosition(const VRPose& pose) {
   return {pose.mX, pose.mEyeY, pose.mZ};
@@ -44,37 +46,45 @@ float ClampDistance(
     to, from > 0 ? std::min(from, min) : min, std::max(from, max));
 }
 
-/// The last of the values from `get(0)` to `get(1)` that's in the drawing
-template <class Get, class IsShown>
-auto GetLastShown(const Get& get, const IsShown& isShown) {
-  if (isShown(get(1.0f)) || !isShown(get(0.0f))) {
+/// The last of the values from `get(0)` to `get(1)` that's in the drawing.
+/// `get(0)` is nearly `from`, but can be rounded to just outside.
+template <class T, class Get, class IsShown>
+T GetLastShown(const T& from, const Get& get, const IsShown& isShown) {
+  if (isShown(get(1.0f)) || !isShown(from)) {
     return get(1.0f);
   }
+  auto ret = from;
   float shown = 0;
   float hidden = 1;
   for (int i = 0; i < 16; ++i) {
     const auto middle = (shown + hidden) / 2;
-    (isShown(get(middle)) ? shown : hidden) = middle;
+    const auto value = get(middle);
+    if (isShown(value)) {
+      ret = value;
+      shown = middle;
+    } else {
+      hidden = middle;
+    }
   }
-  return get(shown);
+  return ret;
 }
 
 }// namespace
 
-SeatCamera SeatCamera::ForSize(float width, float height) {
-  return {0.52f * width, 0.5f * width, 0.43f * height};
+SeatCamera SeatCamera::ForWidth(const float width) {
+  return {0.52f * width, 0.5f * width, 0.43f * width * HeightPerWidth};
 }
 
-Point SeatCamera::GetNearest(const Point point) const {
-  // `ForSize` in reverse
+Point SeatCamera::GetNearest(const Point point, const float inset) const {
+  // `ForWidth` in reverse
   return {
-    std::clamp(point.mX, 0.0f, 2 * mCenterX),
-    std::clamp(point.mY, 0.0f, mCenterY / 0.43f),
+    std::clamp(point.mX, inset, (2 * mCenterX) - inset),
+    std::clamp(point.mY, inset, (mCenterY / 0.43f) - inset),
   };
 }
 
 bool SeatCamera::Contains(const Point point) const {
-  const auto nearest = this->GetNearest(point);
+  const auto nearest = this->GetNearest(point, 0);
   return nearest.mX == point.mX && nearest.mY == point.mY;
 }
 
@@ -157,9 +167,10 @@ VRPose DragInSeatView(
   Point to {from->mX + delta.mX, from->mY + delta.mY};
   if (camera.Contains(*from)) {
     // A captured pointer can leave the drawing: go along its edge
-    to = camera.GetNearest(to);
+    to = camera.GetNearest(to, EdgeInset);
   }
   const auto ret = GetLastShown(
+    pose,
     [&](const float part) {
       const Point point {
         std::lerp(from->mX, to.mX, part), std::lerp(from->mY, to.mY, part)};
@@ -266,6 +277,7 @@ Geometry2D::Size<float> DragCorner(
     toSize(offset.Dot(down) * (isBottom ? 1 : -1), size.mHeight),
   };
   return GetLastShown(
+    size,
     [&](const float part) {
       return Geometry2D::Size<float> {
         std::lerp(size.mWidth, to.mWidth, part),
@@ -307,11 +319,20 @@ Point AboveCamera::Project(const Vec3& v) const {
   return {mCenterX + (v.x * mScale), mCenterY + (v.z * mScale)};
 }
 
-VRPose
-StepInSeatView(const SeatCamera& camera, const VRPose& pose, const Step step) {
+VRPose StepInSeatView(
+  const SeatCamera& camera,
+  const VRPose& pose,
+  const Geometry2D::Size<float> size,
+  const Step step) {
+  const auto unlessHidden = [&](const VRPose& to) {
+    return ProjectKneeboard(camera, pose, size)
+        && !ProjectKneeboard(camera, to, size)
+      ? pose
+      : to;
+  };
   if (step == Step::Farther || step == Step::Nearer) {
-    return ChangeDistance(
-      pose, step == Step::Farther ? StepLength : -StepLength);
+    return unlessHidden(
+      ChangeDistance(pose, step == Step::Farther ? StepLength : -StepLength));
   }
   const auto position = GetPosition(pose);
   const auto distance = position.Length();
@@ -336,12 +357,7 @@ StepInSeatView(const SeatCamera& camera, const VRPose& pose, const Step step) {
   along /= length;
   const auto to =
     ((from * std::cos(angle)) + (along * std::sin(angle))) * distance;
-
-  const auto isShown = [&](const Vec3& it) {
-    const auto point = Project(camera, it);
-    return point && camera.Contains(*point);
-  };
-  return (isShown(position) && !isShown(to)) ? pose : WithPosition(pose, to);
+  return unlessHidden(WithPosition(pose, to));
 }
 
 VRPose StepFromAbove(const VRPose& pose, const Step step) {
@@ -385,6 +401,18 @@ Geometry2D::Size<float> StepSize(
       break;
   }
   return size;
+}
+
+Geometry2D::Size<float> StepSizeInSeatView(
+  const SeatCamera& camera,
+  const VRPose& pose,
+  const Geometry2D::Size<float> size,
+  const Step step) {
+  const auto to = StepSize(size, step);
+  return ProjectKneeboard(camera, pose, size)
+      && !ProjectKneeboard(camera, pose, to)
+    ? size
+    : to;
 }
 
 }// namespace OpenKneeboard::KneeboardLayout
