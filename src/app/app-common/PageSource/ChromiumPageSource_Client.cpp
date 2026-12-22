@@ -367,7 +367,7 @@ bool ChromiumPageSource::Client::OnProcessMessageReceived(
         if (
           const auto runtime = weak.lock();
           runtime && runtime->IsBackendRunning(pluginID)) {
-          SendAPIEvent(
+          OpenKneeboard::SendAPIEvent(
             browser, "pluginBackendStarted", nlohmann::json::object());
         }
       }(mUIThread, mPluginRuntime, mPluginID, browser);
@@ -394,6 +394,7 @@ bool ChromiumPageSource::Client::OnProcessMessageReceived(
   IMPLEMENT_JS_API(SetPreferredPixelSize)
   IMPLEMENT_JS_API(GetGraphicsTabletInfo)
   IMPLEMENT_JS_API(GetUnits)
+  IMPLEMENT_JS_API(GetAppSettings)
   IMPLEMENT_JS_API(SendToPluginBackend)
 #undef IMPLEMENT_JS_API
 
@@ -506,7 +507,7 @@ void ChromiumPageSource::Client::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
         {
           .mSendEvent =
             [browser](std::string_view name, const nlohmann::json& detail) {
-              SendAPIEvent(browser, name, detail);
+              OpenKneeboard::SendAPIEvent(browser, name, detail);
             },
         });
     }(mUIThread, mPluginRuntime, mPluginID, browser);
@@ -960,9 +961,11 @@ void ChromiumPageSource::Client::PostCustomAction(
   mBrowser->GetMainFrame()->SendProcessMessage(PID_RENDERER, message);
 }
 
-void ChromiumPageSource::Client::SendUnitsChanged(const nlohmann::json& units) {
+void ChromiumPageSource::Client::SendAPIEvent(
+  const std::string_view name,
+  const nlohmann::json& detail) {
   if (mBrowser) {
-    SendAPIEvent(mBrowser, "unitsChanged", units);
+    OpenKneeboard::SendAPIEvent(mBrowser, name, detail);
   }
 }
 
@@ -973,6 +976,18 @@ task<JSAPIResult> ChromiumPageSource::Client::GetUnits() {
   }
   // Always the current settings, never the init data: pages survive reloads.
   co_return ToJSAPI(pageSource->mKneeboard->GetAppSettings().mUnits);
+}
+
+task<JSAPIResult> ChromiumPageSource::Client::GetAppSettings() {
+  auto pageSource = mPageSource.lock();
+  if (!pageSource) {
+    co_return jsapi_error("Tab no longer exists");
+  }
+  if (pageSource->mKind != Kind::Plugin) {
+    co_return jsapi_error("This page is not a plugin app");
+  }
+  std::shared_lock lock(pageSource->mStateMutex);
+  co_return pageSource->mSettings.mAppSettings;
 }
 
 task<JSAPIResult> ChromiumPageSource::Client::GetGraphicsTabletInfo() {

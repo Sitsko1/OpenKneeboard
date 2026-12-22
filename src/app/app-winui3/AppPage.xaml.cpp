@@ -13,6 +13,7 @@
 #include "AssignAppsPage.xaml.h"
 #include "Globals.h"
 #include "InstallPlugin.h"
+#include "KneeboardControls.h"
 #include "PluginActions.h"
 #include "TabPage.xaml.h"
 #include "TabUIData.h"
@@ -25,7 +26,9 @@
 #include <OpenKneeboard/PluginApproval.hpp>
 #include <OpenKneeboard/PluginInstallText.hpp>
 #include <OpenKneeboard/PluginRuntime.hpp>
+#include <OpenKneeboard/PluginSettings.hpp>
 #include <OpenKneeboard/PluginStore.hpp>
+#include <OpenKneeboard/PluginTab.hpp>
 #include <OpenKneeboard/TabsList.hpp>
 
 #include <winrt/Microsoft.UI.Xaml.Automation.h>
@@ -44,14 +47,6 @@ using namespace winrt::Microsoft::UI::Xaml;
 using namespace winrt::Microsoft::UI::Xaml::Controls;
 
 namespace winrt::OpenKneeboardApp::implementation {
-
-namespace {
-
-Visibility VisibleIf(bool value) {
-  return value ? Visibility::Visible : Visibility::Collapsed;
-}
-
-}// namespace
 
 AppPage::AppPage() {
   InitializeComponent();
@@ -122,6 +117,7 @@ void AppPage::OnTextBoxGotFocus(
 }
 
 void AppPage::SaveEditedText() {
+  this->SavePluginTexts();
   const auto box = std::exchange(mEditedTextBox, nullptr);
   const auto data =
     AppSettings().Content().try_as<OpenKneeboardApp::TabUIData>();
@@ -193,6 +189,7 @@ void AppPage::Refresh() {
 
   this->RefreshShowOn();
   this->RefreshTextSize(tab);
+  this->RefreshPluginSettings(tab);
   this->RefreshBookmarks(tab);
   this->RefreshPlugin(tab);
 
@@ -306,6 +303,200 @@ void AppPage::OnDefaultTextSizeClick(const IInspectable&, const IInspectable&) {
     // The button that had the focus is now disabled
     TextSizeSlider().Focus(FocusState::Programmatic);
   }
+}
+
+void AppPage::RefreshPluginSettings(const std::shared_ptr<ITab>& tab) {
+  const auto pluginTab = std::dynamic_pointer_cast<PluginTab>(tab);
+  const auto settings = pluginTab ? pluginTab->GetDeclaredAppSettings()
+                                  : std::vector<Plugin::TabType::Setting> {};
+  // Otherwise, keeps the focus
+  if (!std::ranges::equal(
+        mPluginSettings, settings, {}, &PluginSettingRow::mSetting)) {
+    this->SavePluginTexts();
+    PluginSettingsList().Children().Clear();
+    mPluginSettings.clear();
+    for (const auto& setting: settings) {
+      mPluginSettings.push_back(this->AddPluginSetting(setting));
+    }
+  }
+  PluginSettingsSection().Visibility(VisibleIf(!settings.empty()));
+  if (pluginTab) {
+    this->ShowPluginSettings(pluginTab->GetAppSettings());
+  }
+}
+
+AppPage::PluginSettingRow AppPage::AddPluginSetting(
+  const Plugin::TabType::Setting& setting) {
+  using Type = Plugin::TabType::Setting::Type;
+  using Automation::AutomationProperties;
+
+  const auto addText = [this](const StackPanel& to, const wchar_t* style) {
+    TextBlock text;
+    text.Style(
+      Resources()
+        .Lookup(box_value(style))
+        .as<winrt::Microsoft::UI::Xaml::Style>());
+    to.Children().Append(text);
+    return text;
+  };
+
+  StackPanel panel;
+  panel.Spacing(4);
+  PluginSettingRow row {.mSetting = setting};
+  const auto header = box_value(to_hstring(PluginDisplayText(setting.mName)));
+  if (setting.mType == Type::Choice) {
+    ComboBox box;
+    box.Header(header);
+    box.HorizontalAlignment(HorizontalAlignment::Stretch);
+    for (const auto& choice: setting.mChoices) {
+      // A choice without any text can't be seen or read out
+      const auto& name = !choice.mName.empty() ? choice.mName
+        : !choice.mValue.empty()               ? choice.mValue
+                                               : std::string {_("(empty)")};
+      // Not just the text: UI Automation can't tell equal texts apart, and
+      // goes around in circles
+      ComboBoxItem item;
+      item.Content(box_value(to_hstring(PluginDisplayText(name))));
+      box.Items().Append(item);
+    }
+    box.SelectionChanged(
+      [weak = get_weak()](const IInspectable& sender, auto&&) {
+        const auto self = weak.get();
+        const auto box = sender.as<ComboBox>();
+        const auto row = self ? self->FindPluginSetting(box) : nullptr;
+        const auto index = box.SelectedIndex();
+        if (!row || index < 0) {
+          return;
+        }
+        const auto value = row->mSetting.mChoices.at(index).mValue;
+        // Showing a value must not save it
+        if (value != row->mValue) {
+          self->SavePluginSetting(std::string {row->mSetting.mID}, value);
+        }
+      });
+    panel.Children().Append(box);
+    row.mControl = box;
+  } else {
+    TextBox box;
+    box.Header(header);
+    box.IsSpellCheckEnabled(false);
+    const auto save = [weak = get_weak()](const IInspectable& sender) {
+      if (const auto self = weak.get()) {
+        self->SavePluginText(sender.as<Control>());
+      }
+    };
+    box.LostFocus([save](const IInspectable& sender, auto&&) { save(sender); });
+    box.KeyDown(
+      [save](
+        const IInspectable& sender, const Input::KeyRoutedEventArgs& args) {
+        if (args.Key() == Windows::System::VirtualKey::Enter) {
+          save(sender);
+          args.Handled(true);
+        }
+      });
+    panel.Children().Append(box);
+    row.mControl = box;
+  }
+
+  if (!setting.mDescription.empty()) {
+    const auto description = addText(panel, L"SecondaryTextStyle");
+    description.Text(to_hstring(PluginDisplayText(setting.mDescription)));
+    AutomationProperties::GetDescribedBy(row.mControl).Append(description);
+    // Not every screen reader follows that
+    AutomationProperties::SetFullDescription(row.mControl, description.Text());
+  }
+  if (setting.mType == Type::Text) {
+    row.mProblem = addText(panel, L"ProblemTextStyle");
+    row.mProblem.Visibility(Visibility::Collapsed);
+    AutomationProperties::GetDescribedBy(row.mControl).Append(row.mProblem);
+  }
+  PluginSettingsList().Children().Append(panel);
+  return row;
+}
+
+AppPage::PluginSettingRow* AppPage::FindPluginSetting(const Control& control) {
+  const auto it =
+    std::ranges::find(mPluginSettings, control, &PluginSettingRow::mControl);
+  return it == mPluginSettings.end() ? nullptr : &*it;
+}
+
+void AppPage::ShowPluginSettings(const nlohmann::json& values) {
+  for (auto& row: mPluginSettings) {
+    const auto it = values.find(row.mSetting.mID);
+    if (it == values.end()) {
+      continue;
+    }
+    const auto value = it->get<std::string>();
+    if (const auto box = row.mControl.try_as<ComboBox>()) {
+      row.mValue = value;
+      const auto index = std::ranges::find(
+                           row.mSetting.mChoices,
+                           value,
+                           &Plugin::TabType::Setting::Choice::mValue)
+        - row.mSetting.mChoices.begin();
+      box.SelectedIndex(static_cast<int32_t>(index));
+      continue;
+    }
+    const auto box = row.mControl.as<TextBox>();
+    // Not over what's being typed
+    if (box.Text() == row.mShownText) {
+      if (value != row.mValue) {
+        box.Text(to_hstring(value));
+      }
+      row.mValue = value;
+      row.mShownText = box.Text();
+    }
+  }
+}
+
+void AppPage::SavePluginText(const Control& control) {
+  const auto box = control.as<TextBox>();
+  const auto row = this->FindPluginSetting(control);
+  if (!row || box.Text() == row->mShownText) {
+    return;
+  }
+  // From here on it's no longer unsaved, so that saving shows what's stored
+  row->mShownText = box.Text();
+  const auto value = to_string(row->mShownText);
+  row->mValue = value;
+  const auto valid = IsValidSettingValue(row->mSetting, value);
+  this->SavePluginSetting(std::string {row->mSetting.mID}, value);
+
+  // Saving refreshes the page, which can replace the rows
+  if (const auto now = this->FindPluginSetting(control)) {
+    const auto problem =
+      valid ? "" : _("Not saved: this can have at most 2,048 characters.");
+    now->mProblem.Text(to_hstring(problem));
+    now->mProblem.Visibility(VisibleIf(!valid));
+    if (!valid) {
+      Announce(*this, problem);
+    }
+  }
+}
+
+void AppPage::SavePluginTexts() {
+  // Saving can replace the rows
+  const auto controls = mPluginSettings
+    | std::views::transform(&PluginSettingRow::mControl)
+    | std::ranges::to<std::vector>();
+  for (const auto& control: controls) {
+    if (control.try_as<TextBox>()) {
+      this->SavePluginText(control);
+    }
+  }
+}
+
+void AppPage::SavePluginSetting(
+  const std::string& id,
+  const std::string& value) {
+  const auto tab = std::dynamic_pointer_cast<PluginTab>(mTab.lock());
+  if (!(tab
+        && std::ranges::contains(
+          mKneeboard->GetTabsList()->GetTabs(), mAppID, &ITab::GetRuntimeID))) {
+    return;
+  }
+  tab->SetAppSetting(id, value);
+  this->ShowPluginSettings(tab->GetAppSettings());
 }
 
 void AppPage::RefreshBookmarks(const std::shared_ptr<ITab>& tab) {

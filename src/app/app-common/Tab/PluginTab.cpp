@@ -163,6 +163,7 @@ task<void> PluginTab::Load() {
       if (plugin.HasComponent() && plugin.mPermissions.mUITab) {
         settings.mPluginID = plugin.mID;
       }
+      settings.mAppSettings = this->GetAppSettings();
 
       const auto delegate = co_await ChromiumPageSource::Create(
         mDXResources, mKneeboard, WebPageSourceKind::Plugin, settings);
@@ -170,6 +171,8 @@ task<void> PluginTab::Load() {
         co_return;
       }
       mDelegate = delegate;
+      // They can have changed during the wait
+      delegate->SetAppSettings(this->GetAppSettings());
       co_await this->SetDelegates({mDelegate});
       if (load != mLoadCount) {
         co_return;
@@ -222,6 +225,12 @@ std::string PluginTab::GetPluginTabTypeID() const noexcept {
   return mSettings.mPluginTabTypeID;
 }
 
+std::vector<Plugin::TabType::Setting> PluginTab::GetDeclaredAppSettings()
+  const {
+  return mTabType ? mTabType->mSettings
+                  : std::vector<Plugin::TabType::Setting> {};
+}
+
 nlohmann::json PluginTab::GetAppSettings() const {
   if (!mTabType) {
     return nlohmann::json::object();
@@ -233,6 +242,11 @@ void PluginTab::SetAppSetting(std::string_view id, nlohmann::json value) {
   if (
     mTabType
     && SetPluginSetting(*mTabType, mSettings.mAppSettings, id, value)) {
+    if (
+      const auto page =
+        std::dynamic_pointer_cast<ChromiumPageSource>(mDelegate)) {
+      page->SetAppSettings(this->GetAppSettings());
+    }
     evSettingsChangedEvent.Emit();
   }
 }

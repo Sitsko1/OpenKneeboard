@@ -70,6 +70,9 @@ class ChromiumPageSource final
     std::string_view,
     const nlohmann::json& arg);
 
+  /// Tells every open browser if they changed
+  void SetAppSettings(nlohmann::json);
+
   bool HasDeveloperTools(PageID) const override { return true; }
   fire_and_forget OpenDeveloperToolsWindow(KneeboardViewID, PageID) override;
 
@@ -119,6 +122,7 @@ class ChromiumPageSource final
   ChromiumPageSource(audited_ptr<DXResources>, KneeboardState*, Kind, Settings);
   void Init();
   void OnUnitsChanged();
+  void SendAPIEventToAll(std::string_view name, const nlohmann::json& detail);
 
   CefRefPtr<Client> GetOrCreateClient(KneeboardViewID);
   CefRefPtr<Client> CreateClient(

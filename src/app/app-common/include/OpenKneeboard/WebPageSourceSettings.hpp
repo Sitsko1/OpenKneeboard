@@ -9,6 +9,7 @@
 #include <OpenKneeboard/Pixels.hpp>
 
 #include <OpenKneeboard/config.hpp>
+#include <OpenKneeboard/json.hpp>
 
 #include <filesystem>
 #include <string>
@@ -28,6 +29,8 @@ struct WebPageSourceSettings {
   // Set for a plugin with a component and `UITab`: its pages get the
   // `PluginBackend` JS API.
   std::string mPluginID;
+  // What `GetAppSettings()` returns to a plugin's pages
+  nlohmann::json mAppSettings = nlohmann::json::object();
 
   constexpr bool operator==(const WebPageSourceSettings&) const noexcept =
     default;

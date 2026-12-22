@@ -29,6 +29,12 @@
       BasedOn="{StaticResource BodyTextBlockStyle}">
       <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
     </Style>
+    <Style
+      x:Key="ProblemTextStyle"
+      TargetType="TextBlock"
+      BasedOn="{StaticResource BodyTextBlockStyle}">
+      <Setter Property="Foreground" Value="{ThemeResource SystemFillColorCriticalBrush}"/>
+    </Style>
     <!-- Common for all apps -->
     <DataTemplate
       x:Key="AppSettingsCommon"
@@ -343,6 +349,17 @@
                   AutomationProperties.Name="Use default text size"
                   Click="OnDefaultTextSizeClick"/>
               </StackPanel>
+            </StackPanel>
+            <StackPanel
+              x:Name="PluginSettingsSection"
+              Spacing="8"
+              Margin="0,8,0,0">
+              <TextBlock
+                Style="{StaticResource SectionTitleStyle}"
+                Text="Plugin settings"/>
+              <StackPanel
+                x:Name="PluginSettingsList"
+                Style="{StaticResource CardStyle}"/>
             </StackPanel>
             <StackPanel
               x:Name="BookmarksSection"

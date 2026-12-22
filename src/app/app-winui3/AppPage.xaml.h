@@ -15,6 +15,7 @@
 #include <OpenKneeboard/Bookmark.hpp>
 #include <OpenKneeboard/Events.hpp>
 #include <OpenKneeboard/ITab.hpp>
+#include <OpenKneeboard/Plugin.hpp>
 
 #include <OpenKneeboard/audited_ptr.hpp>
 #include <OpenKneeboard/task.hpp>
@@ -86,6 +87,18 @@ struct AppPage : AppPageT<AppPage>, OpenKneeboard::EventReceiver {
     bool operator==(const BookmarkRow&) const noexcept = default;
   };
 
+  struct PluginSettingRow {
+    OpenKneeboard::Plugin::TabType::Setting mSetting;
+    /// A TextBox or a ComboBox
+    Microsoft::UI::Xaml::Controls::Control mControl {nullptr};
+    /// The value it shows
+    std::string mValue;
+    /// Only for text: how the box shows it, which can be shortened, and a
+    /// place to say that what was typed wasn't saved
+    hstring mShownText;
+    Microsoft::UI::Xaml::Controls::TextBlock mProblem {nullptr};
+  };
+
   winrt::apartment_context mUIThread {};
   OpenKneeboard::audited_ptr<OpenKneeboard::KneeboardState> mKneeboard;
   OpenKneeboard::ITab::RuntimeID mAppID {nullptr};
@@ -95,12 +108,22 @@ struct AppPage : AppPageT<AppPage>, OpenKneeboard::EventReceiver {
   std::vector<OpenKneeboard::EventHandlerToken> mViewEvents;
   std::vector<ShowOnTarget> mShowOnTargets;
   std::vector<BookmarkRow> mBookmarks;
+  std::vector<PluginSettingRow> mPluginSettings;
   bool mRefreshingTextSize = false;
   Microsoft::UI::Xaml::Controls::TextBox mEditedTextBox {nullptr};
 
   void Refresh();
   void RefreshShowOn();
   void RefreshTextSize(const std::shared_ptr<OpenKneeboard::ITab>&);
+  void RefreshPluginSettings(const std::shared_ptr<OpenKneeboard::ITab>&);
+  PluginSettingRow AddPluginSetting(
+    const OpenKneeboard::Plugin::TabType::Setting&);
+  PluginSettingRow* FindPluginSetting(
+    const Microsoft::UI::Xaml::Controls::Control&);
+  void ShowPluginSettings(const nlohmann::json& values);
+  void SavePluginText(const Microsoft::UI::Xaml::Controls::Control&);
+  void SavePluginTexts();
+  void SavePluginSetting(const std::string& id, const std::string& value);
   void RefreshBookmarks(const std::shared_ptr<OpenKneeboard::ITab>&);
   void RefreshPlugin(const std::shared_ptr<OpenKneeboard::ITab>&);
   void ShowOn(const winrt::guid& kneeboard);
