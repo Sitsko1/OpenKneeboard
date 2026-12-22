@@ -246,6 +246,14 @@
           </VisualState.Setters>
         </VisualState>
       </VisualStateGroup>
+      <VisualStateGroup>
+        <VisualState x:Name="OneRowOfButtons"/>
+        <VisualState x:Name="TwoRowsOfButtons">
+          <VisualState.Setters>
+            <Setter Target="Buttons.Orientation" Value="Vertical"/>
+          </VisualState.Setters>
+        </VisualState>
+      </VisualStateGroup>
     </VisualStateManager.VisualStateGroups>
     <StackPanel>
       <TextBlock
@@ -265,29 +273,33 @@
       VerticalAlignment="Top"
       Orientation="Horizontal"
       Spacing="8">
-      <Button
-        x:Name="ShowOnButton"
-        MaxWidth="200"
-        Click="OnShowOnClick"/>
-      <Button
-        AutomationProperties.Name="Full size"
-        Click="OnFullSizeClick">
-        <StackPanel Orientation="Horizontal" Spacing="8">
-          <FontIcon FontSize="16" Glyph="&#xE740;"/>
-          <TextBlock Text="Full size"/>
-        </StackPanel>
-      </Button>
-      <Button
-        x:Name="AssignButton"
-        Click="OnAssignClick"/>
-      <Button
-        AutomationProperties.Name="Remove app"
-        Click="OnRemoveClick">
-        <StackPanel Orientation="Horizontal" Spacing="8">
-          <FontIcon FontSize="16" Glyph="&#xE74D;"/>
-          <TextBlock Text="Remove app"/>
-        </StackPanel>
-      </Button>
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <Button
+          x:Name="ShowOnButton"
+          MaxWidth="200"
+          Click="OnShowOnClick"/>
+        <Button
+          AutomationProperties.Name="Full size"
+          Click="OnFullSizeClick">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <FontIcon FontSize="16" Glyph="&#xE740;"/>
+            <TextBlock Text="Full size"/>
+          </StackPanel>
+        </Button>
+      </StackPanel>
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <Button
+          x:Name="AssignButton"
+          Click="OnAssignClick"/>
+        <Button
+          AutomationProperties.Name="Remove app"
+          Click="OnRemoveClick">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <FontIcon FontSize="16" Glyph="&#xE74D;"/>
+            <TextBlock Text="Remove app"/>
+          </StackPanel>
+        </Button>
+      </StackPanel>
     </StackPanel>
     <InfoBar
       x:Name="ProblemBar"
