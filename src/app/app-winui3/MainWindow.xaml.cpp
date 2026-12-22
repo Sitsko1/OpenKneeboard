@@ -810,6 +810,7 @@ void MainWindow::UpdateKneeboardPage() {
 void MainWindow::LeavePage(
   const winrt::Windows::UI::Xaml::Interop::TypeName& list) {
   Frame().Navigate(list);
+  Frame().BackStack().RemoveAtEnd();
   this->ForgetMissingPages();
   const auto backStack = Frame().BackStack();
   if (
