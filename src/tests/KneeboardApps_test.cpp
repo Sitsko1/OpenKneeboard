@@ -175,7 +175,7 @@ TEST(KneeboardApps, KeptAppGoesBackToItsPlaces) {
     {Kneeboard(K1), Kneeboard(K2)}, {{K1, false, {A, B}}, {K2, false, {B}}});
   k.mViews.mViews[0].mDefaultTabID = B;
 
-  KeepRemovedApp(k, Tab(B, "old"));
+  KeepRemovedApp(k, Tab(B));
   KeepRemovedApp(k, Tab(B));
   EXPECT_EQ(k.mApps.mRemovedApps.size(), 1);
   EXPECT_EQ(Shown(k, K1, {A}), (Guids {A}));
@@ -188,12 +188,76 @@ TEST(KneeboardApps, KeptAppGoesBackToItsPlaces) {
   EXPECT_EQ(TakeRemovedApp(k, B), std::nullopt);
 }
 
+TEST(KneeboardApps, KeepingADifferentAppWithTheSameIDLosesNeither) {
+  auto k = With({Kneeboard(K1)}, {{K1, false, {B}}});
+  KeepRemovedApp(k, Tab(B, "old"));
+  KeepRemovedApp(k, Tab(B, "new"));
+  ASSERT_EQ(k.mApps.mRemovedApps.size(), 2);
+  auto old = k.mApps.mRemovedApps[0];
+  EXPECT_NE(GetSavedAppID(old), B);
+  EXPECT_NE(GetSavedAppID(old), winrt::guid {});
+  old["ID"] = Tab(B)["ID"];
+  EXPECT_EQ(old, Tab(B, "old"));
+  // The latest one has the places
+  EXPECT_EQ(TakeRemovedApp(k, B), Tab(B, "new"));
+}
+
+TEST(KneeboardApps, RemovedAppsAreSeparatedFromTheProfiles) {
+  auto k = With({Kneeboard(K1)}, {{K1, false, {A, B, C}}});
+  k.mApps.mRemovedApps = {Tab(A), Tab(B, "own"), Tab(C)};
+  SeparateRemovedApps(k, nlohmann::json::array({Tab(A), Tab(B, "default")}));
+  ASSERT_EQ(k.mApps.mRemovedApps.size(), 2);
+  auto own = k.mApps.mRemovedApps[0];
+  EXPECT_NE(GetSavedAppID(own), B);
+  EXPECT_NE(GetSavedAppID(own), winrt::guid {});
+  own["ID"] = Tab(B)["ID"];
+  EXPECT_EQ(own, Tab(B, "own"));
+  EXPECT_EQ(k.mApps.mRemovedApps[1], Tab(C));
+  EXPECT_EQ(List(k, K1), (Guids {A, B, C}));
+
+  const auto before = k.mApps;
+  SeparateRemovedApps(k, nullptr);
+  EXPECT_EQ(k.mApps, before);
+}
+
+TEST(KneeboardApps, AppToRestore) {
+  const auto tabs = nlohmann::json::array({Tab(A), Tab(B, "live")});
+  EXPECT_EQ(GetAppToRestore(Tab(C), tabs), Tab(C));
+  EXPECT_EQ(GetAppToRestore(Tab(A), tabs), std::nullopt);
+  auto own = GetAppToRestore(Tab(B, "kept"), tabs);
+  ASSERT_TRUE(own);
+  EXPECT_NE(GetSavedAppID(*own), B);
+  (*own)["ID"] = Tab(B)["ID"];
+  EXPECT_EQ(*own, Tab(B, "kept"));
+}
+
+TEST(KneeboardApps, OwnVersions) {
+  const auto parent = nlohmann::json::array({Tab(A), Tab(B)});
+  EXPECT_FALSE(HasOwnVersions(parent, parent));
+  EXPECT_FALSE(HasOwnVersions(nlohmann::json::array({Tab(C)}), parent));
+  EXPECT_TRUE(
+    HasOwnVersions(nlohmann::json::array({Tab(A), Tab(B, "own")}), parent));
+  EXPECT_FALSE(HasOwnVersions(parent, nullptr));
+}
+
+TEST(KneeboardApps, RemovedPluginApps) {
+  auto map = Tab(A);
+  map["Settings"] = {{"PluginTabTypeID", "map;tab"}};
+  auto log = Tab(B);
+  log["Settings"] = {{"PluginTabTypeID", "log;tab"}};
+  KneeboardAppsSettings apps {.mRemovedApps = {map, log, Tab(C), "text"}};
+  EXPECT_EQ(
+    GetRemovedPluginApps(apps, {"map;tab", "map;other"}), (std::vector {map}));
+  EXPECT_TRUE(GetRemovedPluginApps(apps, {}).empty());
+}
+
 TEST(KneeboardApps, MalformedRemovedAppIsIgnored) {
   auto k = With({});
   k.mApps.mRemovedApps = {{{"ID", "nonsense"}}, {{"ID", 3}}, "text"};
   EXPECT_EQ(TakeRemovedApp(k, A), std::nullopt);
   DropMissingApps(k, {A});
   RemoveAppFromKneeboards(k, A);
+  SeparateRemovedApps(k, nlohmann::json::array({Tab(A), {{"ID", 3}}}));
   EXPECT_EQ(k.mApps.mRemovedApps.size(), 3);
 }
 

@@ -10,26 +10,19 @@
 #include "PluginsSettingsPage.g.cpp"
 // clang-format on
 
-#include "FilePicker.h"
 #include "Globals.h"
 #include "InstallPlugin.h"
+#include "PluginActions.h"
 
 #include <OpenKneeboard/AppSettings.hpp>
-#include <OpenKneeboard/Filesystem.hpp>
 #include <OpenKneeboard/KneeboardState.hpp>
 #include <OpenKneeboard/PluginApproval.hpp>
 #include <OpenKneeboard/PluginInstallText.hpp>
-#include <OpenKneeboard/PluginRuntime.hpp>
 #include <OpenKneeboard/PluginStore.hpp>
-#include <OpenKneeboard/PluginTab.hpp>
-#include <OpenKneeboard/TabsList.hpp>
-
-#include <OpenKneeboard/utf8.hpp>
 
 #include <winrt/Microsoft.UI.Xaml.Automation.h>
 #include <winrt/Microsoft.UI.Xaml.Controls.h>
 
-#include <filesystem>
 #include <format>
 
 using namespace OpenKneeboard;
@@ -39,14 +32,6 @@ using namespace winrt::Microsoft::UI::Xaml::Controls;
 namespace winrt::OpenKneeboardApp::implementation {
 
 namespace {
-// Only plugins in our own install folder can be deleted; registry-listed
-// plugins belong to whatever installed them.
-bool IsOwnInstall(const Plugin& plugin) {
-  const auto root = Filesystem::GetInstalledPluginsDirectory();
-  const auto dir = plugin.mJSONPath.parent_path();
-  return !plugin.mJSONPath.empty() && dir.parent_path() == root;
-}
-
 TextBlock MakeText(std::string_view text, const wchar_t* style) {
   TextBlock block;
   block.Text(to_hstring(text));
@@ -181,20 +166,7 @@ OpenKneeboard::fire_and_forget PluginsSettingsPage::Refresh() {
 OpenKneeboard::fire_and_forget PluginsSettingsPage::OnInstallClick(
   Windows::Foundation::IInspectable,
   Windows::Foundation::IInspectable) {
-  constexpr winrt::guid thisCall {
-    0x6f2c1a4e,
-    0x0d3b,
-    0x4c8e,
-    {0x9a, 0x51, 0x2e, 0x7f, 0x43, 0xb8, 0x16, 0xd2}};
-  FilePicker picker(gMainWindow);
-  picker.SettingsIdentifier(thisCall);
-  picker.SuggestedStartLocation(FOLDERID_Downloads);
-  picker.AppendFileType(_(L"OpenKneeboard plugin"), {L".OpenKneeboardPlugin"});
-  const auto path = picker.PickSingleFile();
-  if (!path) {
-    co_return;
-  }
-  co_await InstallPluginFromPath(mKneeboard, this->XamlRoot(), *path);
+  co_await PickAndInstallPlugin(mKneeboard, this->XamlRoot());
 }
 
 OpenKneeboard::fire_and_forget PluginsSettingsPage::Approve(Plugin plugin) {
@@ -202,65 +174,11 @@ OpenKneeboard::fire_and_forget PluginsSettingsPage::Approve(Plugin plugin) {
 }
 
 OpenKneeboard::fire_and_forget PluginsSettingsPage::Revoke(Plugin plugin) {
-  auto settings = mKneeboard->GetAppSettings();
-  if (!settings.mPluginApprovals.erase(plugin.mID)) {
-    co_return;
-  }
-  co_await mKneeboard->SetAppSettings(settings);
-  // Saving settings doesn't reschedule plugins; this stops its back end.
-  mKneeboard->GetPluginRuntime()->Reschedule();
+  co_await RevokePluginApproval(mKneeboard.get(), plugin);
 }
 
 OpenKneeboard::fire_and_forget PluginsSettingsPage::Uninstall(Plugin plugin) {
-  const auto name = PluginDisplayText(plugin.mMetadata.mPluginName);
-  ContentDialog dialog;
-  dialog.XamlRoot(this->XamlRoot());
-  dialog.Title(box_value(to_hstring(std::format(_("Uninstall {}?"), name))));
-  dialog.Content(box_value(to_hstring(
-    _("Its tabs stay in your profiles but stop working until you install it "
-      "again. Data the plugin saved is kept."))));
-  dialog.PrimaryButtonText(_(L"Uninstall"));
-  dialog.CloseButtonText(_(L"Cancel"));
-  dialog.DefaultButton(ContentDialogButton::Close);
-  if (co_await dialog.ShowAsync() != ContentDialogResult::Primary) {
-    co_return;
-  }
-
-  // Forget it first, so its back end stops before its files go.
-  mKneeboard->GetPluginStore()->Remove(plugin.mID);
-  auto settings = mKneeboard->GetAppSettings();
-  if (settings.mPluginApprovals.erase(plugin.mID)) {
-    co_await mKneeboard->SetAppSettings(settings);
-  }
-  mKneeboard->GetPluginRuntime()->Reschedule();
-
-  // Its open tabs switch to "Plugin Not Installed".
-  for (const auto& tab: mKneeboard->GetTabsList()->GetTabs()) {
-    const auto pluginTab = std::dynamic_pointer_cast<PluginTab>(tab);
-    if (
-      pluginTab
-      && std::ranges::contains(
-        plugin.mTabTypes,
-        pluginTab->GetPluginTabTypeID(),
-        &Plugin::TabType::mID)) {
-      co_await pluginTab->Reload();
-    }
-  }
-
-  std::error_code ec;
-  std::filesystem::remove_all(plugin.mJSONPath.parent_path(), ec);
-  if (ec) {
-    ContentDialog failed;
-    failed.XamlRoot(this->XamlRoot());
-    failed.Title(box_value(_(L"Some files were not removed")));
-    failed.Content(box_value(to_hstring(std::format(
-      _("OpenKneeboard no longer loads the plugin, but couldn't delete "
-        "'{}': {}"),
-      to_utf8(plugin.mJSONPath.parent_path().wstring()),
-      ec.message()))));
-    failed.CloseButtonText(_(L"OK"));
-    co_await failed.ShowAsync();
-  }
+  co_await UninstallPlugin(this->XamlRoot(), mKneeboard, plugin);
 }
 
 }// namespace winrt::OpenKneeboardApp::implementation

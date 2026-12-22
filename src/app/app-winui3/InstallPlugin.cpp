@@ -10,12 +10,15 @@
 #include "InstallPlugin.h"
 // clang-format on
 
+#include "FilePicker.h"
 #include "Globals.h"
+#include "PluginActions.h"
 
 #include <OpenKneeboard/AppSettings.hpp>
 #include <OpenKneeboard/Elevation.hpp>
 #include <OpenKneeboard/Filesystem.hpp>
 #include <OpenKneeboard/KneeboardState.hpp>
+#include <OpenKneeboard/KneeboardText.hpp>
 #include <OpenKneeboard/LaunchURI.hpp>
 #include <OpenKneeboard/Plugin.hpp>
 #include <OpenKneeboard/PluginApproval.hpp>
@@ -641,6 +644,43 @@ static task<void> InstallPlugin(
   }
   OPENKNEEBOARD_ASSERT(action == PluginInstallAction::Install);
 
+  if (
+    const auto removed = GetRemovedPluginApps(
+      kneeboard->GetKneeboards().mApps,
+      plugin.mTabTypes | std::views::transform(&Plugin::TabType::mID)
+        | std::ranges::to<std::vector>());
+    !removed.empty()) {
+    const auto names =
+      JoinNames(removed | std::views::transform([](const auto& app) {
+                  return app.value("Title", std::string {});
+                })
+                | std::ranges::to<std::vector>());
+    TextBlock text;
+    text.TextWrapping(TextWrapping::Wrap);
+    text.Text(to_hstring(
+      std::format(
+        _("The plugin '{}' is now installed. You kept the settings of {} when "
+          "you removed it. Do you want to restore it with its bookmarks and "
+          "places on kneeboards?"),
+        displayName,
+        names)));
+    ContentDialog dialog;
+    dialog.XamlRoot(xamlRoot);
+    dialog.Title(winrt::box_value(to_hstring(_(L"Plugin Installed"))));
+    dialog.Content(text);
+    dialog.PrimaryButtonText(to_hstring(std::format(_("Restore {}"), names)));
+    dialog.CloseButtonText(_(L"Close"));
+    dialog.DefaultButton(ContentDialogButton::Primary);
+    if (co_await dialog.ShowAsync() == ContentDialogResult::Primary) {
+      co_await RestoreApps(
+        xamlRoot,
+        kneeboard,
+        removed | std::views::transform(&GetSavedAppID)
+          | std::ranges::to<std::vector>());
+    }
+    co_return;
+  }
+
   {
     ContentDialog dialog;
     dialog.XamlRoot(xamlRoot);
@@ -707,6 +747,25 @@ static task<void> InstallPlugin(
     }
     co_await tabsStore->SetTabs(tabs);
   }
+}
+
+task<void> PickAndInstallPlugin(
+  audited_weak_ptr<KneeboardState> kneeboard,
+  XamlRoot xamlRoot) {
+  constexpr winrt::guid thisCall {
+    0x6f2c1a4e,
+    0x0d3b,
+    0x4c8e,
+    {0x9a, 0x51, 0x2e, 0x7f, 0x43, 0xb8, 0x16, 0xd2}};
+  FilePicker picker(gMainWindow);
+  picker.SettingsIdentifier(thisCall);
+  picker.SuggestedStartLocation(FOLDERID_Downloads);
+  picker.AppendFileType(_(L"OpenKneeboard plugin"), {L".OpenKneeboardPlugin"});
+  const auto path = picker.PickSingleFile();
+  if (!path) {
+    co_return;
+  }
+  co_await InstallPluginFromPath(kneeboard, xamlRoot, *path);
 }
 
 task<void> InstallPluginFromPath(

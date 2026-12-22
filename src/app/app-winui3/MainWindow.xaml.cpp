@@ -767,24 +767,10 @@ OpenKneeboard::fire_and_forget MainWindow::OnTabChanged() noexcept {
   OPENKNEEBOARD_TraceLoggingCoro("MainWindow::OnTabChanged()");
 
   if (mTabSwitchReason != TabSwitchReason::InAppNavSelection) {
-    // Don't automatically move away from "Profiles"
-    if (
-      Frame().CurrentSourcePageType().Name
-      == xaml_typename<ProfilesPage>().Name) {
+    // Don't automatically move away from other pages
+    const auto page = Frame().Content();
+    if (page && !page.try_as<TabPage_WinRT>()) {
       co_return;
-    }
-
-    // Don't automatically move away from "About" or "Settings"
-    auto currentItem = Navigation().SelectedItem();
-    if (currentItem) {
-      if (currentItem == Navigation().SettingsItem()) {
-        co_return;
-      }
-      for (const auto& item: Navigation().FooterMenuItems()) {
-        if (currentItem == item) {
-          co_return;
-        }
-      }
     }
   }
 
@@ -1050,6 +1036,13 @@ void MainWindow::OnNavigationItemInvoked(
 
   auto item = args.InvokedItemContainer().try_as<NavigationViewItem>();
   if (!item) {
+    return;
+  }
+
+  if (item == AppsNavItem()) {
+    // Left over if the last app picked here isn't on the shown kneeboard
+    mTabSwitchReason = TabSwitchReason::Other;
+    Frame().Navigate(xaml_typename<AppsPage>());
     return;
   }
 

@@ -83,6 +83,13 @@
       </NavigationView.PaneCustomContent>
       <NavigationView.FooterMenuItems>
         <NavigationViewItem
+          x:Name="AppsNavItem"
+          Content="Apps">
+          <NavigationViewItem.Icon>
+            <FontIcon Glyph="&#xE71D;"/>
+          </NavigationViewItem.Icon>
+        </NavigationViewItem>
+        <NavigationViewItem
           x:Name="HelpNavItem"
           Content="Help"
           Icon="Help"

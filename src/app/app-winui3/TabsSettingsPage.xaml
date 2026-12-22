@@ -298,28 +298,6 @@
         </Grid>
       </Button>
       <ContentDialog
-        x:Name="AddBrowserDialog"
-        Title="Add Web Dashboard"
-        DefaultButton="Primary"
-        PrimaryButtonText="Add Dashboard"
-        CloseButtonText="Cancel"
-        IsPrimaryButtonEnabled="False">
-        <StackPanel
-          Orientation="Vertical"
-          Spacing="20">
-          <TextBlock Style="{ThemeResource BodyTextBlockStyle}">
-            Web dashboard tabs display a single screen - they are not a
-            general-purpose web browser. For a less limited browser, use your
-            normal browser with a Window Capture Tab.
-          </TextBlock>
-          <TextBox
-            x:Name="AddBrowserAddress"
-            Header="Dashboard Address:"
-            PlaceholderText="https://example.com"
-            TextChanged="OnAddBrowserAddressTextChanged"/>
-        </StackPanel>
-      </ContentDialog>
-      <ContentDialog
         x:Name="DebugInfoDialog"
         CloseButtonText="Close"
         DefaultButton="Close">

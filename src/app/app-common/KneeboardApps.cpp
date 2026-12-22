@@ -33,16 +33,23 @@ KneeboardAppList& MutableAppList(Kneeboards& k, const winrt::guid& id) {
   return lists.emplace_back(KneeboardAppList {.mID = id});
 }
 
-/// Zero for an entry without a usable ID, so a hand-edited file can't throw.
-winrt::guid GetRemovedAppID(const nlohmann::json& tab) {
-  if (!(tab.is_object() && tab.contains("ID") && tab.at("ID").is_string())) {
-    return {};
+/// The entry in `tabs` with this ID. Null if there is none.
+const nlohmann::json* FindSavedApp(
+  const nlohmann::json& tabs,
+  const winrt::guid& id) {
+  if (id == winrt::guid {}) {
+    return nullptr;
   }
-  try {
-    return winrt::guid {tab.at("ID").get<std::string>()};
-  } catch (const std::invalid_argument&) {
-    return {};
+  for (const auto& tab: tabs) {
+    if (GetSavedAppID(tab) == id) {
+      return &tab;
+    }
   }
+  return nullptr;
+}
+
+void SetNewID(nlohmann::json& tab) {
+  tab["ID"] = winrt::to_string(winrt::to_hstring(random_guid()));
 }
 
 /// The settings of the kneeboard it shows, with the pose mirrored as needed.
@@ -101,6 +108,17 @@ std::vector<VRPose> GetNewKneeboardSlots() {
   return ret;
 }
 }// namespace
+
+winrt::guid GetSavedAppID(const nlohmann::json& tab) {
+  if (!(tab.is_object() && tab.contains("ID") && tab.at("ID").is_string())) {
+    return {};
+  }
+  try {
+    return winrt::guid {tab.at("ID").get<std::string>()};
+  } catch (const std::invalid_argument&) {
+    return {};
+  }
+}
 
 KneeboardAppList GetAppList(
   const KneeboardAppsSettings& apps,
@@ -189,15 +207,80 @@ void RemoveAppFromKneeboards(Kneeboards& k, const winrt::guid& appRef) {
 }
 
 void KeepRemovedApp(Kneeboards& k, nlohmann::json tab) {
-  TakeRemovedApp(k, GetRemovedAppID(tab));
-  k.mApps.mRemovedApps.push_back(std::move(tab));
+  auto& removed = k.mApps.mRemovedApps;
+  if (std::ranges::contains(removed, tab)) {
+    return;
+  }
+  // The new one keeps the ID: it's the one that has the places in lists
+  const auto id = GetSavedAppID(tab);
+  for (auto& it: removed) {
+    if (id != winrt::guid {} && GetSavedAppID(it) == id) {
+      SetNewID(it);
+    }
+  }
+  removed.push_back(std::move(tab));
+}
+
+void SeparateRemovedApps(Kneeboards& k, const nlohmann::json& tabs) {
+  auto& removed = k.mApps.mRemovedApps;
+  std::erase_if(removed, [&](const auto& it) {
+    const auto app = FindSavedApp(tabs, GetSavedAppID(it));
+    return app && *app == it;
+  });
+  for (auto& it: removed) {
+    if (FindSavedApp(tabs, GetSavedAppID(it))) {
+      SetNewID(it);
+    }
+  }
+}
+
+std::optional<nlohmann::json> GetAppToRestore(
+  nlohmann::json removed,
+  const nlohmann::json& tabs) {
+  if (const auto app = FindSavedApp(tabs, GetSavedAppID(removed))) {
+    if (*app == removed) {
+      return std::nullopt;
+    }
+    SetNewID(removed);
+  }
+  return removed;
+}
+
+bool HasOwnVersions(
+  const nlohmann::json& tabs,
+  const nlohmann::json& parentTabs) {
+  return std::ranges::any_of(tabs, [&](const auto& tab) {
+    const auto parent = FindSavedApp(parentTabs, GetSavedAppID(tab));
+    return parent && *parent != tab;
+  });
+}
+
+std::vector<nlohmann::json> GetRemovedPluginApps(
+  const KneeboardAppsSettings& apps,
+  const std::vector<std::string>& pluginTabTypeIDs) {
+  std::vector<nlohmann::json> ret;
+  for (const auto& tab: apps.mRemovedApps) {
+    if (GetSavedAppID(tab) == winrt::guid {} || !tab.contains("Settings")) {
+      continue;
+    }
+    const auto& settings = tab.at("Settings");
+    if (!(settings.is_object() && settings.contains("PluginTabTypeID"))) {
+      continue;
+    }
+    if (std::ranges::any_of(pluginTabTypeIDs, [&](const auto& id) {
+          return settings.at("PluginTabTypeID") == id;
+        })) {
+      ret.push_back(tab);
+    }
+  }
+  return ret;
 }
 
 std::optional<nlohmann::json> TakeRemovedApp(
   Kneeboards& k,
   const winrt::guid& app) {
   auto& removed = k.mApps.mRemovedApps;
-  const auto it = std::ranges::find(removed, app, &GetRemovedAppID);
+  const auto it = std::ranges::find(removed, app, &GetSavedAppID);
   if (it == removed.end()) {
     return std::nullopt;
   }
@@ -210,7 +293,7 @@ void DropMissingApps(Kneeboards& k, const Guids& available) {
   const auto missing = [&](const winrt::guid& id) {
     return !(
       std::ranges::contains(available, id)
-      || std::ranges::contains(k.mApps.mRemovedApps, id, &GetRemovedAppID));
+      || std::ranges::contains(k.mApps.mRemovedApps, id, &GetSavedAppID));
   };
   for (auto& list: k.mApps.mKneeboards) {
     if (list.mApps.empty()) {

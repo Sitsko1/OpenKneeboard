@@ -24,7 +24,7 @@
 #include <concepts>
 
 #define OPENKNEEBOARD_TAB_TYPES \
-  IT(_("Files (one per tab)"), SingleFile) \
+  IT(_("Files (one per app)"), SingleFile) \
   IT(_("Folder"), Folder) \
   IT(_("Endless Notebook (from template file)"), EndlessNotebook) \
   IT(_("Window Capture"), WindowCapture) \

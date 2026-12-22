@@ -17,17 +17,15 @@
 #include "TabUIDataTemplateSelector.g.cpp"
 // clang-format on
 
-#include "FilePicker.h"
+#include "AddAppMenu.h"
 #include "Globals.h"
+#include "PluginActions.h"
 
 #include <OpenKneeboard/BrowserTab.hpp>
 #include <OpenKneeboard/DCSRadioLogTab.hpp>
-#include <OpenKneeboard/FilePageSource.hpp>
 #include <OpenKneeboard/IHasDebugInformation.hpp>
 #include <OpenKneeboard/ITab.hpp>
 #include <OpenKneeboard/KneeboardState.hpp>
-#include <OpenKneeboard/LaunchURI.hpp>
-#include <OpenKneeboard/PluginStore.hpp>
 #include <OpenKneeboard/PluginTab.hpp>
 #include <OpenKneeboard/TabTypes.hpp>
 #include <OpenKneeboard/TabView.hpp>
@@ -39,18 +37,11 @@
 
 #include <winrt/Windows.ApplicationModel.DataTransfer.h>
 
-#include <microsoft.ui.xaml.window.h>
-
 #include <ranges>
-#include <regex>
 #include <utility>
-
-#include <shobjidl.h>
 
 using namespace OpenKneeboard;
 using namespace winrt::Microsoft::UI::Xaml::Controls;
-
-using WindowSpec = WindowCaptureTab::WindowSpecification;
 
 namespace winrt::OpenKneeboardApp::implementation {
 
@@ -72,7 +63,6 @@ OpenKneeboardApp::TabUIData TabsSettingsPage::CreateTabUIData(
 
 TabsSettingsPage::TabsSettingsPage() {
   InitializeComponent();
-  mDXR.copy_from(gDXResources);
   mKneeboard = gKneeboard.lock();
 
   AddEventListener(
@@ -110,62 +100,24 @@ void TabsSettingsPage::CreateAddTabMenu(
   const Button& button,
   FlyoutPlacementMode placement) {
   MenuFlyout flyout;
-  auto tabTypes = flyout.Items();
-#define IT(label, name) \
-  { \
-    MenuFlyoutItem item; \
-    item.Text(to_hstring(label)); \
-    item.Tag(box_value<uint64_t>(TABTYPE_IDX_##name)); \
-    item.Click({this, &TabsSettingsPage::CreateTab}); \
-    auto glyph = name##Tab::GetStaticGlyph(); \
-    if (!glyph.empty()) { \
-      FontIcon fontIcon; \
-      fontIcon.Glyph(winrt::to_hstring(glyph)); \
-      item.Icon(fontIcon); \
-    } \
-    tabTypes.Append(item); \
-  }
-  OPENKNEEBOARD_TAB_TYPES
-#undef IT
-  const auto pluginTabTypes = mKneeboard->GetPluginStore()->GetTabTypes();
-  if (!pluginTabTypes.empty()) {
-    tabTypes.Append(MenuFlyoutSeparator {});
-    for (const auto& it: pluginTabTypes) {
-      MenuFlyoutItem item;
-      item.Text(to_hstring(it.mName));
-      item.Tag(box_value(to_hstring(it.mID)));
-      item.Click({this, &TabsSettingsPage::CreatePluginTab});
-
-      FontIcon fontIcon;
-      fontIcon.Glyph(L"\uea86");// puzzle
-      item.Icon(fontIcon);
-
-      tabTypes.Append(item);
-    }
-  }
-
   flyout.Placement(placement);
+  FillAddAppMenu(
+    flyout,
+    [weak = get_weak()]() {
+      const auto self = weak.get();
+      return self ? self->XamlRoot() : nullptr;
+    },
+    mKneeboard,
+    [weak = get_weak()](std::vector<std::shared_ptr<ITab>> tabs) {
+      return AddTabs(weak.get(), std::move(tabs));
+    });
   button.Flyout(flyout);
 }
 
 OpenKneeboard::fire_and_forget TabsSettingsPage::RestoreDefaults(
   IInspectable,
   RoutedEventArgs) noexcept {
-  ContentDialog dialog;
-  dialog.XamlRoot(this->XamlRoot());
-  dialog.Title(box_value(to_hstring(_("Restore defaults?"))));
-  dialog.Content(box_value(to_hstring(
-    _("Do you want to restore the default tabs list, "
-      "removing your preferences?"))));
-  dialog.PrimaryButtonText(to_hstring(_("Restore Defaults")));
-  dialog.CloseButtonText(to_hstring(_("Cancel")));
-  dialog.DefaultButton(ContentDialogButton::Close);
-
-  if (co_await dialog.ShowAsync() != ContentDialogResult::Primary) {
-    co_return;
-  }
-
-  co_await mKneeboard->ResetTabsSettings();
+  co_await RestoreDefaultApps(this->XamlRoot(), mKneeboard);
 }
 
 static std::shared_ptr<ITab> find_tab(const IInspectable& sender) {
@@ -270,303 +222,31 @@ OpenKneeboard::fire_and_forget TabsSettingsPage::ShowTabSettings(
 OpenKneeboard::fire_and_forget TabsSettingsPage::RemoveTab(
   IInspectable sender,
   RoutedEventArgs) {
-  const std::shared_lock lock(*mKneeboard);
-
   const auto tab = find_tab(sender);
   if (!tab) {
     co_return;
   }
-
-  ContentDialog dialog;
-  dialog.XamlRoot(this->XamlRoot());
-  dialog.Title(
-    box_value(to_hstring(std::format(_("Remove {}?"), tab->GetTitle()))));
-  dialog.Content(box_value(to_hstring(
-    std::format(_("Do you want to remove the '{}' tab?"), tab->GetTitle()))));
-
-  dialog.PrimaryButtonText(to_hstring(_("Remove tab")));
-  dialog.CloseButtonText(to_hstring(_("Cancel")));
-  dialog.DefaultButton(ContentDialogButton::Close);
-
-  auto result = co_await dialog.ShowAsync();
-  if (result != ContentDialogResult::Primary) {
-    co_return;
-  }
-
-  mUIIsChangingTabs = true;
-  const scope_exit changeComplete {[&]() { mUIIsChangingTabs = false; }};
-
-  auto tabsList = mKneeboard->GetTabsList();
-  const auto tabs = tabsList->GetTabs();
-  auto it = std::ranges::find(tabs, tab);
-  auto idx = static_cast<OpenKneeboard::TabIndex>(it - tabs.begin());
-  co_await tabsList->RemoveTab(idx);
-  List()
-    .ItemsSource()
-    .as<Windows::Foundation::Collections::IVector<IInspectable>>()
-    .RemoveAt(idx);
-}
-
-OpenKneeboard::fire_and_forget TabsSettingsPage::CreatePluginTab(
-  IInspectable sender,
-  RoutedEventArgs) noexcept {
-  const auto id =
-    to_string(unbox_value<winrt::hstring>(sender.as<MenuFlyoutItem>().Tag()));
-  const auto tabTypes = mKneeboard->GetPluginStore()->GetTabTypes();
-  const auto it = std::ranges::find(tabTypes, id, &Plugin::TabType::mID);
-  if (it == tabTypes.end()) {
-    OPENKNEEBOARD_BREAK;
-    co_return;
-  }
-  const auto tab = co_await PluginTab::Create(
-    mDXR,
-    mKneeboard.get(),
-    random_guid(),
-    it->mName,
-    PluginTab::Settings {.mPluginTabTypeID = id});
-  co_await this->AddTabs({tab});
-  co_return;
-}
-
-// If inline, MSVC errors that the constraints are not met, even though it's
-// in an `if constexpr(constraints)` block.
-//
-// MSVC is generally smarter, seems to be confused by coroutines.
-template <class T>
-task<std::shared_ptr<T>> make_tab_without_making_msvc_sad(
-  const audited_ptr<DXResources>& dxr,
-  KneeboardState* kbs) {
-  static_assert(
-    ::OpenKneeboard::detail::
-      shared_constructible_from<T, audited_ptr<DXResources>, KneeboardState*>);
-  return ::OpenKneeboard::detail::make_shared<T>(dxr, kbs);
-}
-
-OpenKneeboard::fire_and_forget TabsSettingsPage::CreateTab(
-  IInspectable sender,
-  RoutedEventArgs) noexcept {
-  auto tabType = static_cast<TabType>(
-    unbox_value<uint64_t>(sender.as<MenuFlyoutItem>().Tag()));
-
-  switch (tabType) {
-#define IT(_label, prefix) \
-  case TabType::##prefix: \
-    dprint("Adding " #prefix " tab"); \
-    break;
-    OPENKNEEBOARD_TAB_TYPES
-#undef IT
-    default:
-      dprint("Adding tab with kind {}", std::to_underlying(tabType));
-  }
-
-  switch (tabType) {
-    case TabType::Folder:
-      CreateFolderTab();
-      co_return;
-    case TabType::SingleFile:
-      CreateFileTab<SingleFileTab>();
-      co_return;
-    case TabType::EndlessNotebook:
-      CreateFileTab<EndlessNotebookTab>(_("Open Template"));
-      co_return;
-    case TabType::WindowCapture:
-      CreateWindowCaptureTab();
-      co_return;
-    case TabType::Browser:
-      CreateBrowserTab();
-      co_return;
-  }
-#define IT(_, type) \
-  if (tabType == TabType::type) { \
-    if constexpr (::OpenKneeboard::detail::shared_constructible_from< \
-                    type##Tab, \
-                    audited_ptr<DXResources>, \
-                    KneeboardState*>) { \
-      auto tab = co_await make_tab_without_making_msvc_sad<type##Tab>( \
-        mDXR, mKneeboard.get()); \
-      co_await AddTabs({std::static_pointer_cast<ITab>(tab)}); \
-      co_return; \
-    } else { \
-      throw std::logic_error( \
-        std::format("Don't know how to construct {}Tab", #type)); \
-    } \
-  }
-  OPENKNEEBOARD_TAB_TYPES
-#undef IT
-  throw std::logic_error(
-    std::format("Unhandled tab type: {}", static_cast<uint8_t>(tabType)));
-}
-
-OpenKneeboard::fire_and_forget TabsSettingsPage::CreateBrowserTab() {
-  AddBrowserAddress().Text({});
-
-  if (co_await AddBrowserDialog().ShowAsync() != ContentDialogResult::Primary) {
-    co_return;
-  }
-
-  BrowserTab::Settings settings;
-  auto uri = to_string(AddBrowserAddress().Text());
-  if (uri.find("://") == std::string::npos) {
-    uri = "https://" + uri;
-  }
-  settings.mURI = uri;
-
-  co_await this->AddTabs({co_await BrowserTab::Create(
-    mDXR, mKneeboard.get(), random_guid(), {}, settings)});
-}
-
-void TabsSettingsPage::OnAddBrowserAddressTextChanged(
-  const IInspectable&,
-  const IInspectable&) noexcept {
-  auto str = to_string(AddBrowserAddress().Text());
-  auto valid = !str.empty();
-  if (valid && str.find("://") == std::string::npos) {
-    str = "https://" + str;
-  }
-  if (valid) {
-    try {
-      winrt::Windows::Foundation::Uri uri {to_hstring(str)};
-      const auto foldedScheme = fold_utf8(to_string(uri.SchemeName()));
-
-      valid = (foldedScheme == "https") || (foldedScheme == "http")
-        || (foldedScheme == "file") || (foldedScheme == "chrome");
-
-    } catch (...) {
-      valid = false;
-    }
-  }
-  AddBrowserDialog().IsPrimaryButtonEnabled(valid);
-}
-
-OpenKneeboard::fire_and_forget TabsSettingsPage::CreateWindowCaptureTab() {
-  OpenKneeboardApp::WindowPickerDialog picker;
-  picker.XamlRoot(this->XamlRoot());
-
-  if (co_await picker.ShowAsync() != ContentDialogResult::Primary) {
-    co_return;
-  }
-
-  const auto hwnd = reinterpret_cast<HWND>(picker.Hwnd());
-  if (!hwnd) {
-    co_return;
-  }
-
-  const auto windowSpec = WindowCaptureTab::GetWindowSpecification(hwnd);
-  if (!windowSpec) {
-    co_return;
-  }
-
-  WindowCaptureTab::MatchSpecification matchSpec {*windowSpec};
-
-  // WPF and WindowsForms apps do not use window classes correctly
-  if (
-    windowSpec->mWindowClass.starts_with("HwndWrapper[")
-    || windowSpec->mWindowClass.starts_with("WindowsForms")) {
-    matchSpec.mMatchWindowClass = false;
-    matchSpec.mMatchTitle =
-      WindowCaptureTab::MatchSpecification::TitleMatchKind::Exact;
-  }
-
-  const std::unordered_set<std::string_view> alwaysMatchWindowTitle {
-    // These are all `Chrome_WidgetWin_1` window classes - but matching title
-    // isn't correct for *all* electron apps, e.g. title should not be matched
-    // for Discord
-    "RacelabApps.exe",
-    // All "MainWindow"
-    "iOverlay.exe",
-  };
-
-  // These are all `Chrome_WidgetWin_1` window classes - but matching title
-  // isn't correct for *all* electron apps, e.g. title should not be matched
-  // for Discord
-  if (alwaysMatchWindowTitle.contains(
-        windowSpec->mExecutableLastSeenPath.filename().string())) {
-    matchSpec.mMatchTitle =
-      WindowCaptureTab::MatchSpecification::TitleMatchKind::Exact;
-  }
-  // Electron apps tend to have versioned installation directories; detect,
-  // and use a wildcard for the version
-  if (windowSpec->mWindowClass == "Chrome_WidgetWin_1") {
-    // \\\\sigh.
-    matchSpec.mExecutablePathPattern = std::regex_replace(
-      matchSpec.mExecutablePathPattern,
-      std::regex {"\\\\app-\\d+\\.\\d+\\.\\d+\\\\([^/]+\\.exe)$"},
-      "\\\\app-*\\\\\\1",
-      std::regex_constants::format_sed);
-  }
-
-  co_await this->AddTabs(
-    {WindowCaptureTab::Create(mDXR, mKneeboard.get(), matchSpec)});
-}
-
-winrt::guid TabsSettingsPage::GetFilePickerPersistenceGuid() {
-  return mKneeboard->GetProfileSettings().GetActiveProfile().mGuid;
-}
-
-template <class T>
-OpenKneeboard::fire_and_forget TabsSettingsPage::CreateFileTab(
-  const std::string& pickerDialogTitle) {
-  FilePicker picker(gMainWindow);
-  picker.SettingsIdentifier(GetFilePickerPersistenceGuid());
-  picker.SuggestedStartLocation(FOLDERID_Documents);
-  std::vector<std::wstring> extensions;
-  for (const auto& utf8: FilePageSource::GetSupportedExtensions(mDXR)) {
-    extensions.push_back(std::wstring {to_hstring(utf8)});
-  }
-  picker.AppendFileType(L"Supported files", extensions);
-  for (const auto& extension: extensions) {
-    picker.AppendFileType(std::format(L"{} files", extension), {extension});
-  }
-
-  if (!pickerDialogTitle.empty()) {
-    std::wstring utf16(to_hstring(pickerDialogTitle));
-    picker.SetTitle(utf16);
-  }
-
-  auto files = picker.PickMultipleFiles();
-  if (files.empty()) {
-    co_return;
-  }
-
-  std::vector<std::shared_ptr<OpenKneeboard::ITab>> newTabs;
-  for (const auto& path: files) {
-    // TODO (after v1.4): figure out MSVC compile errors if I move
-    // `detail::make_shared()` in TabTypes.h out of the `detail`
-    // sub-namespace
-    newTabs.push_back(
-      co_await detail::make_shared<T>(mDXR, mKneeboard.get(), path));
-  }
-
-  co_await this->AddTabs(newTabs);
-}
-
-OpenKneeboard::fire_and_forget TabsSettingsPage::CreateFolderTab() {
-  FilePicker picker(gMainWindow);
-  picker.SettingsIdentifier(GetFilePickerPersistenceGuid());
-  picker.SuggestedStartLocation(FOLDERID_Documents);
-
-  auto folder = picker.PickSingleFolder();
-  if (!folder) {
-    co_return;
-  }
-
-  co_await this->AddTabs(
-    {co_await FolderTab::Create(mDXR, mKneeboard.get(), *folder)});
+  co_await RemoveApp(this->XamlRoot(), mKneeboard, tab);
 }
 
 task<void> TabsSettingsPage::AddTabs(
-  const std::vector<std::shared_ptr<ITab>>& tabs) {
-  const std::shared_lock lock(*mKneeboard);
+  winrt::com_ptr<TabsSettingsPage> self,
+  std::vector<std::shared_ptr<ITab>> tabs) {
+  if (!self) {
+    co_return;
+  }
+  const std::shared_lock lock(*self->mKneeboard);
 
-  mUIIsChangingTabs = true;
-  const scope_exit changeComplete {[&]() { mUIIsChangingTabs = false; }};
+  self->mUIIsChangingTabs = true;
+  const scope_exit changeComplete {
+    [&]() { self->mUIIsChangingTabs = false; }};
 
-  auto initialIndex = List().SelectedIndex();
+  auto initialIndex = self->List().SelectedIndex();
   if (initialIndex == -1) {
     initialIndex = 0;
   }
 
-  auto tabsList = mKneeboard->GetTabsList();
+  auto tabsList = self->mKneeboard->GetTabsList();
 
   auto idx = initialIndex;
   auto allTabs = tabsList->GetTabs();
@@ -576,7 +256,7 @@ task<void> TabsSettingsPage::AddTabs(
   co_await tabsList->SetTabs(allTabs);
 
   idx = initialIndex;
-  auto items = List()
+  auto items = self->List()
                  .ItemsSource()
                  .as<Windows::Foundation::Collections::IVector<IInspectable>>();
   for (const auto& tab: tabs) {

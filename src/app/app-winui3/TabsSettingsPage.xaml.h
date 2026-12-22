@@ -32,10 +32,8 @@ class ITab;
 class TabView;
 class BrowserTab;
 class DCSRadioLogTab;
-struct DXResources;
 class KneeboardState;
 class WindowCaptureTab;
-enum class TabType;
 }// namespace OpenKneeboard
 
 using namespace winrt::Microsoft::UI::Xaml;
@@ -56,12 +54,6 @@ struct TabsSettingsPage : TabsSettingsPageT<TabsSettingsPage>,
     IInspectable,
     RoutedEventArgs) noexcept;
 
-  OpenKneeboard::fire_and_forget CreateTab(
-    IInspectable,
-    RoutedEventArgs) noexcept;
-  OpenKneeboard::fire_and_forget CreatePluginTab(
-    IInspectable,
-    RoutedEventArgs) noexcept;
   OpenKneeboard::fire_and_forget RemoveTab(IInspectable, RoutedEventArgs);
   OpenKneeboard::fire_and_forget ShowTabSettings(IInspectable, RoutedEventArgs);
   OpenKneeboard::fire_and_forget ShowDebugInfo(IInspectable, RoutedEventArgs);
@@ -70,28 +62,18 @@ struct TabsSettingsPage : TabsSettingsPageT<TabsSettingsPage>,
   OpenKneeboard::fire_and_forget OnTabsChanged(
     IInspectable,
     Windows::Foundation::Collections::IVectorChangedEventArgs) noexcept;
-  void OnAddBrowserAddressTextChanged(
-    const IInspectable&,
-    const IInspectable&) noexcept;
 
  private:
   void CreateAddTabMenu(const Button& button, FlyoutPlacementMode);
 
-  template <class T>
-  OpenKneeboard::fire_and_forget CreateFileTab(
-    const std::string& pickerDialogTitle = {});
-  OpenKneeboard::fire_and_forget CreateFolderTab();
-  OpenKneeboard::fire_and_forget CreateWindowCaptureTab();
-  OpenKneeboard::fire_and_forget CreateBrowserTab();
-  winrt::guid GetFilePickerPersistenceGuid();
-
-  task<void> AddTabs(const std::vector<std::shared_ptr<OpenKneeboard::ITab>>&);
+  static task<void> AddTabs(
+    winrt::com_ptr<TabsSettingsPage>,
+    std::vector<std::shared_ptr<OpenKneeboard::ITab>>);
   static OpenKneeboardApp::TabUIData CreateTabUIData(
     const std::shared_ptr<OpenKneeboard::ITab>&);
 
   bool mUIIsChangingTabs = false;
 
-  OpenKneeboard::audited_ptr<OpenKneeboard::DXResources> mDXR;
   OpenKneeboard::audited_ptr<OpenKneeboard::KneeboardState> mKneeboard;
 };
 

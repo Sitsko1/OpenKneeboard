@@ -201,48 +201,51 @@ task<void> TabsList::LoadDefaultSettings() {
 
 nlohmann::json TabsList::GetSettings() const {
   std::vector<nlohmann::json> ret;
-
   for (const auto& tab: mTabs) {
-    std::string type;
+    if (auto savedTab = this->GetTabSettings(tab); !savedTab.is_null()) {
+      ret.push_back(std::move(savedTab));
+    }
+  }
+  return ret;
+}
+
+nlohmann::json TabsList::GetTabSettings(
+  const std::shared_ptr<ITab>& tab) const {
+  std::string type;
 #define IT(_, it) \
   if (type.empty() && std::dynamic_pointer_cast<it##Tab>(tab)) { \
     type = #it; \
   }
-    OPENKNEEBOARD_TAB_TYPES
+  OPENKNEEBOARD_TAB_TYPES
 #undef IT
-    if (type.empty() && std::dynamic_pointer_cast<PluginTab>(tab)) {
-      type = "Plugin";
-    }
-    if (type.empty()) {
-      dprint("Unknown type for tab {}", tab->GetTitle());
-      OPENKNEEBOARD_BREAK;
-      continue;
-    }
-
-    nlohmann::json savedTab {
-      {"Type", type},
-      {"Title", tab->GetTitle()},
-      {"ID", winrt::to_string(winrt::to_hstring(tab->GetPersistentID()))},
-    };
-
-    auto withSettings = std::dynamic_pointer_cast<ITabWithSettings>(tab);
-    if (withSettings) {
-      auto settings = withSettings->GetSettings();
-      if (!settings.is_null()) {
-        savedTab.emplace("Settings", settings);
-      }
-    }
-
-    auto bmArray = SerializeTabBookmarks(*tab);
-    if (!bmArray.empty()) {
-      savedTab.emplace("Bookmarks", std::move(bmArray));
-    }
-
-    ret.push_back(savedTab);
-    continue;
+  if (type.empty() && std::dynamic_pointer_cast<PluginTab>(tab)) {
+    type = "Plugin";
+  }
+  if (type.empty()) {
+    dprint("Unknown type for tab {}", tab->GetTitle());
+    OPENKNEEBOARD_BREAK;
+    return nullptr;
   }
 
-  return ret;
+  nlohmann::json savedTab {
+    {"Type", type},
+    {"Title", tab->GetTitle()},
+    {"ID", winrt::to_string(winrt::to_hstring(tab->GetPersistentID()))},
+  };
+
+  auto withSettings = std::dynamic_pointer_cast<ITabWithSettings>(tab);
+  if (withSettings) {
+    auto settings = withSettings->GetSettings();
+    if (!settings.is_null()) {
+      savedTab.emplace("Settings", settings);
+    }
+  }
+
+  auto bmArray = SerializeTabBookmarks(*tab);
+  if (!bmArray.empty()) {
+    savedTab.emplace("Bookmarks", std::move(bmArray));
+  }
+  return savedTab;
 }
 
 std::vector<std::shared_ptr<ITab>> TabsList::GetTabs() const { return mTabs; }

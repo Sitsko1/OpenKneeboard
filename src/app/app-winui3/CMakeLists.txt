@@ -11,8 +11,10 @@ ok_add_executable(
   RUNTIME_EXE
   Resource.rc app.manifest
   HelpPage.idl HelpPage.xaml HelpPage.xaml.cpp HelpPage.xaml.h
+  AddAppMenu.cpp AddAppMenu.h
   AdvancedSettingsPage.idl AdvancedSettingsPage.xaml AdvancedSettingsPage.xaml.cpp AdvancedSettingsPage.xaml.h
   App.idl App.xaml App.xaml.cpp App.xaml.h
+  AppsPage.idl AppsPage.xaml AppsPage.xaml.cpp AppsPage.xaml.h
   BooleanToVisibilityConverter.cpp BooleanToVisibilityConverter.h BooleanToVisibilityConverter.idl
   CheckDCSHooks.cpp CheckDCSHooks.h
   CheckForUpdates.cpp CheckForUpdates.h
@@ -34,6 +36,7 @@ ok_add_executable(
   MultiplierValueConverter.cpp MultiplierValueConverter.h MultiplierValueConverter.idl
   PercentValueConverter.cpp PercentValueConverter.h PercentValueConverter.idl
   PluginsSettingsPage.idl PluginsSettingsPage.xaml PluginsSettingsPage.xaml.cpp PluginsSettingsPage.xaml.h
+  PluginActions.cpp PluginActions.h
   ProfilesPage.idl ProfilesPage.xaml ProfilesPage.xaml.cpp ProfilesPage.xaml.h
   RenameTabDialog.idl RenameTabDialog.xaml RenameTabDialog.xaml.cpp RenameTabDialog.xaml.h
   SettingsPage.idl SettingsPage.xaml SettingsPage.xaml.cpp SettingsPage.xaml.h

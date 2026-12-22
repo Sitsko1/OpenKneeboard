@@ -79,9 +79,36 @@ void PlaceApp(
 /// mRemovedApps.
 void RemoveAppFromKneeboards(Kneeboards&, const winrt::guid& app);
 
-/// Settings kept: stores the entry, replacing one with the same ID. Its places
-/// in lists stay, and are skipped until it's restored.
+/// The ID of an entry in Tabs.json or mRemovedApps. Zero if it has no usable
+/// one, so a hand-edited file can't throw.
+winrt::guid GetSavedAppID(const nlohmann::json& tab);
+
+/// Settings kept: stores the entry. Its places in lists stay, and are skipped
+/// until it's restored. The same entry isn't stored twice; a different one with
+/// the same ID gets a new ID, so neither is lost.
 void KeepRemovedApp(Kneeboards&, nlohmann::json tab);
+
+/// Call when apps with the IDs of removed ones may be in the profile again.
+/// `tabs` is the profile's Tabs.json. A removed entry that is the same as the
+/// app is dropped, and a different one gets a new ID. The places in lists stay
+/// with the app in the profile.
+void SeparateRemovedApps(Kneeboards&, const nlohmann::json& tabs);
+
+/// What to add to the profile to restore a removed entry: with a new ID if a
+/// different app has it, and nullopt if the same app is already there.
+std::optional<nlohmann::json> GetAppToRestore(
+  nlohmann::json removed,
+  const nlohmann::json& tabs);
+
+/// Whether an app is in both, but with other settings, bookmarks or name.
+bool HasOwnVersions(
+  const nlohmann::json& tabs,
+  const nlohmann::json& parentTabs);
+
+/// The removed apps that are one of these plugin tab types.
+std::vector<nlohmann::json> GetRemovedPluginApps(
+  const KneeboardAppsSettings&,
+  const std::vector<std::string>& pluginTabTypeIDs);
 
 /// Takes the entry out of mRemovedApps. nullopt if it isn't there.
 std::optional<nlohmann::json> TakeRemovedApp(
