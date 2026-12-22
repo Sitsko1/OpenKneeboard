@@ -114,10 +114,14 @@ task<void> SingleFileTab::Reload() {
 
 OpenKneeboard::fire_and_forget SingleFileTab::OnMissingFileChanged(
   std::filesystem::path) {
+  // Loading suspends, and the app can be removed meanwhile
+  const auto keepAlive = shared_from_this();
   co_await mUIThread;
   // Anything in the folder wakes the watcher
   std::error_code ec;
-  if (!(mWatcher && std::filesystem::is_regular_file(mPath, ec))) {
+  if (
+    mDisposal.HasStarted()
+    || !(mWatcher && std::filesystem::is_regular_file(mPath, ec))) {
     co_return;
   }
   mWatcher = {};
@@ -136,6 +140,9 @@ task<void> SingleFileTab::SetPath(std::filesystem::path rawPath) {
   mWatcher = {};
 
   auto delegate = co_await FilePageSource::Create(mDXR, mKneeboard, mPath);
+  if (mDisposal.HasStarted()) {
+    co_return;
+  }
   if (!delegate) {
     std::error_code ec;
     if (!std::filesystem::exists(mPath, ec)) {
@@ -163,6 +170,9 @@ task<void> SingleFileTab::SetPath(std::filesystem::path rawPath) {
   }
 
   co_await this->SetDelegates({delegate});
+  if (mDisposal.HasStarted()) {
+    co_await this->SetDelegates({});
+  }
 }
 
 }// namespace OpenKneeboard
