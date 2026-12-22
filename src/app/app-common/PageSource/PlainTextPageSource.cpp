@@ -394,7 +394,6 @@ void PlainTextPageSource::ApplyFontSize() {
   mFirstModifiedOffset = std::size_t {0};
 
   {
-    // Page IDs stay with their page numbers, so that bookmarks do, too
     mReflowing = true;
     const scope_exit reflowed {[this] { mReflowing = false; }};
     UpdateLayout();
@@ -714,11 +713,8 @@ void PlainTextPageSource::UpdateLayout() {
     std::ranges::find_if(mPages, [firstModifiedOffset](const auto& page) {
       return page.mSource.mOffset + page.mSource.mLength > firstModifiedOffset;
     });
-  const auto erasing = firstDifferingPage != mPages.end();
+  // Page IDs stay with their page numbers, so that bookmarks do, too
   mPages.erase(firstDifferingPage, mPages.end());
-  if (erasing && !mReflowing) {
-    mPageIDs.resize(mPages.size());
-  }
   if (firstModifiedOffset == mContent.size()) {
     return;
   }

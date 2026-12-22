@@ -45,7 +45,6 @@ class PlainTextFilePageSource final : public PageSourceWithDelegates,
     PageID) const override;
   virtual std::optional<PageID> GetPageIDFromPersistentID(
     std::string_view) const override;
-  virtual bool IsPageHiddenByLayout(std::string_view) const override;
 
   std::optional<float> GetTextSize() const override;
   void SetTextSize(std::optional<float>) override;

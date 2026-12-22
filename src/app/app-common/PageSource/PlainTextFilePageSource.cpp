@@ -184,11 +184,6 @@ std::optional<PageID> PlainTextFilePageSource::GetPageIDFromPersistentID(
   return pageIDs[*pageIndex];
 }
 
-bool PlainTextFilePageSource::IsPageHiddenByLayout(std::string_view id) const {
-  const auto pageIndex = this->GetPageIndex(id);
-  return pageIndex && *pageIndex >= this->GetPageCount();
-}
-
 std::optional<float> PlainTextFilePageSource::GetTextSize() const {
   return mTextSize;
 }

@@ -63,41 +63,46 @@ void TabBase::SetBookmarks(const std::vector<Bookmark>& bookmarks) {
     seenPages.insert(bookmark.mPageID);
   }
 
-  mBookmarks = bookmarks;
+  // These were added or removed by the user: what was kept for their pages is
+  // out of date
+  const auto forgetChanged = [this](const auto& from, const auto& other) {
+    for (const auto& bookmark: from) {
+      if (std::ranges::contains(other, bookmark.mPageID, &Bookmark::mPageID)) {
+        continue;
+      }
+      const auto id = this->GetPersistentIDForBookmark(bookmark.mPageID);
+      std::erase_if(mPendingBookmarks, [&](const PendingBookmark& it) {
+        return it.mPageID == bookmark.mPageID || (id && it.mPersistentID == id);
+      });
+    }
+  };
+  forgetChanged(mBookmarks, bookmarks);
+  forgetChanged(bookmarks, mBookmarks);
+
+  this->ApplyBookmarks(bookmarks);
+  mSavedBookmarks = this->GetPersistentBookmarks();
+  evSettingsChangedEvent.Emit();
+}
+
+void TabBase::ApplyBookmarks(std::vector<Bookmark> bookmarks) {
+  mBookmarks = std::move(bookmarks);
   this->RememberBookmarkIDs();
   evAvailableFeaturesChangedEvent.Emit();
   evBookmarksChangedEvent.Emit();
-  evSettingsChangedEvent.Emit();
 }
 
 void TabBase::SetPersistentBookmarks(
   std::vector<PersistentBookmark> persistent) {
-  if (this->GetPageIDs().empty()) {
-    this->SetBookmarks({});
-    mPendingBookmarks = std::move(persistent);
-    return;
-  }
-
+  mBookmarks.clear();
+  mBookmarkIDs.clear();
   mPendingBookmarks.clear();
-  // Content already loaded (e.g. folder scan completed before we were
-  // called): apply immediately instead of waiting for evContentChangedEvent.
-  std::vector<Bookmark> restored;
-  for (auto&& [persistentID, title]: persistent) {
-    if (persistentID == FirstPageFallbackBookmarkPersistentId) {
-      restored.emplace_back(mRuntimeID, this->GetPageIDs().front(), title);
-      continue;
-    }
-
-    const auto pageID = this->GetPageIDFromPersistentID(persistentID);
-    if (pageID) {
-      restored.emplace_back(mRuntimeID, *pageID, title);
-    } else {
-      mPendingBookmarks.emplace_back(persistentID, title);
-    }
+  for (const auto& [persistentID, title]: persistent) {
+    mPendingBookmarks.push_back({PageID {}, persistentID, title});
   }
-  // Event listeners are not set up yet at this point, so emitting events
-  // here is safe and harmless.
-  this->SetBookmarks(restored);
+  // Loading alone is no reason to save
+  mSavedBookmarks = std::move(persistent);
+  // Restores what it can, e.g. if a folder scan completed before we were called
+  this->OnContentChanged();
 }
 
 std::vector<ITab::PersistentBookmark> TabBase::GetPersistentBookmarks() const {
@@ -108,7 +113,11 @@ std::vector<ITab::PersistentBookmark> TabBase::GetPersistentBookmarks() const {
       ret.emplace_back(std::move(*id), bookmark.mTitle);
     }
   }
-  ret.append_range(mPendingBookmarks);
+  for (const auto& bookmark: mPendingBookmarks) {
+    if (bookmark.mPersistentID) {
+      ret.emplace_back(*bookmark.mPersistentID, bookmark.mTitle);
+    }
+  }
   return ret;
 }
 
@@ -146,84 +155,65 @@ void TabBase::RememberBookmarkIDs() {
 
 void TabBase::OnContentChanged() {
   const auto pageIDs = this->GetPageIDs();
-  if (pageIDs.empty()) {
-    // Still loading, or a missing file or plugin: they come back with the pages
-    mPendingBookmarks = this->GetPersistentBookmarks();
-    mBookmarks.clear();
-    mBookmarkIDs.clear();
-    return;
-  }
 
+  // Pages can be gone for now: a missing file or plugin, cleared or reloading
+  // content, or a text size with fewer pages
   std::vector<Bookmark> restored;
-  for (auto bookmark: mBookmarks) {
-    if (!std::ranges::contains(pageIDs, bookmark.mPageID)) {
-      // Reloading a file can replace all its pages at once
-      const auto id = mBookmarkIDs.find(bookmark.mPageID);
-      if (
-        id == mBookmarkIDs.end()
-        || id->second == FirstPageFallbackBookmarkPersistentId) {
-        mHiddenBookmarks.push_back(bookmark);
-        continue;
-      }
-      const auto page = this->GetPageIDFromPersistentID(id->second);
-      if (!page) {
-        // A page like "[file deleted]" stands in for the missing ones
-        if (
-          this->IsPageHiddenByLayout(id->second)
-          || std::ranges::none_of(pageIDs, [this](const auto& it) {
-               return this->GetPersistentIDForPage(it).has_value();
-             })) {
-          mPendingBookmarks.emplace_back(id->second, bookmark.mTitle);
-        }
-        continue;
-      }
-      bookmark.mPageID = *page;
-    }
-    if (!std::ranges::contains(
-          restored, bookmark.mPageID, &Bookmark::mPageID)) {
+  for (const auto& bookmark: mBookmarks) {
+    if (std::ranges::contains(pageIDs, bookmark.mPageID)) {
       restored.push_back(bookmark);
+      continue;
     }
+    const auto id = mBookmarkIDs.find(bookmark.mPageID);
+    mPendingBookmarks.push_back({
+      bookmark.mPageID,
+      id == mBookmarkIDs.end() ? std::nullopt : std::optional {id->second},
+      bookmark.mTitle,
+    });
   }
-  bool modified = restored != mBookmarks;
 
-  std::erase_if(mHiddenBookmarks, [&](const Bookmark& bookmark) {
-    if (!std::ranges::contains(pageIDs, bookmark.mPageID)) {
+  std::erase_if(mPendingBookmarks, [&](const PendingBookmark& pending) {
+    if (pageIDs.empty()) {
       return false;
     }
-    if (!std::ranges::contains(
-          restored, bookmark.mPageID, &Bookmark::mPageID)) {
-      restored.push_back(bookmark);
-      modified = true;
+    const auto& [pageID, persistentID, title] = pending;
+    std::optional<PageID> page;
+    if (std::ranges::contains(pageIDs, pageID)) {
+      page = pageID;
+    } else if (persistentID == FirstPageFallbackBookmarkPersistentId) {
+      page = pageIDs.front();
+    } else if (persistentID) {
+      page = this->GetPageIDFromPersistentID(*persistentID);
+    }
+    if (!page) {
+      return false;
+    }
+    if (!std::ranges::contains(restored, *page, &Bookmark::mPageID)) {
+      restored.push_back({mRuntimeID, *page, title});
     }
     return true;
   });
 
-  for (auto it = mPendingBookmarks.begin(); it != mPendingBookmarks.end();) {
-    const auto& [persistentID, title] = *it;
-    const auto runtimeID =
-      (persistentID == FirstPageFallbackBookmarkPersistentId)
-      ? std::optional {pageIDs.front()}
-      : this->GetPageIDFromPersistentID(persistentID);
-    if (!runtimeID) {
-      ++it;
-      continue;
-    }
+  std::ranges::stable_sort(restored, {}, [&](const Bookmark& bookmark) {
+    return std::ranges::find(pageIDs, bookmark.mPageID) - pageIDs.begin();
+  });
 
-    if (std::ranges::contains(restored, *runtimeID, &Bookmark::mPageID)) {
-      it = mPendingBookmarks.erase(it);
-      continue;
-    }
-
-    modified = true;
-    restored.emplace_back(mRuntimeID, *runtimeID, title);
-    it = mPendingBookmarks.erase(it);
-  }
-
-  if (modified) {
-    this->SetBookmarks(restored);
+  if (restored != mBookmarks) {
+    this->ApplyBookmarks(std::move(restored));
   } else {
     // An edited file changes its pages' persistent IDs
     this->RememberBookmarkIDs();
+  }
+
+  // Not on every change: a profile being switched away from loses its pages
+  // too, and that must not be saved
+  auto saved = this->GetPersistentBookmarks();
+  const auto same = [](const auto& a, const auto& b) {
+    return a.mPersistentID == b.mPersistentID && a.mTitle == b.mTitle;
+  };
+  if (!std::ranges::is_permutation(saved, mSavedBookmarks, same)) {
+    mSavedBookmarks = std::move(saved);
+    evSettingsChangedEvent.Emit();
   }
 }
 

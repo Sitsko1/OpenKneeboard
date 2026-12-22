@@ -605,7 +605,8 @@ std::optional<Bookmark> KneeboardView::AddBookmarkForCurrentPage() {
   for (auto it = bookmarks.begin(); it != bookmarks.end();) {
     const auto bookmarkIt = std::ranges::find(pageIDs, it->mPageID);
     if (bookmarkIt == pageIDs.end()) {
-      it = bookmarks.erase(it);
+      // Its page is on the way out; only the user removes a bookmark
+      ++it;
       continue;
     }
     const auto bookmarkIndex = bookmarkIt - pageIDs.begin();

@@ -19,7 +19,12 @@ namespace {
 /// page without a persistent ID.
 class FakeTab final : public TabBase {
  public:
-  FakeTab() : TabBase({}, "Fake") {}
+  FakeTab() : TabBase({}, "Fake") {
+    AddEventListener(evSettingsChangedEvent, [this] { ++mSaves; });
+  }
+  ~FakeTab() { RemoveAllEventListeners(); }
+
+  int mSaves = 0;
 
   std::vector<std::pair<PageID, std::string>> mPages;
 
@@ -83,11 +88,6 @@ class FakeTab final : public TabBase {
       }
     }
     return std::nullopt;
-  }
-  /// Persistent IDs of pages that a smaller layout would bring back
-  std::vector<std::string> mHidden;
-  bool IsPageHiddenByLayout(std::string_view id) const override {
-    return std::ranges::contains(mHidden, id);
   }
   std::string GetGlyph() const override { return {}; }
   task<void> Reload() override { co_return; }
@@ -157,13 +157,20 @@ TEST(TabBase, UsesTheCurrentPersistentID) {
   EXPECT_EQ(tab.Saved(), (Texts {"b2=x"}));
 }
 
-TEST(TabBase, BookmarkOfADeletedPageIsDropped) {
+TEST(TabBase, BookmarkOfAFileThatLeftAFolderComesBackWithIt) {
   FakeTab tab;
   tab.SetPages({"a", "b"});
   tab.Bookmark(1, "x");
+
   tab.mPages.pop_back();
   tab.evContentChangedEvent.Emit();
-  EXPECT_EQ(tab.Saved(), Texts {});
+  EXPECT_EQ(tab.Shown(), Texts {});
+  EXPECT_EQ(tab.Saved(), (Texts {"b=x"}));
+
+  tab.mPages.emplace_back(PageID {}, "b");
+  tab.evContentChangedEvent.Emit();
+  EXPECT_EQ(tab.Shown(), (Texts {"1=x"}));
+  EXPECT_EQ(tab.Saved(), (Texts {"b=x"}));
 }
 
 TEST(TabBase, BookmarksFollowTheirPersistentID) {
@@ -178,8 +185,9 @@ TEST(TabBase, BookmarksFollowTheirPersistentID) {
   EXPECT_EQ(tab.Shown(), (Texts {"2=x", "3=y"}));
   EXPECT_EQ(tab.Saved(), saved);
   tab.SetPages({"c", "b"});
-  EXPECT_EQ(tab.Shown(), (Texts {"1=x", "0=y"}));
-  EXPECT_EQ(tab.Saved(), saved);
+  // Listed in page order
+  EXPECT_EQ(tab.Shown(), (Texts {"0=y", "1=x"}));
+  EXPECT_EQ(tab.Saved(), (Texts {"c=y", "b=x"}));
 }
 
 TEST(TabBase, FollowingThePersistentIDAddsNoDuplicates) {
@@ -192,21 +200,16 @@ TEST(TabBase, FollowingThePersistentIDAddsNoDuplicates) {
   EXPECT_EQ(tab.Shown(), (Texts {"0=first copy"}));
 }
 
-TEST(TabBase, BookmarkWithoutAMatchingPageIsDropped) {
+TEST(TabBase, BookmarkWithoutAMatchingPageIsKept) {
   FakeTab tab;
   tab.SetPages({"a", "b"});
   tab.Bookmark(0, "x");
   tab.Bookmark(1, "y");
   tab.SetPages({"b", "c"});
   EXPECT_EQ(tab.Shown(), (Texts {"0=y"}));
-  EXPECT_EQ(tab.Saved(), (Texts {"b=y"}));
-
-  // The first page has no persistent ID, so nothing says it's the same page
-  tab.SetPages({"", ""});
-  tab.SetBookmarks({});
-  tab.Bookmark(0, "z");
-  tab.SetPages({"", ""});
-  EXPECT_EQ(tab.Shown(), Texts {});
+  EXPECT_EQ(tab.Saved(), (Texts {"b=y", "a=x"}));
+  tab.SetPages({"a", "b"});
+  EXPECT_EQ(tab.Shown(), (Texts {"0=x", "1=y"}));
 }
 
 TEST(TabBase, BookmarksSurviveAPlaceholderPage) {
@@ -230,30 +233,128 @@ TEST(TabBase, BookmarksOfPagesHiddenByTheLayoutAreKept) {
   tab.Bookmark(2, "x");
   const auto page = tab.mPages.back();
 
-  // Larger text, or smaller text: the file now fits on fewer pages
-  tab.mHidden = {"c"};
+  // Larger text: the file now fits on fewer pages
   tab.mPages.pop_back();
   tab.evContentChangedEvent.Emit();
   EXPECT_EQ(tab.Shown(), Texts {});
   EXPECT_EQ(tab.Saved(), (Texts {"c=x"}));
 
-  tab.mHidden = {};
   tab.mPages.push_back(page);
   tab.evContentChangedEvent.Emit();
   EXPECT_EQ(tab.Shown(), (Texts {"2=x"}));
   EXPECT_EQ(tab.Saved(), (Texts {"c=x"}));
 }
 
-TEST(TabBase, BookmarkWithoutAPersistentIDComesBackWithItsPage) {
+TEST(TabBase, SavedBookmarkWaitsForItsPage) {
+  FakeTab tab;
+  tab.SetPages({"a"});
+  tab.SetPersistentBookmarks({{"c", "x"}});
+  EXPECT_EQ(tab.Shown(), Texts {});
+  EXPECT_EQ(tab.Saved(), (Texts {"c=x"}));
+  tab.SetPages({"a", "b", "c"});
+  EXPECT_EQ(tab.Shown(), (Texts {"2=x"}));
+}
+
+TEST(TabBase, TwoSavedBookmarksForOnePageLoadAsOne) {
+  FakeTab tab;
+  tab.SetPages({"a", "b"});
+  tab.SetPersistentBookmarks({{"b", "x"}, {"b", "y"}});
+  EXPECT_EQ(tab.Shown(), (Texts {"1=x"}));
+}
+
+TEST(TabBase, LosingThePagesIsNoReasonToSave) {
+  // A profile being switched away from must not write itself
+  FakeTab tab;
+  tab.SetPersistentBookmarks({{"z", "waiting"}});
+  tab.SetPages({"a", "b"});
+  tab.Bookmark(0, "x");
+  tab.Bookmark(1, "y");
+  const auto saves = tab.mSaves;
+  tab.SetPages({});
+  tab.SetPages({"a", "b"});
+  EXPECT_EQ(tab.mSaves, saves);
+}
+
+TEST(TabBase, LoadingSavedBookmarksDoesNotSave) {
+  FakeTab tab;
+  tab.SetPersistentBookmarks({{"b", "x"}, {"z", "waiting"}});
+  tab.SetPages({"a", "b"});
+  EXPECT_EQ(tab.mSaves, 0);
+}
+
+TEST(TabBase, FirstPageBookmarkComesBackAfterTheTextIsCleared) {
+  FakeTab tab;
+  tab.SetPages({"", ""});
+  tab.Bookmark(0, "first");
+  const auto saved = tab.Saved();
+
+  // New mission: the placeholder, then the new text
+  tab.SetPages({""});
+  EXPECT_EQ(tab.Shown(), (Texts {"0=first"}));
+  EXPECT_EQ(tab.Saved(), saved);
+  tab.SetPages({"", "", ""});
+  EXPECT_EQ(tab.Shown(), (Texts {"0=first"}));
+  EXPECT_EQ(tab.Saved(), saved);
+}
+
+TEST(TabBase, BookmarkOfALostPageWithoutAPersistentIDIsNotSaved) {
   FakeTab tab;
   tab.SetPages({"", ""});
   tab.Bookmark(1, "x");
-  const auto page = tab.mPages.back();
+  tab.SetPages({"", ""});
+  EXPECT_EQ(tab.Shown(), Texts {});
+  EXPECT_EQ(tab.Saved(), Texts {});
+}
 
+TEST(TabBase, AnEditedPageIsSavedUnderItsNewID) {
+  FakeTab tab;
+  tab.SetPages({"a", "b"});
+  tab.Bookmark(1, "x");
+  const auto saves = tab.mSaves;
+  tab.mPages[1].second = "b2";
+  tab.evContentChangedEvent.Emit();
+  EXPECT_GT(tab.mSaves, saves);
+  EXPECT_EQ(tab.Saved(), (Texts {"b2=x"}));
+}
+
+TEST(TabBase, BookmarkFollowsItsPageNumberThroughARewrite) {
+  FakeTab tab;
+  tab.SetPages({"a", "b"});
+  tab.Bookmark(1, "x");
+  const auto page = tab.mPages.back().first;
+
+  // Editors can empty a file before writing it
   tab.mPages.pop_back();
   tab.evContentChangedEvent.Emit();
-  EXPECT_EQ(tab.Shown(), Texts {});
-  tab.mPages.push_back(page);
+  tab.mPages.emplace_back(page, "b2");
   tab.evContentChangedEvent.Emit();
   EXPECT_EQ(tab.Shown(), (Texts {"1=x"}));
+  EXPECT_EQ(tab.Saved(), (Texts {"b2=x"}));
+}
+
+TEST(TabBase, BookmarkingAnEditedPageAgainLeavesOneEntry) {
+  FakeTab tab;
+  tab.SetPages({"a", "b"});
+  tab.Bookmark(1, "old");
+  for (int i = 0; i < 3; ++i) {
+    tab.mPages.pop_back();
+    tab.evContentChangedEvent.Emit();
+    tab.mPages.emplace_back(PageID {}, "b");
+    tab.evContentChangedEvent.Emit();
+  }
+  EXPECT_EQ(tab.Saved(), (Texts {"b=old"}));
+}
+
+TEST(TabBase, ARemovedBookmarkDoesNotComeBack) {
+  FakeTab tab;
+  tab.SetPages({"a", "b"});
+  tab.Bookmark(1, "x");
+  const auto page = tab.mPages.back();
+  tab.SetBookmarks({});
+  tab.mPages.pop_back();
+  tab.evContentChangedEvent.Emit();
+  tab.mPages.push_back(page);
+  tab.evContentChangedEvent.Emit();
+  EXPECT_EQ(tab.Shown(), Texts {});
+  EXPECT_EQ(tab.Saved(), Texts {});
 }

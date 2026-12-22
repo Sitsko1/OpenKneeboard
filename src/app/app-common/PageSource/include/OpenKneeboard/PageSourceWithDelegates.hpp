@@ -69,7 +69,6 @@ class PageSourceWithDelegates
     PageID) const override;
   virtual std::optional<PageID> GetPageIDFromPersistentID(
     std::string_view) const override;
-  virtual bool IsPageHiddenByLayout(std::string_view) const override;
 
  protected:
   DisposalState mDisposal;
