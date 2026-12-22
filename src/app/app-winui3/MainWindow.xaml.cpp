@@ -76,6 +76,15 @@ using TabPage_WinRT = winrt::OpenKneeboardApp::TabPage;
 using TabPage_Implementation = winrt::OpenKneeboardApp::implementation::TabPage;
 
 namespace winrt::OpenKneeboardApp::implementation {
+
+namespace {
+/// Not `GetCurrentTab()`: that's the sub-tab while the app's contents are open
+std::shared_ptr<ITab> GetCurrentApp(const KneeboardView& view) {
+  const auto tabView = view.GetCurrentTabView();
+  return tabView ? tabView->GetRootTab().lock() : nullptr;
+}
+}// namespace
+
 MainWindow::MainWindow() : mDXR(gDXResources) {
   InitializeComponent();
 
@@ -788,7 +797,7 @@ OpenKneeboard::fire_and_forget MainWindow::OnTabChanged() noexcept {
   if (mKneeboardView != mKneeboard->GetAppWindowView()) {
     OPENKNEEBOARD_BREAK;
   }
-  const auto tab = mKneeboardView->GetCurrentTab().lock();
+  const auto tab = GetCurrentApp(*mKneeboardView);
   if (!tab) {
     this->Frame().Navigate(
       xaml_typename<TabPage_WinRT>(),
@@ -845,7 +854,7 @@ void MainWindow::UpdateAppPage(const OpenKneeboardApp::AppPage& page) {
     return;
   }
 
-  const auto current = mKneeboard->GetAppWindowView()->GetCurrentTab().lock();
+  const auto current = GetCurrentApp(*mKneeboard->GetAppWindowView());
   if (!current || current->GetRuntimeID() == shown) {
     return;
   }
@@ -956,9 +965,8 @@ winrt::Windows::Foundation::Collections::IVector<
   winrt::Windows::Foundation::IInspectable>
 MainWindow::NavigationItems() noexcept {
   OPENKNEEBOARD_TraceLoggingScope("MainWindow::NavigationItems()");
-  const std::shared_lock lock(*mKneeboard);
-  TraceLoggingWrite(
-    gTraceProvider, "OpenKneeboard::NavigationItems()/HaveLock");
+  // Not locked: apps only change on this thread, and switching profile holds the
+  // lock while it waits for this thread
   auto navItems = winrt::single_threaded_vector<IInspectable>();
   navItems.Clear();
 
@@ -1076,8 +1084,6 @@ void MainWindow::OnNavigationItemInvoked(
   }
 
   if (item == AppsNavItem()) {
-    // Left over if the last app picked here isn't on the shown kneeboard
-    mTabSwitchReason = TabSwitchReason::Other;
     Frame().Navigate(xaml_typename<AppsPage>());
     return;
   }
@@ -1109,14 +1115,16 @@ void MainWindow::OnNavigationItemInvoked(
     return;
   }
 
-  const auto tabView = mKneeboardView->GetCurrentTabView();
-  const auto tab = tabView ? tabView->GetRootTab().lock() : nullptr;
+  const auto tab = GetCurrentApp(*mKneeboardView);
   if (!tab) {
     return;
   }
   if (tabID != tab->GetRuntimeID()) {
     mTabSwitchReason = TabSwitchReason::InAppNavSelection;
     mKneeboardView->SetCurrentTabByRuntimeID(tabID);
+    // Left over if the app can't be shown; the next change would then open its
+    // page
+    mTabSwitchReason = TabSwitchReason::Other;
     return;
   }
 
@@ -1128,7 +1136,6 @@ void MainWindow::OnNavigationItemInvoked(
   }
 
   // Nope, perhaps we're in 'Settings' instead
-  mTabSwitchReason = TabSwitchReason::InAppNavSelection;
   Frame().Navigate(
     xaml_typename<TabPage_WinRT>(),
     winrt::box_value(tabID.GetTemporaryValue()));
