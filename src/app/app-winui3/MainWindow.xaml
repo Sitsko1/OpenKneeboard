@@ -90,6 +90,13 @@
           </NavigationViewItem.Icon>
         </NavigationViewItem>
         <NavigationViewItem
+          x:Name="KneeboardsNavItem"
+          Content="Kneeboards">
+          <NavigationViewItem.Icon>
+            <FontIcon Glyph="&#xE7C3;"/>
+          </NavigationViewItem.Icon>
+        </NavigationViewItem>
+        <NavigationViewItem
           x:Name="HelpNavItem"
           Content="Help"
           Icon="Help"

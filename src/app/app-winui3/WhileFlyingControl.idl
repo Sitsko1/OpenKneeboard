@@ -1,0 +1,9 @@
+namespace OpenKneeboardApp
+{
+    // The buttons that all kneeboards share, and what they're bound to
+    [default_interface]
+    runtimeclass WhileFlyingControl: Microsoft.UI.Xaml.Controls.UserControl
+    {
+        WhileFlyingControl();
+    }
+}

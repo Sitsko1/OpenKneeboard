@@ -119,14 +119,6 @@ ShowMessage(XamlRoot xamlRoot, std::string title, std::string message) {
   co_await dialog.ShowAsync();
 }
 
-task<void> ShowSomethingChanged(
-  XamlRoot xamlRoot,
-  std::string title = _("Nothing was removed")) {
-  const auto message = std::format(
-    _("{} because your apps or profile changed. Try again."), title);
-  co_await ShowMessage(xamlRoot, title, message);
-}
-
 std::string CheckFolderText() {
   return std::format(
     _("Check that OpenKneeboard can write to '{}', then try again."),
@@ -222,6 +214,13 @@ task<bool> RemoveApps(
 }
 
 }// namespace
+
+task<void> ShowSomethingChanged(XamlRoot xamlRoot, std::string title) {
+  const auto message = std::format(
+    _("{} because your apps, kneeboards or profile changed. Try again."),
+    title);
+  co_await ShowMessage(xamlRoot, title, message);
+}
 
 std::optional<Plugin> FindPlugin(KneeboardState* kneeboard, const ITab& tab) {
   const auto pluginTab = dynamic_cast<const PluginTab*>(&tab);
@@ -633,6 +632,24 @@ task<void> FixAppProblem(
     default:
       break;
   }
+}
+
+std::string GetAppGlyph(const std::shared_ptr<ITab>& tab) {
+  auto glyph = tab->GetGlyph();
+  if (glyph.empty() && !GetAppPath(tab).empty()) {
+    glyph = SingleFileTab::GetStaticGlyph();
+  }
+  return glyph;
+}
+
+void ShowOnKneeboard(
+  KneeboardState* kneeboard,
+  const winrt::guid& id,
+  const ITab::RuntimeID app) {
+  kneeboard->EnqueueOrderedEvent([kneeboard, id, app]() -> task<void> {
+    kneeboard->ShowOnKneeboard(id, app);
+    co_return;
+  });
 }
 
 task<void> RenameBookmark(

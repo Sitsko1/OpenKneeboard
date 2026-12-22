@@ -52,39 +52,6 @@ void SetNewID(nlohmann::json& tab) {
   tab["ID"] = winrt::to_string(winrt::to_hstring(random_guid()));
 }
 
-/// The settings of the kneeboard it shows, with the pose mirrored as needed.
-std::optional<IndependentViewVRSettings> ResolveSettings(
-  const ViewSettings& view,
-  const std::vector<ViewSettings>& views) {
-  auto it = &view;
-  bool mirrored = false;
-  // A chain longer than the list is a cycle
-  for (std::size_t i = 0; i <= views.size(); ++i) {
-    switch (it->mVR.GetType()) {
-      case ViewVRSettings::Type::Independent: {
-        auto ret = it->mVR.GetIndependentSettings();
-        if (mirrored) {
-          ret.mPose = ret.mPose.GetHorizontalMirror();
-        }
-        return ret;
-      }
-      case ViewVRSettings::Type::HorizontalMirror: {
-        const auto source = std::ranges::find(
-          views, it->mVR.GetMirrorOfGUID(), &ViewSettings::mGuid);
-        if (source == views.end()) {
-          return std::nullopt;
-        }
-        it = &*source;
-        mirrored = !mirrored;
-        break;
-      }
-      default:
-        return std::nullopt;
-    }
-  }
-  return std::nullopt;
-}
-
 /// The default position, its mirror, then more of both further out and higher,
 /// facing the eyes.
 std::vector<VRPose> GetNewKneeboardSlots() {
@@ -199,6 +166,41 @@ void PlaceApp(
   auto& apps = MutableAppList(k, to).mApps;
   std::erase(apps, app);
   apps.insert(apps.begin() + std::min(index, apps.size()), app);
+}
+
+void ReorderApps(
+  Kneeboards& k,
+  const winrt::guid& kneeboard,
+  const Guids& order) {
+  auto& apps = MutableAppList(k, kneeboard).mApps;
+  // A hand-edited list can have duplicates
+  Guids unique;
+  for (const auto& id: apps) {
+    if (!std::ranges::contains(unique, id)) {
+      unique.push_back(id);
+    }
+  }
+  apps = unique;
+
+  auto next = order.begin();
+  for (auto& it: apps) {
+    if (!std::ranges::contains(order, it)) {
+      continue;
+    }
+    next = std::find_if(next, order.end(), [&](const auto& id) {
+      return std::ranges::contains(unique, id);
+    });
+    it = *next++;
+  }
+}
+
+void TakeAppOff(
+  Kneeboards& k,
+  const winrt::guid& kneeboard,
+  const winrt::guid& appRef) {
+  // A copy: the argument may live in the list being edited
+  const auto app = appRef;
+  std::erase(MutableAppList(k, kneeboard).mApps, app);
 }
 
 void RemoveAppFromKneeboards(Kneeboards& k, const winrt::guid& appRef) {
@@ -322,6 +324,38 @@ std::optional<uint8_t> ClampActiveKneeboard(
   return static_cast<uint8_t>(std::min<std::size_t>(current, count - 1));
 }
 
+std::optional<IndependentViewVRSettings> ResolveSettings(
+  const ViewSettings& view,
+  const std::vector<ViewSettings>& views) {
+  auto it = &view;
+  bool mirrored = false;
+  // A chain longer than the list is a cycle
+  for (std::size_t i = 0; i <= views.size(); ++i) {
+    switch (it->mVR.GetType()) {
+      case ViewVRSettings::Type::Independent: {
+        auto ret = it->mVR.GetIndependentSettings();
+        if (mirrored) {
+          ret.mPose = ret.mPose.GetHorizontalMirror();
+        }
+        return ret;
+      }
+      case ViewVRSettings::Type::HorizontalMirror: {
+        const auto source = std::ranges::find(
+          views, it->mVR.GetMirrorOfGUID(), &ViewSettings::mGuid);
+        if (source == views.end()) {
+          return std::nullopt;
+        }
+        it = &*source;
+        mirrored = !mirrored;
+        break;
+      }
+      default:
+        return std::nullopt;
+    }
+  }
+  return std::nullopt;
+}
+
 std::optional<VRPose> ResolvePose(
   const ViewSettings& view,
   const std::vector<ViewSettings>& views) {
@@ -386,6 +420,59 @@ void DeleteKneeboard(Kneeboards& k, const winrt::guid& idRef) {
   std::erase_if(views, [&](const auto& it) { return it.mGuid == id; });
   std::erase_if(
     k.mApps.mKneeboards, [&](const auto& it) { return it.mID == id; });
+}
+
+bool RestoreKneeboard(
+  Kneeboards& k,
+  const Kneeboards& before,
+  const winrt::guid& id) {
+  auto& views = k.mViews.mViews;
+  const auto& oldViews = before.mViews.mViews;
+  const auto deleted = std::ranges::find(oldViews, id, &ViewSettings::mGuid);
+  if (
+    deleted == oldViews.end()
+    || views.size() >= std::max<std::size_t>(MaxViewCount, oldViews.size())
+    || std::ranges::contains(views, id, &ViewSettings::mGuid)) {
+    return false;
+  }
+
+  auto after = before;
+  DeleteKneeboard(after, id);
+  using Type = ViewVRSettings::Type;
+  for (auto& view: views) {
+    const auto old =
+      std::ranges::find(oldViews, view.mGuid, &ViewSettings::mGuid);
+    const auto changed =
+      std::ranges::find(after.mViews.mViews, view.mGuid, &ViewSettings::mGuid);
+    if (
+      old != oldViews.end() && old->mVR.GetType() == Type::HorizontalMirror
+      && old->mVR.GetMirrorOfGUID() == id
+      && view.mVR.GetType() == Type::Independent
+      && view.mVR.GetIndependentSettings()
+        == changed->mVR.GetIndependentSettings()) {
+      view.mVR.SetHorizontalMirrorOf(id);
+    }
+  }
+
+  const auto index = static_cast<std::size_t>(deleted - oldViews.begin());
+  views.insert(views.begin() + std::min(index, views.size()), *deleted);
+
+  const auto& oldLists = before.mApps.mKneeboards;
+  const auto list = std::ranges::find(oldLists, id, &KneeboardAppList::mID);
+  if (list != oldLists.end()) {
+    MutableAppList(k, id) = *list;
+  }
+  return true;
+}
+
+void StopMirroring(Kneeboards& k, const winrt::guid& kneeboard) {
+  auto& views = k.mViews.mViews;
+  const auto it = std::ranges::find(views, kneeboard, &ViewSettings::mGuid);
+  if (it == views.end()) {
+    return;
+  }
+  it->mVR.SetIndependentSettings(
+    ResolveSettings(*it, views).value_or(IndependentViewVRSettings {}));
 }
 
 bool ShouldInheritKneeboardApps(

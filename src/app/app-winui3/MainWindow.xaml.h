@@ -109,8 +109,14 @@ struct MainWindow : MainWindowT<MainWindow>,
   OpenKneeboard::fire_and_forget OnTabsChanged();
   /// While the window shows an app's page: go where the window's app went
   void UpdateAppPage(const OpenKneeboardApp::AppPage&);
-  /// Going back to the page of an app that's gone would show nothing
-  void ForgetMissingApps();
+  /// While the window shows a kneeboard's page: leave it if that's gone
+  void UpdateKneeboardPage();
+  /// The page the window shows is for something that's gone. `list` is the page
+  /// it usually was opened from.
+  void LeavePage(const winrt::Windows::UI::Xaml::Interop::TypeName& list);
+  /// Going back to the page of an app or kneeboard that's gone would show
+  /// nothing
+  void ForgetMissingPages();
   OpenKneeboard::fire_and_forget OnTabSettingsChanged(std::shared_ptr<ITab>);
   OpenKneeboard::fire_and_forget OnAPIEvent(APIEvent);
   OpenKneeboard::fire_and_forget OnLoaded();

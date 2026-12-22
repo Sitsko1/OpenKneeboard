@@ -461,3 +461,115 @@ TEST(KneeboardApps, SavedChangesKeepTheAppBeingShown) {
   EXPECT_TRUE(ShouldShowDefaultApp(A, A, false)) << "shown app was removed";
   EXPECT_FALSE(ShouldShowDefaultApp({}, A, false)) << "no default app";
 }
+
+TEST(KneeboardApps, ReorderKeepsHiddenAppsInPlace) {
+  // X is a removed app
+  auto k = With({Kneeboard(K1)}, {{K1, false, {A, X, B, C}}});
+  ReorderApps(k, K1, {C, A, B});
+  EXPECT_EQ(List(k, K1), (Guids {C, X, A, B}));
+
+  // C was added and B taken off since the order was read
+  k = With({Kneeboard(K1)}, {{K1, false, {A, C, X}}});
+  ReorderApps(k, K1, {X, B, A});
+  EXPECT_EQ(List(k, K1), (Guids {X, C, A}));
+
+  // A hand-edited file can have the same app twice
+  k = With({Kneeboard(K1)}, {{K1, false, {A, B, A}}});
+  ReorderApps(k, K1, {B, A});
+  EXPECT_EQ(List(k, K1), (Guids {B, A}));
+}
+
+TEST(KneeboardApps, TakeAppOffOneKneeboard) {
+  auto k = With(
+    {Kneeboard(K1), Kneeboard(K2)}, {{K1, false, {A, B}}, {K2, false, {A}}});
+  TakeAppOff(k, K1, k.mApps.mKneeboards[0].mApps[0]);
+  EXPECT_EQ(List(k, K1), (Guids {B}));
+  EXPECT_EQ(List(k, K2), (Guids {A}));
+}
+
+TEST(KneeboardApps, RestoreDeletedKneeboard) {
+  IndependentViewVRSettings source;
+  source.mPose.mX = 0.2f;
+  source.mZoomScale = 3.0f;
+  auto k = With(
+    {Kneeboard(X), Kneeboard(K1, source), Mirror(K2, K1), Mirror(C, K1)},
+    {{K1, false, {B, A}}, {K2, false, {B}}});
+  k.mViews.mViews[1].mDefaultTabID = A;
+  k.mViews.mViews[1].mVR.mEnabled = false;
+  const auto before = k;
+
+  DeleteKneeboard(k, K1);
+  auto undone = k;
+  EXPECT_TRUE(RestoreKneeboard(undone, before, K1));
+  EXPECT_EQ(undone.mViews, before.mViews);
+  EXPECT_EQ(GetAppList(undone.mApps, K1), GetAppList(before.mApps, K1));
+  EXPECT_EQ(List(undone, K2), (Guids {B}));
+
+  // Other changes since stay
+  auto& views = k.mViews.mViews;
+  views[0].mName = "Renamed";
+  auto moved = views[2].mVR.GetIndependentSettings();
+  moved.mPose.mX = 0.5f;
+  views[2].mVR.SetIndependentSettings(moved);
+  views[1].mVR.mEnabled = false;
+  EXPECT_TRUE(RestoreKneeboard(k, before, K1));
+  ASSERT_EQ(views.size(), 4);
+  EXPECT_EQ(views[0].mName, "Renamed");
+  EXPECT_EQ(views[1], before.mViews.mViews[1]);
+  EXPECT_EQ(views[2].mVR.GetType(), ViewVRSettings::Type::HorizontalMirror);
+  EXPECT_FALSE(views[2].mVR.mEnabled);
+  EXPECT_EQ(views[3].mVR.GetIndependentSettings(), moved);
+}
+
+TEST(KneeboardApps, RestoringTwiceOrWithoutRoomDoesNothing) {
+  auto k = With({Kneeboard(K1)}, {{K1, false, {A}}});
+  const auto before = k;
+  EXPECT_FALSE(RestoreKneeboard(k, before, K1));
+  EXPECT_EQ(k.mViews, before.mViews);
+  EXPECT_FALSE(RestoreKneeboard(k, before, X)) << "never existed";
+
+  DeleteKneeboard(k, K1);
+  while (AddKneeboard(k)) {}
+  const auto full = k;
+  EXPECT_FALSE(RestoreKneeboard(k, before, K1));
+  EXPECT_EQ(k.mViews, full.mViews);
+}
+
+// A hand-edited file can have more than the limit
+TEST(KneeboardApps, RestoreGoesBackToAsManyAsThereWere) {
+  std::vector<ViewSettings> views;
+  for (std::size_t i = 0; i < MaxViewCount + 1; ++i) {
+    views.push_back(Kneeboard(random_guid()));
+  }
+  auto k = With(views);
+  const auto before = k;
+  const auto id = views.front().mGuid;
+  DeleteKneeboard(k, id);
+  EXPECT_TRUE(RestoreKneeboard(k, before, id));
+  EXPECT_EQ(k.mViews, before.mViews);
+}
+
+TEST(KneeboardApps, RestoredKneeboardWithoutAListHasNone) {
+  auto k = With({Kneeboard(K1)});
+  const auto before = k;
+  DeleteKneeboard(k, K1);
+  EXPECT_TRUE(RestoreKneeboard(k, before, K1));
+  EXPECT_TRUE(k.mApps.mKneeboards.empty());
+}
+
+TEST(KneeboardApps, StopMirroringKeepsThePosition) {
+  IndependentViewVRSettings source;
+  source.mPose.mX = 0.2f;
+  source.mZoomScale = 3.0f;
+  auto k = With({Kneeboard(K1, source), Mirror(K2, K1), Mirror(C, X)});
+  k.mViews.mViews[1].mVR.mEnabled = false;
+  StopMirroring(k, K2);
+  source.mPose = source.mPose.GetHorizontalMirror();
+  EXPECT_EQ(k.mViews.mViews[1].mVR.GetIndependentSettings(), source);
+  EXPECT_FALSE(k.mViews.mViews[1].mVR.mEnabled);
+  // Its source is gone
+  StopMirroring(k, C);
+  EXPECT_EQ(
+    k.mViews.mViews[2].mVR.GetIndependentSettings(),
+    IndependentViewVRSettings {});
+}

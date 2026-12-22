@@ -37,6 +37,7 @@
 using namespace OpenKneeboard;
 using namespace winrt::Microsoft::UI::Xaml;
 using namespace winrt::Microsoft::UI::Xaml::Controls;
+using namespace winrt::Windows::Foundation;
 
 namespace winrt::OpenKneeboardApp::implementation {
 
@@ -121,17 +122,11 @@ AppUIData::Data AppsPage::GetData(const std::shared_ptr<ITab>& tab) const {
     type = std::format(_("{}: {}"), type, to_utf8(path.filename().wstring()));
   }
 
-  // A file that can't be loaded has no icon of its own
-  auto glyph = tab->GetGlyph();
-  if (glyph.empty() && !path.empty()) {
-    glyph = SingleFileTab::GetStaticGlyph();
-  }
-
   const auto [problem, fix] = DescribeAppProblem(kneeboard, tab);
 
   return {
     .mInstanceID = tab->GetRuntimeID().GetTemporaryValue(),
-    .mGlyph = to_hstring(glyph),
+    .mGlyph = to_hstring(GetAppGlyph(tab)),
     .mName = to_hstring(tab->GetTitle()),
     .mType = to_hstring(type),
     .mKneeboards = to_hstring(DescribeKneeboards(
@@ -155,37 +150,7 @@ void AppsPage::Refresh() {
     rows.push_back(this->GetData(tab));
   }
 
-  const auto getImpl = [](const IInspectable& item) {
-    return get_self<AppUIData>(item.as<OpenKneeboardApp::AppUIData>());
-  };
-  const auto sameApps = std::ranges::equal(
-    mItems,
-    rows,
-    {},
-    [&](const auto& it) { return getImpl(it)->InstanceID(); },
-    &AppUIData::Data::mInstanceID);
-  if (sameApps) {
-    // Keeps the selection, focus and scroll position
-    for (uint32_t i = 0; i < rows.size(); ++i) {
-      getImpl(mItems.GetAt(i))->Update(rows.at(i));
-    }
-    return;
-  }
-
-  const auto selected = List().SelectedItem();
-  const auto selectedID = selected ? getImpl(selected)->InstanceID() : 0;
-  std::vector<IInspectable> items;
-  int32_t selectedIndex = -1;
-  for (const auto& row: rows) {
-    if (selected && row.mInstanceID == selectedID) {
-      selectedIndex = static_cast<int32_t>(items.size());
-    }
-    auto item = winrt::make_self<AppUIData>();
-    item->Update(row);
-    items.push_back(*item);
-  }
-  mItems.ReplaceAll(items);
-  List().SelectedIndex(selectedIndex);
+  AppUIData::UpdateRows(List(), mItems, rows);
 }
 
 OpenKneeboard::fire_and_forget AppsPage::RestoreDefaults(
@@ -285,8 +250,49 @@ void AppUIData::Update(const Data& data) {
   this->EmitPropertyChangedEvent(L"");
 }
 
+void AppUIData::UpdateRows(
+  const ListView& list,
+  const Collections::IObservableVector<IInspectable>& items,
+  const std::vector<Data>& rows) {
+  const auto getImpl = [](const IInspectable& item) {
+    return get_self<AppUIData>(item.as<OpenKneeboardApp::AppUIData>());
+  };
+  const auto sameApps = std::ranges::equal(
+    items,
+    rows,
+    {},
+    [&](const auto& it) { return getImpl(it)->InstanceID(); },
+    &AppUIData::Data::mInstanceID);
+  if (sameApps) {
+    // Keeps the selection, focus and scroll position
+    for (uint32_t i = 0; i < rows.size(); ++i) {
+      getImpl(items.GetAt(i))->Update(rows.at(i));
+    }
+    return;
+  }
+
+  const auto selected = list.SelectedItem();
+  const auto selectedID = selected ? getImpl(selected)->InstanceID() : 0;
+  std::vector<IInspectable> newItems;
+  int32_t selectedIndex = -1;
+  for (const auto& row: rows) {
+    if (selected && row.mInstanceID == selectedID) {
+      selectedIndex = static_cast<int32_t>(newItems.size());
+    }
+    auto item = winrt::make_self<AppUIData>();
+    item->Update(row);
+    newItems.push_back(*item);
+  }
+  items.ReplaceAll(newItems);
+  list.SelectedIndex(selectedIndex);
+}
+
 hstring AppUIData::FixAccessibleName() const {
-  return hstring {std::format(L"{}: {}", mData.mFixLabel, mData.mName)};
+  return ActionName(mData.mFixLabel, mData.mName);
+}
+
+hstring AppUIData::ActionName(const hstring& action, const hstring& name) {
+  return hstring {std::format(L"{}: {}", action, name)};
 }
 
 hstring AppUIData::ToString() const {

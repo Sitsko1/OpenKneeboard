@@ -8,6 +8,8 @@
 
 #include <gtest/gtest.h>
 
+#include <numbers>
+
 using namespace OpenKneeboard;
 
 namespace {
@@ -93,4 +95,107 @@ TEST(KneeboardText, RestorePluginApps) {
     "The plugin 'Tools' is now installed. You kept the settings of its apps "
     "Map and Log. Do you want to restore the apps, with their bookmarks and "
     "places on kneeboards?");
+}
+
+TEST(KneeboardText, FormatOffset) {
+  EXPECT_EQ(FormatOffset(-0.17f, "left", "right"), "17 cm left");
+  EXPECT_EQ(FormatOffset(0, "left", "right"), "0 cm");
+  EXPECT_EQ(FormatOffset(0.055f, "left", "right"), "5.5 cm right");
+  // Rounded
+  EXPECT_EQ(FormatOffset(-0.0001f, "left", "right"), "0 cm");
+  EXPECT_EQ(FormatOffset(0.12345f, "left", "right"), "12.3 cm right");
+  EXPECT_EQ(FormatOffset(-1.5f, "below", "above"), "150 cm below");
+  // Sizes
+  EXPECT_EQ(FormatOffset(0.15f), "15 cm");
+  EXPECT_EQ(FormatOffset(-0.15f), "-15 cm");
+}
+
+TEST(KneeboardText, ParseOffset) {
+  const auto parse = [](std::string_view text) {
+    return ParseOffset(text, "left", "right");
+  };
+  for (const auto text:
+       {"17 cm left",
+        "17 left",
+        "-17",
+        "\u221217 cm",
+        " 17cm  Left ",
+        "17 CM LEFT"}) {
+    const auto value = parse(text);
+    ASSERT_TRUE(value.has_value()) << text;
+    EXPECT_FLOAT_EQ(*value, -0.17f) << text;
+  }
+  for (const auto text: {"17", "17 cm right", "17 right", "17.0 cm"}) {
+    const auto value = parse(text);
+    ASSERT_TRUE(value.has_value()) << text;
+    EXPECT_FLOAT_EQ(*value, 0.17f) << text;
+  }
+  for (const auto text: {
+         "abc",
+         "",
+         " ",
+         "17 cm up",
+         "cm",
+         "left",
+         "17 cm left left",
+         "17 mm",
+         "nan",
+         "inf",
+         "1e99",
+         // Left or right?
+         "-17 cm right",
+         "-17 cm left",
+       }) {
+    EXPECT_FALSE(parse(text).has_value()) << text;
+  }
+  EXPECT_FLOAT_EQ(ParseOffset("15 cm").value_or(0), 0.15f);
+  EXPECT_FALSE(ParseOffset("15 cm left").has_value());
+}
+
+// Otherwise, only moving the focus through a field would change its value
+TEST(KneeboardText, OffsetsReadBackAsShown) {
+  for (const auto value: {-0.1734f, 0.055f, 0.0f, -1.23456f, 0.62f}) {
+    const auto text = FormatOffset(value, "below", "above");
+    const auto parsed = ParseOffset(text, "below", "above");
+    ASSERT_TRUE(parsed.has_value()) << text;
+    EXPECT_NEAR(*parsed, value, 0.0006f) << text;
+    EXPECT_EQ(FormatOffset(*parsed, "below", "above"), text);
+  }
+}
+
+TEST(KneeboardText, Numbers) {
+  EXPECT_EQ(FormatNumber(72, "\u00b0", 1), "72\u00b0");
+  EXPECT_EQ(FormatNumber(5.625f, "\u00b0", 1), "5.6\u00b0");
+  EXPECT_EQ(FormatNumber(-0.01f, "\u00b0", 1), "0\u00b0");
+  EXPECT_EQ(FormatNumber(1.25f, "\u00d7", 2), "1.25\u00d7");
+  EXPECT_EQ(FormatNumber(100, "%", 0), "100%");
+
+  EXPECT_FLOAT_EQ(ParseNumber("72\u00b0", "\u00b0").value_or(0), 72);
+  EXPECT_FLOAT_EQ(ParseNumber("\u22125.5", "\u00b0").value_or(0), -5.5f);
+  EXPECT_FLOAT_EQ(ParseNumber("50 %", "%").value_or(0), 50);
+  EXPECT_FALSE(ParseNumber("50 cm", "%").has_value());
+  EXPECT_FALSE(ParseNumber("", "%").has_value());
+}
+
+TEST(KneeboardText, DescribePosition) {
+  EXPECT_EQ(
+    DescribePosition({.mX = -0.17f, .mEyeY = -0.62f}),
+    "17 cm left, 62 cm below eye level");
+  EXPECT_EQ(
+    DescribePosition({.mX = 0.5f, .mEyeY = 0.055f}),
+    "50 cm right, 5.5 cm above eye level");
+  EXPECT_EQ(
+    DescribePosition({.mX = 0, .mEyeY = -0.62f}),
+    "Centered, 62 cm below eye level");
+  EXPECT_EQ(
+    DescribePosition({.mX = -0.17f, .mEyeY = 0}), "17 cm left, at eye level");
+}
+
+TEST(KneeboardText, Rotations) {
+  constexpr auto pi = std::numbers::pi_v<float>;
+  EXPECT_NEAR(RotationToDegrees(-pi / 3), 60, 1e-4f);
+  EXPECT_NEAR(DegreesToRotation(60), -pi / 3, 1e-6f);
+  // Hand-edited, or from an old version
+  EXPECT_NEAR(RotationToDegrees(1.5f * pi), 90, 1e-3f);
+  EXPECT_NEAR(DegreesToRotation(270), pi / 2, 1e-5f);
 }

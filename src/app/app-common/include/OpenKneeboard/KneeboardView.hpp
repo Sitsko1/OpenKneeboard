@@ -47,6 +47,7 @@ class KneeboardView final : private EventReceiver,
   winrt::guid GetPersistentGUID() const noexcept;
   KneeboardViewID GetRuntimeID() const noexcept;
   std::string_view GetName() const noexcept;
+  void SetName(std::string_view);
 
   void SetTabs(const std::vector<std::shared_ptr<ITab>>& tabs);
   /// This view's own apps, in the order that 'next tab' uses

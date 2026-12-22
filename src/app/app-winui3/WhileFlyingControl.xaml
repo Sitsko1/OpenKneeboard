@@ -1,0 +1,129 @@
+<UserControl
+  x:Class="OpenKneeboardApp.WhileFlyingControl"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:local="using:OpenKneeboardApp"
+  xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  mc:Ignorable="d">
+  <StackPanel Spacing="8">
+    <TextBlock
+      Style="{StaticResource BodyStrongTextBlockStyle}"
+      AutomationProperties.HeadingLevel="Level2"
+      Text="While flying"/>
+    <Grid
+      RowDefinitions="Auto,Auto,Auto"
+      ColumnDefinitions="96,*,Auto"
+      RowSpacing="8"
+      ColumnSpacing="12"
+      Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+      BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+      BorderThickness="1"
+      CornerRadius="4"
+      Padding="16,12">
+      <TextBlock
+        Grid.Row="0"
+        VerticalAlignment="Center"
+        Text="Recenter"/>
+      <TextBlock
+        x:Name="RecenterBinding"
+        Grid.Row="0"
+        Grid.Column="1"
+        VerticalAlignment="Center"
+        Style="{StaticResource BodyTextBlockStyle}"
+        Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+      <StackPanel
+        x:Name="RecenterNotSet"
+        Grid.Row="0"
+        Grid.Column="1"
+        VerticalAlignment="Center"
+        Orientation="Horizontal"
+        Spacing="8">
+        <FontIcon
+          FontSize="14"
+          Foreground="{ThemeResource SystemFillColorCautionBrush}"
+          Glyph="&#xE7BA;"/>
+        <TextBlock
+          Foreground="{ThemeResource SystemFillColorCautionBrush}"
+          Text="Not set"/>
+      </StackPanel>
+      <Button
+        x:Name="RecenterButton"
+        Grid.Row="0"
+        Grid.Column="2"
+        HorizontalAlignment="Stretch"
+        Click="OnButtonClick"/>
+      <TextBlock
+        Grid.Row="1"
+        VerticalAlignment="Center"
+        Text="Next app"/>
+      <TextBlock
+        x:Name="NextAppBinding"
+        Grid.Row="1"
+        Grid.Column="1"
+        VerticalAlignment="Center"
+        Style="{StaticResource BodyTextBlockStyle}"
+        Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+      <StackPanel
+        x:Name="NextAppNotSet"
+        Grid.Row="1"
+        Grid.Column="1"
+        VerticalAlignment="Center"
+        Orientation="Horizontal"
+        Spacing="8">
+        <FontIcon
+          FontSize="14"
+          Foreground="{ThemeResource SystemFillColorCautionBrush}"
+          Glyph="&#xE7BA;"/>
+        <TextBlock
+          Foreground="{ThemeResource SystemFillColorCautionBrush}"
+          Text="Not set"/>
+      </StackPanel>
+      <Button
+        x:Name="NextAppButton"
+        Grid.Row="1"
+        Grid.Column="2"
+        HorizontalAlignment="Stretch"
+        Click="OnButtonClick"/>
+      <TextBlock
+        Grid.Row="2"
+        VerticalAlignment="Center"
+        Text="Previous app"/>
+      <TextBlock
+        x:Name="PreviousAppBinding"
+        Grid.Row="2"
+        Grid.Column="1"
+        VerticalAlignment="Center"
+        Style="{StaticResource BodyTextBlockStyle}"
+        Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+      <StackPanel
+        x:Name="PreviousAppNotSet"
+        Grid.Row="2"
+        Grid.Column="1"
+        VerticalAlignment="Center"
+        Orientation="Horizontal"
+        Spacing="8">
+        <FontIcon
+          FontSize="14"
+          Foreground="{ThemeResource SystemFillColorCautionBrush}"
+          Glyph="&#xE7BA;"/>
+        <TextBlock
+          Foreground="{ThemeResource SystemFillColorCautionBrush}"
+          Text="Not set"/>
+      </StackPanel>
+      <Button
+        x:Name="PreviousAppButton"
+        Grid.Row="2"
+        Grid.Column="2"
+        HorizontalAlignment="Stretch"
+        Click="OnButtonClick"/>
+    </Grid>
+    <TextBlock
+      Style="{StaticResource CaptionTextBlockStyle}"
+      Foreground="{ThemeResource TextFillColorSecondaryBrush}">
+      In the sim, sit as you fly and press Recenter first. Recenter can share
+      the sim's own recenter button. For the others, pick buttons the sim
+      doesn't use. All kneeboards share these.
+    </TextBlock>
+  </StackPanel>
+</UserControl>

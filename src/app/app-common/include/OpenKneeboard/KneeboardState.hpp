@@ -34,6 +34,7 @@
 #include <queue>
 #include <shared_mutex>
 #include <thread>
+#include <unordered_set>
 #include <vector>
 
 namespace OpenKneeboard {
@@ -90,10 +91,12 @@ class KneeboardState final
 
   std::shared_ptr<KneeboardView> GetAppWindowView() const;
   std::vector<std::shared_ptr<KneeboardView>> GetAllViewsInFixedOrder() const;
-  /// `withPage` also turns to the page the app window shows, unless that's the
-  /// app's contents. Does nothing if the app isn't on that kneeboard.
-  void
-  ShowOnKneeboard(const winrt::guid& kneeboard, ITab::RuntimeID, bool withPage);
+  /// Also turns to the page the app window has open for it, unless that's the
+  /// app's contents, or its page was never opened: that would only go to the
+  /// first page. Does nothing if the app isn't on that kneeboard.
+  void ShowOnKneeboard(const winrt::guid& kneeboard, ITab::RuntimeID);
+  /// The app's own page in the app window
+  void NotifyAppPageOpened(ITab::RuntimeID);
   std::vector<ViewRenderInfo> GetViewRenderInfo() const;
 
   Event<> evFrameTimerPreEvent;
@@ -143,6 +146,15 @@ class KneeboardState final
   Kneeboards GetKneeboards() const;
   /// Applies and saves both parts together
   task<void> SetKneeboards(const Kneeboards&);
+  /// Changes and saves them as soon as that can't block the UI thread: a frame
+  /// or a profile that's loading can hold the lock.
+  ///
+  /// Changes nothing if another profile is active by then. `done` is called
+  /// either way.
+  void ChangeKneeboards(
+    const winrt::guid& profile,
+    std::function<void(Kneeboards&)> change,
+    std::function<void()> done = {});
 
   /// The apps a kneeboard's saved list resolves to, in order
   std::vector<std::shared_ptr<ITab>> GetTabsForKneeboard(
@@ -155,6 +167,9 @@ class KneeboardState final
   bool IsRepaintNeeded() const;
   void SetRepaintNeeded();
   void Repainted();
+
+  /// Since OpenKneeboard started
+  bool HaveRecentered() const { return mHaveRecentered; }
 
   /** Implement `Lockable`; use `std::unique_lock`.
    *
@@ -205,6 +220,9 @@ class KneeboardState final
 
   std::shared_ptr<KneeboardView> mAppWindowView;
   bool mAppWindowIsForeground {false};
+  std::unordered_set<ITab::RuntimeID> mAppPagesOpened;
+  // Not `mRecenterCount`: loading a profile resets that
+  bool mHaveRecentered {false};
 
   /// What a view was last given. `mSettings` can't tell what a change changed:
   /// it already has the new values.

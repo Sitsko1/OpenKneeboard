@@ -1,0 +1,298 @@
+// OpenKneeboard
+//
+// Copyright (c) 2026 Fred Emmott <fred@fredemmott.com>
+//
+// This program is open source; see the LICENSE file in the root of the
+// OpenKneeboard repository.
+// clang-format off
+#include "pch.h"
+#include "KneeboardsPage.xaml.h"
+#include "KneeboardsPage.g.cpp"
+// clang-format on
+
+#include "Globals.h"
+#include "PluginActions.h"
+
+#include <OpenKneeboard/KneeboardState.hpp>
+#include <OpenKneeboard/KneeboardText.hpp>
+#include <OpenKneeboard/TabsList.hpp>
+
+#include <OpenKneeboard/config.hpp>
+#include <OpenKneeboard/utf8.hpp>
+
+#include <winrt/Microsoft.UI.Xaml.Automation.h>
+#include <winrt/Microsoft.UI.Xaml.Controls.h>
+#include <winrt/Windows.UI.Xaml.Interop.h>
+
+#include <algorithm>
+#include <format>
+#include <optional>
+
+using namespace OpenKneeboard;
+using namespace winrt::Microsoft::UI::Xaml;
+using namespace winrt::Microsoft::UI::Xaml::Controls;
+
+namespace winrt::OpenKneeboardApp::implementation {
+
+namespace {
+
+constexpr double MinCardWidth = 320;
+constexpr std::size_t MaxAppsOnCard = 5;
+
+// Not in the page: it's another one after leaving and coming back. Only used in
+// the UI thread.
+std::optional<KneeboardsPage::DeletedKneeboard> gDeleted;
+
+Visibility VisibleIf(bool value) {
+  return value ? Visibility::Visible : Visibility::Collapsed;
+}
+
+}// namespace
+
+void KneeboardsPage::OfferUndo(DeletedKneeboard deleted) {
+  gDeleted = std::move(deleted);
+}
+
+KneeboardsPage::KneeboardsPage() {
+  InitializeComponent();
+  mKneeboard = gKneeboard.lock();
+
+  const auto refresh = [](auto self) { self->Refresh(); }
+    | bind_refs_front(this) | bind_winrt_context(mUIThread);
+  AddEventListener(mKneeboard->evSettingsChangedEvent, refresh);
+  AddEventListener(mKneeboard->GetTabsList()->evTabsChangedEvent, refresh);
+  this->Refresh();
+}
+
+KneeboardsPage::~KneeboardsPage() { this->RemoveAllEventListeners(); }
+
+void KneeboardsPage::OnNavigatedFrom(const Navigation::NavigationEventArgs&) {
+  this->RemoveAllEventListeners();
+}
+
+void KneeboardsPage::Refresh() {
+  const auto views = mKneeboard->GetKneeboards().mViews.mViews;
+
+  std::vector<Card> cards;
+  for (const auto& view: views) {
+    const auto pose = ResolvePose(view, views);
+    Card card {
+      .mID = view.mGuid,
+      .mName = view.mName,
+      .mPosition = pose ? DescribePosition(*pose) : _("No position in VR"),
+    };
+    for (const auto& tab: mKneeboard->GetTabsForKneeboard(view.mGuid)) {
+      card.mApps.emplace_back(GetAppGlyph(tab), tab->GetTitle());
+    }
+    cards.push_back(std::move(card));
+  }
+
+  SubtitleText().Text(
+    std::ranges::any_of(cards, [](const auto& it) { return it.mApps.empty(); })
+      ? _(L"Next, choose which apps it shows.")
+      : _(L"Select a kneeboard to change its apps or settings."));
+  SubtitleText().Visibility(VisibleIf(!cards.empty()));
+  NoKneeboards().Visibility(VisibleIf(cards.empty()));
+  WhileFlying().Visibility(VisibleIf(!cards.empty()));
+
+  const auto offerUndo = gDeleted
+    && gDeleted->mProfile == mKneeboard->GetProfileSettings().mActiveProfile
+    && !std::ranges::contains(views, gDeleted->mID, &ViewSettings::mGuid);
+  if (offerUndo) {
+    // As in `RestoreKneeboard`
+    const auto hasRoom =
+      views.size() < std::max<std::size_t>(
+        MaxViewCount, gDeleted->mBefore.mViews.mViews.size());
+    UndoBar().Message(to_hstring(
+      hasRoom ? std::format(_("{} was deleted."), gDeleted->mName)
+              : std::format(
+                  _("{} was deleted. There's no room to bring it back: {} "
+                    "kneeboards is the most you can have."),
+                  gDeleted->mName,
+                  MaxViewCount)));
+    UndoButton().IsEnabled(hasRoom);
+    Automation::AutomationProperties::SetName(
+      UndoButton(),
+      to_hstring(std::format(_("Undo: bring back {}"), gDeleted->mName)));
+  }
+  UndoBar().IsOpen(offerUndo);
+
+  if (cards != mCards) {
+    // It moves live, and that shouldn't take the focus away
+    const auto children = Cards().Children();
+    for (uint32_t i = 0; i < children.Size(); ++i) {
+      if (
+        mCardToFocus == winrt::guid {}
+        && children.GetAt(i).as<Button>().FocusState()
+          != FocusState::Unfocused) {
+        mCardToFocus = mCards.at(i).mID;
+      }
+    }
+    mCards = cards;
+    children.Clear();
+    for (const auto& card: mCards) {
+      children.Append(this->MakeCard(card));
+    }
+    this->ArrangeCards(Cards().ActualWidth());
+  }
+
+  const auto focus =
+    std::ranges::find(mCards, mCardToFocus, &Card::mID) - mCards.begin();
+  if (focus < std::ssize(mCards)) {
+    mCardToFocus = {};
+    Cards()
+      .Children()
+      .GetAt(static_cast<uint32_t>(focus))
+      .as<Button>()
+      .Focus(FocusState::Programmatic);
+  }
+}
+
+Button KneeboardsPage::MakeCard(const Card& card) {
+  const auto style = [this](const wchar_t* key) {
+    return Resources()
+      .Lookup(box_value(key))
+      .as<winrt::Microsoft::UI::Xaml::Style>();
+  };
+  StackPanel content;
+  content.Spacing(4);
+  const auto addText = [&](const std::string& text, const wchar_t* key) {
+    TextBlock block;
+    block.Text(to_hstring(text));
+    block.Style(style(key));
+    content.Children().Append(block);
+  };
+
+  const auto count = card.mApps.size();
+  const auto countText = count == 0 ? std::string {_("No apps")}
+    : count == 1                    ? std::string {_("1 app")}
+                                    : std::format(_("{} apps"), count);
+  addText(card.mName, L"CardTitleStyle");
+  addText(card.mPosition, L"CardCaptionStyle");
+  addText(countText, L"CardCaptionStyle");
+
+  std::vector<std::string> names;
+  for (const auto& [glyph, name]: card.mApps) {
+    names.push_back(name);
+    if (names.size() > MaxAppsOnCard) {
+      continue;
+    }
+    FontIcon icon;
+    icon.Glyph(to_hstring(glyph));
+    icon.FontSize(16);
+    icon.Width(20);
+    TextBlock text;
+    text.Text(to_hstring(name));
+    text.TextTrimming(TextTrimming::CharacterEllipsis);
+    Grid::SetColumn(text, 1);
+    Grid row;
+    ColumnDefinition iconColumn;
+    iconColumn.Width(GridLengthHelper::Auto());
+    row.ColumnDefinitions().Append(iconColumn);
+    row.ColumnDefinitions().Append(ColumnDefinition {});
+    row.ColumnSpacing(8);
+    row.Margin({0, 4, 0, 4});
+    row.Children().Append(icon);
+    row.Children().Append(text);
+    content.Children().Append(row);
+  }
+  if (count > MaxAppsOnCard) {
+    addText(
+      std::format(_("and {} more"), count - MaxAppsOnCard),
+      L"CardCaptionStyle");
+  }
+
+  Button button;
+  button.Content(content);
+  button.Padding({16, 12, 16, 12});
+  button.HorizontalAlignment(HorizontalAlignment::Stretch);
+  button.VerticalAlignment(VerticalAlignment::Stretch);
+  button.HorizontalContentAlignment(HorizontalAlignment::Stretch);
+  button.VerticalContentAlignment(VerticalAlignment::Top);
+  auto label = std::format("{}, {}, {}", card.mName, card.mPosition, countText);
+  if (!names.empty()) {
+    label += ": " + JoinNames(names);
+  }
+  Automation::AutomationProperties::SetName(button, to_hstring(label));
+  button.Click([weak = get_weak(), id = card.mID](auto&&, auto&&) {
+    if (const auto self = weak.get()) {
+      self->Frame().Navigate(
+        xaml_typename<OpenKneeboardApp::KneeboardPage>(), box_value(id));
+    }
+  });
+  return button;
+}
+
+void KneeboardsPage::OnCardsSizeChanged(
+  const IInspectable&,
+  const SizeChangedEventArgs& args) {
+  if (args.NewSize().Width != args.PreviousSize().Width) {
+    this->ArrangeCards(args.NewSize().Width);
+  }
+}
+
+void KneeboardsPage::ArrangeCards(const double width) {
+  const auto grid = Cards();
+  const auto children = grid.Children();
+  const auto spacing = grid.ColumnSpacing();
+  const auto columns = std::clamp<int32_t>(
+    static_cast<int32_t>((width + spacing) / (MinCardWidth + spacing)),
+    1,
+    std::max<int32_t>(1, static_cast<int32_t>(children.Size())));
+  const auto rows =
+    (static_cast<int32_t>(children.Size()) + columns - 1) / columns;
+
+  grid.ColumnDefinitions().Clear();
+  for (int32_t i = 0; i < columns; ++i) {
+    grid.ColumnDefinitions().Append(ColumnDefinition {});
+  }
+  grid.RowDefinitions().Clear();
+  for (int32_t i = 0; i < rows; ++i) {
+    RowDefinition row;
+    row.Height(GridLengthHelper::Auto());
+    grid.RowDefinitions().Append(row);
+  }
+  for (int32_t i = 0; i < static_cast<int32_t>(children.Size()); ++i) {
+    const auto card = children.GetAt(i).as<FrameworkElement>();
+    Grid::SetColumn(card, i % columns);
+    Grid::SetRow(card, i / columns);
+  }
+}
+
+void KneeboardsPage::OnAddClick(const IInspectable&, const IInspectable&) {
+  mKneeboard->ChangeKneeboards(
+    mKneeboard->GetProfileSettings().mActiveProfile,
+    [weak = get_weak()](Kneeboards& k) {
+      // A second click, before the button was gone
+      if (!k.mViews.mViews.empty()) {
+        return;
+      }
+      const auto id = AddKneeboard(k);
+      if (const auto self = weak.get(); self && id) {
+        self->mCardToFocus = *id;
+      }
+    });
+}
+
+void KneeboardsPage::OnUndoClick(const IInspectable&, const IInspectable&) {
+  if (!gDeleted) {
+    return;
+  }
+  mKneeboard->ChangeKneeboards(
+    gDeleted->mProfile, [weak = get_weak()](Kneeboards& k) {
+      if (!(gDeleted
+            && RestoreKneeboard(k, gDeleted->mBefore, gDeleted->mID))) {
+        return;
+      }
+      if (const auto self = weak.get()) {
+        self->mCardToFocus = gDeleted->mID;
+      }
+      gDeleted.reset();
+    });
+}
+
+void KneeboardsPage::OnUndoBarClosed(const IInspectable&, const IInspectable&) {
+  gDeleted.reset();
+}
+
+}// namespace winrt::OpenKneeboardApp::implementation

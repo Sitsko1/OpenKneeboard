@@ -109,6 +109,8 @@ KneeboardViewID KneeboardView::GetRuntimeID() const noexcept {
 
 std::string_view KneeboardView::GetName() const noexcept { return mName; }
 
+void KneeboardView::SetName(const std::string_view name) { mName = name; }
+
 void KneeboardView::SetTabs(const std::vector<std::shared_ptr<ITab>>& tabs) {
   mThreadGuard.CheckThread();
 

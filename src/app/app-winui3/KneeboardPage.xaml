@@ -1,0 +1,377 @@
+<Page
+  x:Class="OpenKneeboardApp.KneeboardPage"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:local="using:OpenKneeboardApp"
+  xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  mc:Ignorable="d"
+  SizeChanged="OnSizeChanged"
+  Background="{ThemeResource SystemChromeMediumLowColor}">
+  <Page.Resources>
+    <Style x:Key="CardStyle" TargetType="StackPanel">
+      <Setter Property="Spacing" Value="12"/>
+      <Setter Property="Padding" Value="16,12"/>
+      <Setter Property="CornerRadius" Value="4"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
+      <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
+    </Style>
+    <Style
+      x:Key="SectionTitleStyle"
+      TargetType="TextBlock"
+      BasedOn="{StaticResource BodyStrongTextBlockStyle}">
+      <Setter Property="AutomationProperties.HeadingLevel" Value="Level2"/>
+    </Style>
+    <Style
+      x:Key="SecondaryTextStyle"
+      TargetType="TextBlock"
+      BasedOn="{StaticResource CaptionTextBlockStyle}">
+      <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
+    </Style>
+    <DataTemplate
+      x:Key="AppRow"
+      x:DataType="local:AppUIData">
+      <Grid
+        ColumnDefinitions="Auto,*,Auto,Auto"
+        ColumnSpacing="8"
+        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+        BorderThickness="1"
+        CornerRadius="4"
+        Margin="0,2"
+        Padding="12,4,4,4">
+        <FontIcon
+          FontSize="16"
+          Glyph="{x:Bind Glyph, Mode=OneWay}"/>
+        <TextBlock
+          Grid.Column="1"
+          VerticalAlignment="Center"
+          TextTrimming="CharacterEllipsis"
+          TextWrapping="NoWrap"
+          Text="{x:Bind Name, Mode=OneWay}"/>
+        <Button
+          Grid.Column="2"
+          Tag="{x:Bind InstanceID, Mode=OneWay}"
+          Content="Show now"
+          IsEnabled="{x:Bind CanShow, Mode=OneWay}"
+          AutomationProperties.Name="{x:Bind local:AppUIData.ActionName('Show now', Name), Mode=OneWay}"
+          Click="OnShowNowClick"/>
+        <Button
+          Grid.Column="3"
+          VerticalAlignment="Stretch"
+          Tag="{x:Bind InstanceID, Mode=OneWay}"
+          AutomationProperties.Name="{x:Bind local:AppUIData.ActionName('Remove from this kneeboard', Name), Mode=OneWay}"
+          ToolTipService.ToolTip="Remove from this kneeboard"
+          Click="OnRemoveAppClick">
+          <FontIcon FontSize="12" Glyph="&#xE711;"/>
+        </Button>
+      </Grid>
+    </DataTemplate>
+  </Page.Resources>
+  <Grid
+    RowDefinitions="Auto,Auto,*"
+    ColumnDefinitions="*,Auto"
+    RowSpacing="12"
+    ColumnSpacing="16"
+    Padding="24,24,0,0">
+    <VisualStateManager.VisualStateGroups>
+      <VisualStateGroup>
+        <VisualState x:Name="Wide"/>
+        <VisualState x:Name="Stacked">
+          <VisualState.Setters>
+            <Setter Target="Buttons.(Grid.Row)" Value="1"/>
+            <Setter Target="Buttons.(Grid.Column)" Value="0"/>
+            <Setter Target="AppsColumn.Width" Value="*"/>
+            <Setter Target="SettingsColumn.Width" Value="0"/>
+            <Setter Target="Columns.ColumnSpacing" Value="0"/>
+            <Setter Target="SettingsPane.(Grid.Row)" Value="1"/>
+            <Setter Target="SettingsPane.(Grid.Column)" Value="0"/>
+          </VisualState.Setters>
+        </VisualState>
+      </VisualStateGroup>
+    </VisualStateManager.VisualStateGroups>
+    <StackPanel>
+      <TextBlock
+        x:Name="TitleText"
+        Style="{StaticResource TitleTextBlockStyle}"
+        AutomationProperties.HeadingLevel="Level1"
+        TextTrimming="CharacterEllipsis"
+        TextWrapping="NoWrap"/>
+      <TextBlock
+        Style="{StaticResource BodyTextBlockStyle}"
+        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+        Text="Changes save automatically. Alt+Up or Alt+Down moves the selected app."/>
+    </StackPanel>
+    <StackPanel
+      x:Name="Buttons"
+      Grid.Column="1"
+      Margin="0,0,24,0"
+      VerticalAlignment="Top"
+      Orientation="Horizontal"
+      Spacing="8">
+      <Button
+        Content="Rename"
+        AutomationProperties.Name="Rename this kneeboard"
+        Click="OnRenameClick"/>
+      <Button
+        AutomationProperties.Name="Delete this kneeboard"
+        Click="OnDeleteClick">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <FontIcon FontSize="16" Glyph="&#xE74D;"/>
+          <TextBlock Text="Delete"/>
+        </StackPanel>
+      </Button>
+    </StackPanel>
+    <ScrollViewer
+      Grid.Row="2"
+      Grid.ColumnSpan="2">
+      <StackPanel
+        Spacing="12"
+        Padding="0,0,24,24">
+        <InfoBar
+          x:Name="TooManyBar"
+          IsClosable="False"
+          Severity="Warning"/>
+        <Grid
+          x:Name="Columns"
+          RowDefinitions="Auto,Auto"
+          ColumnSpacing="24"
+          RowSpacing="24">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition x:Name="AppsColumn" Width="2*"/>
+            <ColumnDefinition x:Name="SettingsColumn" Width="3*"/>
+          </Grid.ColumnDefinitions>
+          <StackPanel Spacing="24">
+            <StackPanel Spacing="8">
+              <TextBlock
+                Style="{StaticResource SectionTitleStyle}"
+                Text="Apps on this kneeboard"/>
+              <ListView
+                x:Name="List"
+                AutomationProperties.Name="Apps on this kneeboard"
+                SelectionMode="Single"
+                CanDragItems="True"
+                CanReorderItems="True"
+                AllowDrop="True"
+                DragItemsStarting="OnDragStarting"
+                DragItemsCompleted="OnDragCompleted"
+                PreviewKeyDown="OnListKeyDown"
+                ItemTemplate="{StaticResource AppRow}">
+                <ListView.ItemContainerStyle>
+                  <Style
+                    TargetType="ListViewItem"
+                    BasedOn="{StaticResource DefaultListViewItemStyle}">
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                    <Setter Property="Padding" Value="0"/>
+                  </Style>
+                </ListView.ItemContainerStyle>
+              </ListView>
+              <TextBlock
+                x:Name="NoAppsText"
+                Style="{StaticResource BodyTextBlockStyle}"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+              <StackPanel Style="{StaticResource CardStyle}">
+                <ToggleSwitch
+                  x:Name="CycleSwitch"
+                  Header="Cycle through all apps"
+                  OnContent="On: these first, then every other app"
+                  OffContent="Off: only the apps above"
+                  Toggled="OnCycleToggled"/>
+              </StackPanel>
+            </StackPanel>
+            <local:WhileFlyingControl/>
+          </StackPanel>
+          <StackPanel
+            x:Name="SettingsPane"
+            Grid.Column="1"
+            Spacing="24">
+            <StackPanel Spacing="8">
+              <TextBlock
+                Style="{StaticResource SectionTitleStyle}"
+                Text="Position in VR"/>
+              <StackPanel Style="{StaticResource CardStyle}">
+                <TextBlock
+                  x:Name="FollowsText"
+                  Style="{StaticResource BodyTextBlockStyle}"/>
+                <Grid
+                  RowDefinitions="Auto,Auto,Auto"
+                  ColumnDefinitions="*,*,*"
+                  RowSpacing="12"
+                  ColumnSpacing="12">
+            <NumberBox
+              x:Name="SideBox"
+              Grid.Row="0"
+              Grid.Column="0"
+              Header="Left or right"
+              SpinButtonPlacementMode="Compact"/>
+            <NumberBox
+              x:Name="EyeLevelBox"
+              Grid.Row="0"
+              Grid.Column="1"
+              Header="Eye level"
+              SpinButtonPlacementMode="Compact"/>
+            <NumberBox
+              x:Name="ForwardBox"
+              Grid.Row="0"
+              Grid.Column="2"
+              Header="Forward"
+              SpinButtonPlacementMode="Compact"/>
+            <NumberBox
+              x:Name="TiltBox"
+              Grid.Row="1"
+              Grid.Column="0"
+              Header="Tilt"
+              SpinButtonPlacementMode="Compact"/>
+            <NumberBox
+              x:Name="TurnBox"
+              Grid.Row="1"
+              Grid.Column="1"
+              Header="Turn"
+              SpinButtonPlacementMode="Compact"/>
+            <NumberBox
+              x:Name="RollBox"
+              Grid.Row="1"
+              Grid.Column="2"
+              Header="Roll"
+              SpinButtonPlacementMode="Compact"/>
+            <NumberBox
+              x:Name="MaxWidthBox"
+              Grid.Row="2"
+              Grid.Column="0"
+              Header="Max width"
+              SpinButtonPlacementMode="Compact"/>
+            <NumberBox
+              x:Name="MaxHeightBox"
+              Grid.Row="2"
+              Grid.Column="1"
+              Header="Max height"
+              SpinButtonPlacementMode="Compact"/>
+                </Grid>
+                <Grid
+                  ColumnDefinitions="*,Auto"
+                  ColumnSpacing="12">
+                  <TextBlock
+                    x:Name="RecenterText"
+                    VerticalAlignment="Center"
+                    Style="{StaticResource SecondaryTextStyle}"/>
+                  <Button
+                    Grid.Column="1"
+                    Content="Recenter now"
+                    Click="OnRecenterClick"/>
+                </Grid>
+              </StackPanel>
+            </StackPanel>
+            <StackPanel Spacing="8">
+              <TextBlock
+                Style="{StaticResource SectionTitleStyle}"
+                Text="How it looks in VR"/>
+              <StackPanel Style="{StaticResource CardStyle}">
+                <ToggleSwitch
+                  x:Name="ShowInVRSwitch"
+                  Header="Show in VR"
+                  OnContent="On"
+                  OffContent="Off: hidden, but it keeps its apps and position"
+                  Toggled="OnShowInVRToggled"/>
+                <ToggleSwitch
+                  x:Name="ZoomSwitch"
+                  Header="Zoom when you look at it"
+                  OnContent="On: larger while you read"
+                  OffContent="Off"
+                  Toggled="OnZoomToggled"/>
+                <Grid
+                  RowDefinitions="Auto,Auto,Auto,Auto,Auto"
+                  ColumnDefinitions="*,*"
+                  RowSpacing="12"
+                  ColumnSpacing="12">
+            <NumberBox
+              x:Name="ZoomBox"
+              Grid.Row="0"
+              Grid.Column="0"
+              Header="Zoom"
+              SpinButtonPlacementMode="Compact"/>
+                  <ComboBox
+                    x:Name="LookAreaCombo"
+                    Grid.Column="1"
+                    HorizontalAlignment="Stretch"
+                    Header="Look area"
+                    SelectionChanged="OnLookAreaChanged">
+                    <x:String>Small</x:String>
+                    <x:String>Normal</x:String>
+                    <x:String>Large</x:String>
+                    <x:String>Custom</x:String>
+                  </ComboBox>
+            <NumberBox
+              x:Name="LookWidthBox"
+              Grid.Row="1"
+              Grid.Column="0"
+              Header="Look area width"
+              SpinButtonPlacementMode="Compact"/>
+            <NumberBox
+              x:Name="LookHeightBox"
+              Grid.Row="1"
+              Grid.Column="1"
+              Header="Look area height"
+              SpinButtonPlacementMode="Compact"/>
+            <NumberBox
+              x:Name="OpacityBox"
+              Grid.Row="2"
+              Grid.Column="0"
+              Header="Opacity"
+              SpinButtonPlacementMode="Compact"/>
+            <NumberBox
+              x:Name="LookOpacityBox"
+              Grid.Row="2"
+              Grid.Column="1"
+              Header="When looked at"
+              SpinButtonPlacementMode="Compact"/>
+                  <ComboBox
+                    x:Name="MirrorCombo"
+                    Grid.Row="3"
+                    HorizontalAlignment="Stretch"
+                    Header="Mirror"
+                    SelectionChanged="OnMirrorChanged"
+                    DropDownClosed="OnDropDownClosed"/>
+                  <ComboBox
+                    x:Name="ToolbarCombo"
+                    Grid.Row="3"
+                    Grid.Column="1"
+                    HorizontalAlignment="Stretch"
+                    Header="Toolbar, footer"
+                    SelectionChanged="OnToolbarChanged">
+                    <x:String>Shown</x:String>
+                    <x:String>Hidden</x:String>
+                  </ComboBox>
+                  <TextBlock
+                    x:Name="MirrorText"
+                    Grid.Row="4"
+                    Grid.ColumnSpan="2"
+                    Style="{StaticResource SecondaryTextStyle}"/>
+                </Grid>
+                <InfoBar
+                  x:Name="MirrorBar"
+                  Severity="Informational"
+                  CloseButtonClick="OnMirrorBarClosed">
+                  <InfoBar.ActionButton>
+                    <Button
+                      Content="Undo"
+                      AutomationProperties.Name="Undo mirroring"
+                      Click="OnUndoMirrorClick"/>
+                  </InfoBar.ActionButton>
+                </InfoBar>
+              </StackPanel>
+              <StackPanel Style="{StaticResource CardStyle}">
+                <ComboBox
+                  x:Name="OpensWithCombo"
+                  HorizontalAlignment="Stretch"
+                  Header="Opens with"
+                  SelectionChanged="OnOpensWithChanged"
+                  DropDownClosed="OnDropDownClosed"/>
+              </StackPanel>
+            </StackPanel>
+          </StackPanel>
+        </Grid>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</Page>

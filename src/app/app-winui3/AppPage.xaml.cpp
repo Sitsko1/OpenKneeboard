@@ -71,6 +71,7 @@ void AppPage::OnNavigatedTo(const Navigation::NavigationEventArgs& args) {
   mTab = tab;
 
   mKneeboard->GetAppWindowView()->SetCurrentTabByRuntimeID(mAppID);
+  mKneeboard->NotifyAppPageOpened(mAppID);
   Preview().Navigate(xaml_typename<OpenKneeboardApp::TabPage>());
   get_self<TabPage>(this->GetPreview())->HideApprovalBar();
 
@@ -261,18 +262,7 @@ void AppPage::RefreshShowOn() {
 }
 
 void AppPage::ShowOn(const winrt::guid& kneeboard) {
-  // Not now: the frame that's being painted can hold the lock
-  mKneeboard->EnqueueOrderedEvent(
-    std::bind_front(
-      [](auto state, auto kneeboard, auto app) -> task<void> {
-        if (const auto it = state.lock()) {
-          it->ShowOnKneeboard(kneeboard, app, /* withPage = */ true);
-        }
-        co_return;
-      },
-      gKneeboard,
-      kneeboard,
-      mAppID));
+  ShowOnKneeboard(mKneeboard.get(), kneeboard, mAppID);
 }
 
 void AppPage::RefreshTextSize(const std::shared_ptr<ITab>& tab) {

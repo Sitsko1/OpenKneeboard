@@ -76,6 +76,16 @@ void PlaceApp(
   const winrt::guid& to,
   std::size_t index);
 
+/// Puts these apps of the kneeboard's list in this order. Apps in the list that
+/// aren't in `order`, such as removed ones, keep their places.
+void ReorderApps(Kneeboards&, const winrt::guid& kneeboard, const Guids& order);
+
+/// Takes the app out of this kneeboard's list only.
+void TakeAppOff(
+  Kneeboards&,
+  const winrt::guid& kneeboard,
+  const winrt::guid& app);
+
 /// Settings deleted: drops the app from every list, as a default app, and from
 /// mRemovedApps.
 void RemoveAppFromKneeboards(Kneeboards&, const winrt::guid& app);
@@ -121,7 +131,13 @@ void DropMissingApps(Kneeboards&, const Guids& available);
 
 std::optional<uint8_t> ClampActiveKneeboard(uint8_t current, std::size_t count);
 
-/// Position with mirrors followed. nullopt for a missing source or a cycle.
+/// The settings of the kneeboard it shows, with the pose mirrored as needed.
+/// nullopt for a missing source or a cycle.
+std::optional<IndependentViewVRSettings> ResolveSettings(
+  const ViewSettings&,
+  const std::vector<ViewSettings>&);
+
+/// The position from `ResolveSettings`
 std::optional<VRPose> ResolvePose(
   const ViewSettings&,
   const std::vector<ViewSettings>&);
@@ -132,6 +148,17 @@ std::optional<winrt::guid> AddKneeboard(Kneeboards&);
 /// Kneeboards mirroring it, directly or through another, keep the position they
 /// had.
 void DeleteKneeboard(Kneeboards&, const winrt::guid&);
+
+/// Undoes `DeleteKneeboard`, and nothing else that changed since. `before` is
+/// from just before it. Kneeboards that mirrored it do so again, unless they
+/// were changed since. Returns false if it's there already or there's no room.
+bool RestoreKneeboard(
+  Kneeboards&,
+  const Kneeboards& before,
+  const winrt::guid&);
+
+/// Gives a mirror its own settings, so it stays where it is.
+void StopMirroring(Kneeboards&, const winrt::guid& kneeboard);
 
 /// A profile with its own apps but no saved lists must not use its parent's
 /// lists.

@@ -9,9 +9,52 @@
 #include <OpenKneeboard/config.hpp>
 
 #include <algorithm>
+#include <charconv>
+#include <cmath>
 #include <format>
+#include <numbers>
 
 namespace OpenKneeboard {
+
+namespace {
+std::string_view Trim(std::string_view text) {
+  constexpr std::string_view spaces {" \t"};
+  const auto begin = text.find_first_not_of(spaces);
+  if (begin == text.npos) {
+    return {};
+  }
+  return text.substr(begin, text.find_last_not_of(spaces) - begin + 1);
+}
+
+struct NumberAndRest {
+  float mNumber {};
+  /// In lower case, without spaces around it
+  std::string mRest;
+};
+std::optional<NumberAndRest> ReadNumber(std::string_view text) {
+  std::string lower {Trim(text)};
+  std::ranges::transform(lower, lower.begin(), [](const char c) {
+    return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+  });
+  if (constexpr std::string_view minus {"\u2212"}; lower.starts_with(minus)) {
+    lower.replace(0, minus.size(), "-");
+  }
+  NumberAndRest ret;
+  const auto end = lower.data() + lower.size();
+  const auto [rest, error] = std::from_chars(lower.data(), end, ret.mNumber);
+  if (error != std::errc {} || !std::isfinite(ret.mNumber)) {
+    return std::nullopt;
+  }
+  ret.mRest = Trim({rest, end});
+  return ret;
+}
+
+double Round(const double value, const int decimals) {
+  const auto scale = std::pow(10.0, decimals);
+  // Not -0
+  return (std::round(value * scale) / scale) + 0.0;
+}
+}// namespace
 
 std::string JoinNames(const std::vector<std::string>& names) {
   std::string ret;
@@ -97,6 +140,90 @@ std::string RestorePluginAppsText(
       "kneeboards?"),
     plugin,
     names);
+}
+
+std::string FormatOffset(
+  const float meters,
+  const std::string_view negative,
+  const std::string_view positive) {
+  const auto cm = Round(meters * 100.0, 1);
+  const auto word = cm < 0 ? negative : positive;
+  if (cm == 0 || word.empty()) {
+    return std::format(_("{} cm"), cm);
+  }
+  return std::format(_("{} cm {}"), std::abs(cm), word);
+}
+
+std::optional<float> ParseOffset(
+  const std::string_view text,
+  const std::string_view negative,
+  const std::string_view positive) {
+  const auto number = ReadNumber(text);
+  if (!number) {
+    return std::nullopt;
+  }
+  const auto meters = number->mNumber / 100;
+  std::string_view word {number->mRest};
+  if (word.starts_with("cm")) {
+    word = Trim(word.substr(2));
+  }
+  if (word.empty()) {
+    return meters;
+  }
+  // "-17 cm right" could mean either side
+  if (std::signbit(meters)) {
+    return std::nullopt;
+  }
+  if (word == negative) {
+    return -meters;
+  }
+  if (word == positive) {
+    return meters;
+  }
+  return std::nullopt;
+}
+
+std::string FormatNumber(
+  const float value,
+  const std::string_view unit,
+  const int decimals) {
+  return std::format("{}{}", Round(value, decimals), unit);
+}
+
+std::optional<float> ParseNumber(
+  const std::string_view text,
+  const std::string_view unit) {
+  const auto number = ReadNumber(text);
+  if (!(number && (number->mRest.empty() || number->mRest == unit))) {
+    return std::nullopt;
+  }
+  return number->mNumber;
+}
+
+std::string DescribePosition(const VRPose& pose) {
+  const auto isZero = [](const float meters) {
+    return Round(meters * 100.0, 1) == 0;
+  };
+  const auto side = isZero(pose.mX)
+    ? std::string {_("Centered")}
+    : FormatOffset(pose.mX, _("left"), _("right"));
+  return isZero(pose.mEyeY)
+    ? std::format(_("{}, at eye level"), side)
+    : std::format(
+        _("{}, {} eye level"),
+        side,
+        FormatOffset(pose.mEyeY, _("below"), _("above")));
+}
+
+float RotationToDegrees(const float radians) {
+  constexpr auto pi = std::numbers::pi_v<float>;
+  // Not negated: that gives -0
+  return 0 - (std::remainder(radians, 2 * pi) * 180 / pi);
+}
+
+float DegreesToRotation(const float degrees) {
+  return 0
+    - (std::remainder(degrees, 360.0f) * std::numbers::pi_v<float> / 180);
 }
 
 }// namespace OpenKneeboard

@@ -6,7 +6,7 @@ namespace OpenKneeboardApp
         AppsPage();
     }
 
-    // A row of AppsPage. Its string is what screen readers say.
+    // A row of AppsPage or KneeboardPage. Its string is what screen readers say.
     [default_interface]
     runtimeclass AppUIData: Windows.Foundation.IStringable,
                             Microsoft.UI.Xaml.Data.INotifyPropertyChanged
@@ -24,6 +24,9 @@ namespace OpenKneeboardApp
         // What fixes the problem; empty if nothing on this page does
         String FixLabel { get; };
         String FixAccessibleName { get; };
+        // Only on KneeboardPage: whether that kneeboard has it right now
+        Boolean CanShow { get; };
         static Microsoft.UI.Xaml.Visibility VisibleIfText(String value);
+        static String ActionName(String action, String name);
     }
 }

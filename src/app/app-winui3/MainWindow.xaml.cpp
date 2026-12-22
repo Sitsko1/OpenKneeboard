@@ -18,6 +18,7 @@
 #include "CheckForUpdates.h"
 #include "Globals.h"
 #include "InstallPlugin.h"
+#include "KneeboardPage.xaml.h"
 #include "PluginActions.h"
 #include "TabPage.xaml.h"
 
@@ -206,6 +207,10 @@ task<void> MainWindow::Init() {
   AddEventListener(
     mKneeboard->evSettingsChangedEvent,
     std::bind_front(&MainWindow::ResetKneeboardView, this));
+  AddEventListener(
+    mKneeboard->evSettingsChangedEvent,
+    [](auto self) { self->UpdateKneeboardPage(); } | bind_refs_front(this)
+      | bind_winrt_context(mUIThread));
 
   AddEventListener(
     mKneeboard->evCurrentProfileChangedEvent,
@@ -223,6 +228,7 @@ task<void> MainWindow::Init() {
         newBackStack.push_back(entry);
       }
       backStack.ReplaceAll(newBackStack);
+      self->UpdateKneeboardPage();
       co_return;
     } | bind_refs_front(this)
       | bind_winrt_context(mUIThread));
@@ -841,16 +847,7 @@ void MainWindow::UpdateAppPage(const OpenKneeboardApp::AppPage& page) {
   const auto shown = get_self<AppPage>(page)->GetAppID();
   if (!std::ranges::contains(
         mKneeboard->GetTabsList()->GetTabs(), shown, &ITab::GetRuntimeID)) {
-    Frame().Navigate(xaml_typename<AppsPage>());
-    this->ForgetMissingApps();
-    // It usually was opened from there
-    const auto backStack = Frame().BackStack();
-    if (
-      backStack.Size() > 0
-      && backStack.GetAt(backStack.Size() - 1).SourcePageType().Name
-        == xaml_typename<AppsPage>().Name) {
-      backStack.RemoveAtEnd();
-    }
+    this->LeavePage(xaml_typename<AppsPage>());
     return;
   }
 
@@ -866,19 +863,49 @@ void MainWindow::UpdateAppPage(const OpenKneeboardApp::AppPage& page) {
   Frame().BackStack().RemoveAtEnd();
 }
 
-void MainWindow::ForgetMissingApps() {
-  const auto tabs = mKneeboard->GetTabsList()->GetTabs();
+void MainWindow::UpdateKneeboardPage() {
+  const auto page = Frame().Content().try_as<OpenKneeboardApp::KneeboardPage>();
+  if (page && get_self<KneeboardPage>(page)->IsGone()) {
+    this->LeavePage(xaml_typename<OpenKneeboardApp::KneeboardsPage>());
+    return;
+  }
+  this->ForgetMissingPages();
+}
+
+void MainWindow::LeavePage(
+  const winrt::Windows::UI::Xaml::Interop::TypeName& list) {
+  Frame().Navigate(list);
+  this->ForgetMissingPages();
   const auto backStack = Frame().BackStack();
-  for (auto i = backStack.Size(); i-- > 0;) {
-    const auto entry = backStack.GetAt(i);
+  if (
+    backStack.Size() > 0
+    && backStack.GetAt(backStack.Size() - 1).SourcePageType().Name
+      == list.Name) {
+    backStack.RemoveAtEnd();
+  }
+}
+
+void MainWindow::ForgetMissingPages() {
+  const auto tabs = mKneeboard->GetTabsList()->GetTabs();
+  const auto views = mKneeboard->GetViewsSettings().mViews;
+  const auto isMissing = [&](const PageStackEntry& entry) {
     if (
       entry.SourcePageType().Name
-        == xaml_typename<OpenKneeboardApp::AppPage>().Name
-      && !std::ranges::contains(
+      == xaml_typename<OpenKneeboardApp::AppPage>().Name) {
+      return !std::ranges::contains(
         tabs,
         ITab::RuntimeID::FromTemporaryValue(
           unbox_value<uint64_t>(entry.Parameter())),
-        &ITab::GetRuntimeID)) {
+        &ITab::GetRuntimeID);
+    }
+    // Every page that is for a kneeboard takes its ID
+    const auto kneeboard = unbox_value_or<winrt::guid>(entry.Parameter(), {});
+    return kneeboard != winrt::guid {}
+    && !std::ranges::contains(views, kneeboard, &ViewSettings::mGuid);
+  };
+  const auto backStack = Frame().BackStack();
+  for (auto i = backStack.Size(); i-- > 0;) {
+    if (isMissing(backStack.GetAt(i))) {
       backStack.RemoveAt(i);
     }
   }
@@ -935,7 +962,7 @@ OpenKneeboard::fire_and_forget MainWindow::OnTabsChanged() {
     *this,
     Microsoft::UI::Xaml::Data::PropertyChangedEventArgs(L"NavigationItems"));
 
-  this->ForgetMissingApps();
+  this->ForgetMissingPages();
   this->OnTabChanged();
 }
 OpenKneeboard::fire_and_forget MainWindow::OnTabSettingsChanged(
@@ -965,8 +992,8 @@ winrt::Windows::Foundation::Collections::IVector<
   winrt::Windows::Foundation::IInspectable>
 MainWindow::NavigationItems() noexcept {
   OPENKNEEBOARD_TraceLoggingScope("MainWindow::NavigationItems()");
-  // Not locked: apps only change on this thread, and switching profile holds the
-  // lock while it waits for this thread
+  // Not locked: apps only change on this thread, and switching profile holds
+  // the lock while it waits for this thread
   auto navItems = winrt::single_threaded_vector<IInspectable>();
   navItems.Clear();
 
@@ -1085,6 +1112,11 @@ void MainWindow::OnNavigationItemInvoked(
 
   if (item == AppsNavItem()) {
     Frame().Navigate(xaml_typename<AppsPage>());
+    return;
+  }
+
+  if (item == KneeboardsNavItem()) {
+    Frame().Navigate(xaml_typename<OpenKneeboardApp::KneeboardsPage>());
     return;
   }
 

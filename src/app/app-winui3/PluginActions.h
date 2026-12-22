@@ -11,9 +11,11 @@
 // clang-format on
 
 #include <OpenKneeboard/Bookmark.hpp>
+#include <OpenKneeboard/ITab.hpp>
 
 #include <OpenKneeboard/audited_ptr.hpp>
 #include <OpenKneeboard/task.hpp>
+#include <OpenKneeboard/utf8.hpp>
 
 #include <shims/winrt/base.h>
 
@@ -39,6 +41,12 @@ namespace OpenKneeboard {
 /// plugins belong to whatever installed them.
 bool IsOwnInstall(const Plugin&);
 task<void> RevokePluginApproval(KneeboardState*, Plugin);
+
+/// After a dialog: what it asked about is no longer the same. `title` says what
+/// didn't happen.
+task<void> ShowSomethingChanged(
+  winrt::Microsoft::UI::Xaml::XamlRoot,
+  std::string title = _("Nothing was removed"));
 
 enum class RemoveChoice { Cancel, KeepSettings, DeleteSettings };
 /// Everything that removes an app asks this first. `verb` starts the buttons:
@@ -102,6 +110,14 @@ task<void> FixAppProblem(
 
 /// For apps that show a file or folder, else empty
 std::filesystem::path GetAppPath(const std::shared_ptr<ITab>&);
+/// Also for a file that can't be loaded, which has no icon of its own
+std::string GetAppGlyph(const std::shared_ptr<ITab>&);
+
+/// `KneeboardState::ShowOnKneeboard`, once that can't block the UI thread
+void ShowOnKneeboard(
+  KneeboardState*,
+  const winrt::guid& kneeboard,
+  ITab::RuntimeID app);
 
 /// `title` is what the bookmark is called now, also if it has no title.
 task<void> RenameBookmark(

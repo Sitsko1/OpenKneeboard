@@ -32,6 +32,8 @@ ok_add_executable(
   InputSettingsPage.idl InputSettingsPage.xaml InputSettingsPage.xaml.cpp InputSettingsPage.xaml.h
   UnitsSettingsPage.idl UnitsSettingsPage.xaml UnitsSettingsPage.xaml.cpp UnitsSettingsPage.xaml.h
   InstallPlugin.cpp InstallPlugin.h
+  KneeboardPage.idl KneeboardPage.xaml KneeboardPage.xaml.cpp KneeboardPage.xaml.h
+  KneeboardsPage.idl KneeboardsPage.xaml KneeboardsPage.xaml.cpp KneeboardsPage.xaml.h
   MainWindow.idl MainWindow.xaml MainWindow.xaml.cpp MainWindow.xaml.h
   MetersNumberFormatter.cpp MetersNumberFormatter.h MetersNumberFormatter.idl
   MultiplierValueConverter.cpp MultiplierValueConverter.h MultiplierValueConverter.idl
@@ -48,6 +50,7 @@ ok_add_executable(
   VRSettingsPage.idl VRSettingsPage.xaml VRSettingsPage.xaml.cpp VRSettingsPage.xaml.h
   VRViewUIKinds.idl
   VRViewSettingsControl.idl VRViewSettingsControl.xaml VRViewSettingsControl.xaml.cpp VRViewSettingsControl.xaml.h
+  WhileFlyingControl.idl WhileFlyingControl.xaml WhileFlyingControl.xaml.cpp WhileFlyingControl.xaml.h
   WindowPickerDialog.idl WindowPickerDialog.xaml WindowPickerDialog.xaml.h WindowPickerDialog.xaml.cpp
   WithPropertyChangedEvent.cpp WithPropertyChangedEvent.h
 )

@@ -8,6 +8,7 @@
 
 #include <OpenKneeboard/KneeboardApps.hpp>
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -42,5 +43,30 @@ std::string UninstallPluginText(
 std::string RestorePluginAppsText(
   std::string_view plugin,
   const std::vector<std::string>& apps);
+
+/// In centimeters, with the word for its direction: "17 cm left". Without
+/// words, negative values have a sign.
+std::string FormatOffset(
+  float meters,
+  std::string_view negative = {},
+  std::string_view positive = {});
+/// What `FormatOffset` writes, or a number with a sign. "cm" is optional.
+/// Returns meters.
+std::optional<float> ParseOffset(
+  std::string_view,
+  std::string_view negative = {},
+  std::string_view positive = {});
+
+/// "72.5\u00b0", "1.25\u00d7"
+std::string FormatNumber(float, std::string_view unit, int decimals);
+/// The unit is optional.
+std::optional<float> ParseNumber(std::string_view, std::string_view unit);
+
+/// "17 cm left, 62 cm below eye level"
+std::string DescribePosition(const VRPose&);
+
+/// Rotations are shown with the opposite sign, from -180 to 180.
+float RotationToDegrees(float radians);
+float DegreesToRotation(float degrees);
 
 }// namespace OpenKneeboard

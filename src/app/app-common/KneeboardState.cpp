@@ -332,6 +332,9 @@ task<void> KneeboardState::PostUserAction(UserAction action) {
     "KneeboardState::PostUserAction()",
     TraceLoggingValue(to_string(action).c_str(), "Action"));
 
+  if (action == UserAction::RECENTER_VR) {
+    mHaveRecentered = true;
+  }
   evUserActionEvent.Emit(action);
 
   switch (action) {
@@ -763,8 +766,7 @@ void KneeboardState::SetCurrentTab(
 
 void KneeboardState::ShowOnKneeboard(
   const winrt::guid& kneeboard,
-  const ITab::RuntimeID app,
-  const bool withPage) {
+  const ITab::RuntimeID app) {
   const EventDelay delay;// lock must be released first
   const std::unique_lock lock(*this);
 
@@ -777,15 +779,18 @@ void KneeboardState::ShowOnKneeboard(
   }
 
   // Page IDs belong to the app, so they're the same in every view of it
-  const auto shown = mAppWindowView->GetCurrentTabView();
-  const auto shownApp = shown ? shown->GetRootTab().lock() : nullptr;
-  if (
-    withPage && shownApp && shownApp->GetRuntimeID() == app
-    && shown->GetTabMode() == TabMode::Normal) {
-    (*it)->GoToBookmark({app, shown->GetPageID()});
+  const auto window = mAppPagesOpened.contains(app)
+    ? mAppWindowView->GetTabViewByID(app)
+    : nullptr;
+  if (window && window->GetTabMode() == TabMode::Normal) {
+    (*it)->GoToBookmark({app, window->GetPageID()});
     return;
   }
   (*it)->SetCurrentTabByRuntimeID(app);
+}
+
+void KneeboardState::NotifyAppPageOpened(const ITab::RuntimeID app) {
+  mAppPagesOpened.insert(app);
 }
 
 std::vector<std::shared_ptr<UserInputDevice>> KneeboardState::GetInputDevices()
@@ -817,6 +822,25 @@ task<void> KneeboardState::SetKneeboards(const Kneeboards& value) {
   this->SaveSettings();
   this->SetRepaintNeeded();
   co_return;
+}
+
+void KneeboardState::ChangeKneeboards(
+  const winrt::guid& profile,
+  std::function<void(Kneeboards&)> change,
+  std::function<void()> done) {
+  this->EnqueueOrderedEvent([this, profile, change, done]() -> task<void> {
+    if (mProfiles.mActiveProfile == profile) {
+      const auto before = this->GetKneeboards();
+      auto after = before;
+      change(after);
+      if (after.mViews != before.mViews || after.mApps != before.mApps) {
+        co_await this->SetKneeboards(after);
+      }
+    }
+    if (done) {
+      done();
+    }
+  });
 }
 
 task<void> KneeboardState::SetViewsSettings(const ViewsSettings& value) {
@@ -1386,6 +1410,7 @@ void KneeboardState::InitializeViews() {
     const auto it = std::ranges::find(
       oldViews, config.mGuid, &KneeboardView::GetPersistentGUID);
     if (it != oldViews.end()) {
+      (*it)->SetName(config.mName);
       mViews.push_back(*it);
       continue;
     }

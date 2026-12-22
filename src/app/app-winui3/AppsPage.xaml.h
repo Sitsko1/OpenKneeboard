@@ -40,12 +40,19 @@ struct AppUIData : AppUIDataT<AppUIData>,
     hstring mStatus;
     hstring mProblem;
     hstring mFixLabel;
+    bool mCanShow {};
 
     bool operator==(const Data&) const noexcept = default;
   };
 
   AppUIData() = default;
   void Update(const Data&);
+  /// Keeps the rows if they're for the same apps, and otherwise the selection
+  static void UpdateRows(
+    const Microsoft::UI::Xaml::Controls::ListView&,
+    const Windows::Foundation::Collections::IObservableVector<
+      Windows::Foundation::IInspectable>&,
+    const std::vector<Data>&);
 
   uint64_t InstanceID() const { return mData.mInstanceID; }
   hstring Glyph() const { return mData.mGlyph; }
@@ -56,9 +63,11 @@ struct AppUIData : AppUIDataT<AppUIData>,
   hstring Problem() const { return mData.mProblem; }
   hstring FixLabel() const { return mData.mFixLabel; }
   hstring FixAccessibleName() const;
+  bool CanShow() const { return mData.mCanShow; }
   hstring ToString() const;
 
   static Microsoft::UI::Xaml::Visibility VisibleIfText(const hstring&);
+  static hstring ActionName(const hstring& action, const hstring& name);
 
  private:
   Data mData;
