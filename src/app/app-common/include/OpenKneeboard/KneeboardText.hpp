@@ -23,6 +23,9 @@ std::string JoinNames(const std::vector<std::string>&);
 std::vector<std::string>
 GetKneeboardNames(const Kneeboards&, const Guids& apps, const Guids& available);
 
+/// "No apps", "1 app" or "2 apps"
+std::string CountApps(std::size_t);
+
 /// "On Main and Notes", or "Not on any kneeboard"
 std::string DescribeKneeboards(
   const Kneeboards&,

@@ -608,3 +608,67 @@ TEST(KneeboardApps, StopMirroringKeepsThePosition) {
     k.mViews.mViews[2].mVR.GetIndependentSettings(),
     IndependentViewVRSettings {});
 }
+
+TEST(KneeboardApps, PlaceAppBeforeAnother) {
+  // X is on K1, but not shown
+  const Guids available {A, B, C};
+  const auto start = With(
+    {Kneeboard(K1), Kneeboard(K2)}, {{K1, false, {A, X, B}}, {K2, false, {C}}});
+
+  auto k = start;
+  EXPECT_TRUE(PlaceAppBefore(k, C, std::nullopt, K1, B, available));
+  EXPECT_EQ(List(k, K1), (Guids {A, X, C, B}));
+  EXPECT_EQ(List(k, K2), Guids {C}) << "from the list of all apps, it's added";
+
+  k = start;
+  EXPECT_TRUE(PlaceAppBefore(k, C, K2, K1, std::nullopt, available));
+  EXPECT_EQ(List(k, K1), (Guids {A, X, B, C}));
+  EXPECT_EQ(List(k, K2), Guids {}) << "from another kneeboard, it's moved";
+
+  k = start;
+  EXPECT_TRUE(PlaceAppBefore(k, B, K1, K1, A, available));
+  EXPECT_EQ(List(k, K1), (Guids {B, A, X}));
+  EXPECT_TRUE(PlaceAppBefore(k, B, K1, K1, std::nullopt, available));
+  EXPECT_EQ(List(k, K1), (Guids {A, X, B}));
+  EXPECT_TRUE(PlaceAppBefore(k, A, K1, K1, A, available));
+  EXPECT_EQ(List(k, K1), (Guids {A, X, B})) << "dropped on itself";
+  EXPECT_TRUE(PlaceAppBefore(k, A, std::nullopt, K1, C, available));
+  EXPECT_EQ(List(k, K1), (Guids {X, B, A})) << "C isn't there";
+}
+
+TEST(KneeboardApps, PlaceAppBeforeWhenSomethingIsGone) {
+  const auto start =
+    With({Kneeboard(K1), Kneeboard(K2)}, {{K1, false, {A}}, {K2, false, {B}}});
+  auto k = start;
+  EXPECT_FALSE(PlaceAppBefore(k, A, K1, K2, B, {B})) << "the app";
+  EXPECT_FALSE(PlaceAppBefore(k, A, K1, X, B, {A, B})) << "the kneeboard";
+  EXPECT_FALSE(PlaceAppBefore(k, A, X, K1, B, {A, B})) << "the source";
+  EXPECT_FALSE(PlaceAppBefore(k, A, K2, K1, B, {A, B})) << "taken off K2";
+  EXPECT_EQ(k, start);
+}
+
+TEST(KneeboardApps, StepApp) {
+  const Guids available {A, B, C};
+  auto k = With({Kneeboard(K1)}, {{K1, false, {A, X, B, C}}});
+  EXPECT_FALSE(StepApp(k, K1, A, true, available));
+  EXPECT_FALSE(StepApp(k, K1, C, false, available));
+  EXPECT_FALSE(StepApp(k, K1, X, true, available));
+  EXPECT_FALSE(StepApp(k, K2, A, false, available));
+  EXPECT_EQ(List(k, K1), (Guids {A, X, B, C}));
+  EXPECT_TRUE(StepApp(k, K1, A, false, available));
+  EXPECT_EQ(Shown(k, K1, available), (Guids {B, A, C}));
+  EXPECT_TRUE(StepApp(k, K1, A, false, available));
+  EXPECT_EQ(Shown(k, K1, available), (Guids {B, C, A}));
+  EXPECT_TRUE(StepApp(k, K1, A, true, available));
+  EXPECT_EQ(Shown(k, K1, available), (Guids {B, A, C}));
+  EXPECT_TRUE(std::ranges::contains(List(k, K1), X));
+}
+
+TEST(KneeboardApps, FindAppOnNoKneeboard) {
+  const Guids available {A, B, C};
+  auto k = With({Kneeboard(K1)}, {{K1, false, {A}}});
+  EXPECT_EQ(FindAppOnNoKneeboard(k, {A, C, B}, available), C);
+  EXPECT_EQ(FindAppOnNoKneeboard(k, {A}, available), std::nullopt);
+  SetCycleAllApps(k, K1, true, available);
+  EXPECT_EQ(FindAppOnNoKneeboard(k, {A, C, B}, available), std::nullopt);
+}

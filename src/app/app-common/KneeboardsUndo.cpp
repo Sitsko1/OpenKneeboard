@@ -19,6 +19,39 @@ auto FindView(auto& k, const winrt::guid& id) {
 bool HasView(const Kneeboards& k, const winrt::guid& id) {
   return FindView(k, id) != k.mViews.mViews.end();
 }
+
+/// Without the apps that are gone since
+void RestoreAppList(
+  Kneeboards& k,
+  const Kneeboards& before,
+  const winrt::guid& kneeboard,
+  const Guids& available) {
+  auto& lists = k.mApps.mKneeboards;
+  const auto& oldLists = before.mApps.mKneeboards;
+  const auto old =
+    std::ranges::find(oldLists, kneeboard, &KneeboardAppList::mID);
+  if (old == oldLists.end()) {
+    std::erase_if(lists, [&](const auto& it) { return it.mID == kneeboard; });
+    return;
+  }
+  auto restored = *old;
+  // Deleting an app takes it off every list, but a list can have apps that
+  // weren't there to begin with
+  std::erase_if(restored.mApps, [&](const winrt::guid& app) {
+    return !(
+      std::ranges::contains(available, app)
+      || std::ranges::contains(k.mApps.mRemovedApps, app, &GetSavedAppID)
+      || std::ranges::any_of(lists, [&](const auto& it) {
+           return std::ranges::contains(it.mApps, app);
+         }));
+  });
+  const auto it = std::ranges::find(lists, kneeboard, &KneeboardAppList::mID);
+  if (it == lists.end()) {
+    lists.push_back(restored);
+  } else {
+    *it = restored;
+  }
+}
 }// namespace
 
 KneeboardsUndo::KneeboardsUndo(Kneeboards current)
@@ -43,11 +76,20 @@ void KneeboardsUndo::Add(
     return;
   }
   mCurrent = after;
-  mEntries.push_back({
+  Entry entry {
     .mBefore = before,
     .mID = kneeboard,
     .mIsDeletion = HasView(before, kneeboard) && !HasView(after, kneeboard),
-  });
+  };
+  for (const auto& view: before.mViews.mViews) {
+    if (
+      HasView(after, view.mGuid)
+      && GetAppList(before.mApps, view.mGuid)
+        != GetAppList(after.mApps, view.mGuid)) {
+      entry.mAppLists.push_back(view.mGuid);
+    }
+  }
+  mEntries.push_back(std::move(entry));
 }
 
 bool KneeboardsUndo::CanUndo() const {
@@ -74,6 +116,9 @@ std::optional<KneeboardsUndo::Entry> KneeboardsUndo::Undo(
   } else if (
     const auto view = FindView(k, entry.mID); view != k.mViews.mViews.end()) {
     view->mVR = old->mVR;
+    for (const auto& id: entry.mAppLists) {
+      RestoreAppList(k, entry.mBefore, id, available);
+    }
   } else {
     RestoreKneeboard(k, entry.mBefore, entry.mID, available);
   }

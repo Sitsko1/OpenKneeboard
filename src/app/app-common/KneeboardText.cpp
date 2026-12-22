@@ -93,6 +93,12 @@ std::string DescribeKneeboards(
                        : std::format(_("On {}"), JoinNames(names));
 }
 
+std::string CountApps(const std::size_t count) {
+  return count == 0 ? _("No apps")
+    : count == 1    ? _("1 app")
+                    : std::format(_("{} apps"), count);
+}
+
 std::string RemoveAppText(
   const std::vector<std::string>& kneeboards,
   const bool hasOriginalFile) {

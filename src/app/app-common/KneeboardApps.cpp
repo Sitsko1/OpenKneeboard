@@ -168,6 +168,66 @@ void PlaceApp(
   apps.insert(apps.begin() + std::min(index, apps.size()), app);
 }
 
+bool PlaceAppBefore(
+  Kneeboards& k,
+  const winrt::guid& app,
+  const std::optional<winrt::guid> from,
+  const winrt::guid& to,
+  const std::optional<winrt::guid> before,
+  const Guids& available) {
+  const auto exists = [&](const winrt::guid& id) {
+    return std::ranges::contains(k.mViews.mViews, id, &ViewSettings::mGuid);
+  };
+  if (
+    !std::ranges::contains(available, app) || !exists(to)
+    || (from
+        && !(exists(*from)
+             && std::ranges::contains(GetAppList(k.mApps, *from).mApps, app)))) {
+    return false;
+  }
+  const auto apps = GetAppList(k.mApps, to).mApps;
+  const auto end = before ? std::ranges::find(apps, *before) : apps.end();
+  // `PlaceApp` counts without the app itself
+  const auto index = std::ranges::count_if(
+    apps.begin(), end, [&](const auto& id) { return id != app; });
+  PlaceApp(k, app, from, to, static_cast<std::size_t>(index));
+  return true;
+}
+
+bool StepApp(
+  Kneeboards& k,
+  const winrt::guid& kneeboard,
+  const winrt::guid& app,
+  const bool up,
+  const Guids& available) {
+  auto list = GetAppList(k.mApps, kneeboard);
+  list.mCycleAllApps = false;
+  const auto shown = ResolveKneeboardApps(list, available);
+  const auto from = std::ranges::find(shown, app) - shown.begin();
+  const auto count = std::ssize(shown);
+  if (from == count || from == (up ? 0 : count - 1)) {
+    return false;
+  }
+  const auto next = up ? from - 1 : from + 2;
+  return PlaceAppBefore(
+    k,
+    app,
+    kneeboard,
+    kneeboard,
+    next < count ? std::optional {shown.at(next)} : std::nullopt,
+    available);
+}
+
+std::optional<winrt::guid> FindAppOnNoKneeboard(
+  const Kneeboards& k,
+  const Guids& apps,
+  const Guids& available) {
+  const auto shown = GetAppsOnKneeboards(k, available);
+  const auto it = std::ranges::find_if(
+    apps, [&](const auto& app) { return !shown.contains(app); });
+  return it == apps.end() ? std::nullopt : std::optional {*it};
+}
+
 void ReorderApps(
   Kneeboards& k,
   const winrt::guid& kneeboard,

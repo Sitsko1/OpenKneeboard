@@ -9,6 +9,8 @@
 
 #include <gtest/gtest.h>
 
+#include <functional>
+
 using namespace OpenKneeboard;
 
 namespace {
@@ -59,6 +61,11 @@ struct Page {
   void Delete(const winrt::guid& id) {
     const auto before = mK;
     DeleteKneeboard(mK, id);
+    mUndo.Add(before, mK, id);
+  }
+  void Apps(const winrt::guid& id, std::function<void(Kneeboards&)> change) {
+    const auto before = mK;
+    change(mK);
     mUndo.Add(before, mK, id);
   }
   winrt::guid Add() {
@@ -211,4 +218,50 @@ TEST(KneeboardsUndo, LastDeletion) {
   EXPECT_EQ(p.mUndo.GetLastDeletion()->mID, K1);
   p.Undo();
   EXPECT_FALSE(p.mUndo.GetLastDeletion());
+}
+
+TEST(KneeboardsUndo, StepsBackThroughAppChanges) {
+  Page p;
+  std::vector<Kneeboards> states {p.mK};
+  const auto change = [&](const winrt::guid& id, auto f) {
+    p.Apps(id, f);
+    states.push_back(p.mK);
+  };
+  change(K2, [](auto& k) { PlaceApp(k, A, K1, K2, 0); });
+  // K3 has no list yet
+  change(K3, [](auto& k) { PlaceApp(k, B, std::nullopt, K3, 0); });
+  change(K3, [](auto& k) { SetCycleAllApps(k, K3, false, {A, B}); });
+  change(K2, [](auto& k) { TakeAppOff(k, K2, A); });
+  p.Move(K1, 0.5f);
+  while (!states.empty()) {
+    EXPECT_TRUE(p.Undo());
+    EXPECT_EQ(p.mK, states.back());
+    states.pop_back();
+  }
+  EXPECT_FALSE(p.mUndo.CanUndo());
+}
+
+TEST(KneeboardsUndo, UndoingAppChangesNeverBringsBackDeletedApps) {
+  Page p;
+  // Not in the profile, and not kept: a place in the list all the same
+  const winrt::guid unknown {"99999999-9999-9999-9999-999999999999"};
+  p.mK.mApps.mKneeboards = {{K1, false, {A, B, unknown}}};
+  p.Apps(K1, [](auto& k) { TakeAppOff(k, K1, A); });
+  p.Apps(K1, [](auto& k) { TakeAppOff(k, K1, B); });
+  // On no kneeboard anymore, so deleting B changes nothing here
+  EXPECT_TRUE(p.Undo({A}));
+  EXPECT_EQ(GetAppList(p.mK.mApps, K1).mApps, Guids {unknown});
+  EXPECT_TRUE(p.Undo({A}));
+  EXPECT_EQ(GetAppList(p.mK.mApps, K1).mApps, (Guids {A, unknown}));
+}
+
+TEST(KneeboardsUndo, UndoingAMoveKeepsWhatARestoredKneeboardShows) {
+  Page p;
+  p.Move(K2, 0.5f);
+  p.Delete(K2);
+  EXPECT_TRUE(p.Undo({A}));
+  // Its only app is gone, so it cycles instead of being blank
+  EXPECT_TRUE(GetAppList(p.mK.mApps, K2).mCycleAllApps);
+  EXPECT_TRUE(p.Undo({A}));
+  EXPECT_TRUE(GetAppList(p.mK.mApps, K2).mCycleAllApps);
 }

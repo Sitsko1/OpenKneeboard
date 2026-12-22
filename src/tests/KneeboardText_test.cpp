@@ -97,6 +97,12 @@ TEST(KneeboardText, RestorePluginApps) {
     "places on kneeboards?");
 }
 
+TEST(KneeboardText, CountApps) {
+  EXPECT_EQ(CountApps(0), "No apps");
+  EXPECT_EQ(CountApps(1), "1 app");
+  EXPECT_EQ(CountApps(2), "2 apps");
+}
+
 TEST(KneeboardText, FormatOffset) {
   EXPECT_EQ(FormatOffset(-0.17f, "left", "right"), "17 cm left");
   EXPECT_EQ(FormatOffset(0, "left", "right"), "0 cm");

@@ -78,6 +78,32 @@ void PlaceApp(
   const winrt::guid& to,
   std::size_t index);
 
+/// `PlaceApp` in front of `before`, or last. Returns false, and changes
+/// nothing, if the app or a kneeboard is gone, or the app isn't on `from`
+/// anymore.
+bool PlaceAppBefore(
+  Kneeboards&,
+  const winrt::guid& app,
+  std::optional<winrt::guid> from,
+  const winrt::guid& to,
+  std::optional<winrt::guid> before,
+  const Guids& available);
+
+/// Moves the app one place in the kneeboard's list, past apps that aren't
+/// available. Returns false if it can't.
+bool StepApp(
+  Kneeboards&,
+  const winrt::guid& kneeboard,
+  const winrt::guid& app,
+  bool up,
+  const Guids& available);
+
+/// The first of `apps` that no kneeboard shows.
+std::optional<winrt::guid> FindAppOnNoKneeboard(
+  const Kneeboards&,
+  const Guids& apps,
+  const Guids& available);
+
 /// Puts these apps of the kneeboard's list in this order. Apps in the list that
 /// aren't in `order`, such as removed ones, keep their places.
 void ReorderApps(Kneeboards&, const winrt::guid& kneeboard, const Guids& order);

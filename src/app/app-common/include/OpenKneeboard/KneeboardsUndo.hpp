@@ -27,6 +27,9 @@ class KneeboardsUndo {
     /// The kneeboard that was changed, added or deleted
     winrt::guid mID;
     bool mIsDeletion {false};
+    /// The kneeboards that were there and whose apps it changed: moving an app
+    /// changes two
+    Guids mAppLists;
   };
 
   explicit KneeboardsUndo(Kneeboards current = {});
