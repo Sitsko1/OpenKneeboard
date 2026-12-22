@@ -417,6 +417,9 @@ task<void> MainWindow::FrameTick(
 
   // Finish any pending UI stuff
   co_await wil::resume_foreground(this->DispatcherQueue());
+  if (mFrameLoopStopSource.stop_requested()) {
+    co_return;
+  }
   co_await mKneeboard->FlushOrderedEventQueue(nextFrameAt);
 }
 
@@ -749,24 +752,30 @@ OpenKneeboard::task<void> MainWindow::DisposeAsync() noexcept {
   } catch (const std::filesystem::filesystem_error&) {}
   gShuttingDown = true;
 
-  if (mWindowPosition) {
-    dprint("Saving window position");
-    auto settings = mKneeboard->GetAppSettings();
-    settings.mWindowRect = *mWindowPosition;
-    co_await mKneeboard->SetAppSettings(settings);
-  }
-
   dprint("Stopping frame loop...");
   self->mFrameLoopStopSource.request_stop();
   if (self->mFrameLoop) {
     co_await std::move(self->mFrameLoop).value();
   }
 
-  // The frame loop won't get to these anymore, and they can be changes to the
-  // settings
-  dprint("Finishing queued events...");
-  co_await self->mKneeboard->FlushOrderedEventQueue(
-    std::chrono::steady_clock::time_point::max());
+  // It holds the lock until it's done, and needs this thread and the input
+  // devices. `try_lock()` would succeed: that's recursive.
+  dprint("Waiting for any profile that's loading...");
+  while (!std::shared_lock {*mKneeboard, std::try_to_lock}.owns_lock()) {
+    co_await resume_after(std::chrono::milliseconds(10));
+  }
+
+  // Everything else in the event queue is dropped: it could show a dialog, or
+  // load another profile
+  dprint("Saving kneeboard changes...");
+  co_await mKneeboard->FinishKneeboardChanges();
+
+  if (mWindowPosition) {
+    dprint("Saving window position");
+    auto settings = mKneeboard->GetAppSettings();
+    settings.mWindowRect = *mWindowPosition;
+    co_await mKneeboard->SetAppSettings(settings);
+  }
 
   dprint("Releasing kneeboard resources tied to hwnd");
   co_await self->mKneeboard->ReleaseHwndResources();

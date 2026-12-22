@@ -155,6 +155,9 @@ class KneeboardState final
     const winrt::guid& profile,
     std::function<void(Kneeboards&)> change,
     std::function<void()> done = {});
+  /// Does what's left of `ChangeKneeboards` right away, for when the event
+  /// queue isn't flushed anymore. Not while a profile is loading.
+  task<void> FinishKneeboardChanges();
 
   /// The apps a kneeboard's saved list resolves to, in order
   std::vector<std::shared_ptr<ITab>> GetTabsForKneeboard(
@@ -256,6 +259,15 @@ class KneeboardState final
   std::queue<std::function<task<void>()>> mOrderedEventQueue;
   bool mFlushingQueue = false;
   winrt::handle mQueueFlushedEvent;
+
+  struct KneeboardChange {
+    winrt::guid mProfile;
+    std::function<void(Kneeboards&)> mChange;
+    std::function<void()> mDone;
+  };
+  /// Each has an event in `mOrderedEventQueue`, in the same order
+  std::queue<KneeboardChange> mKneeboardChanges;
+  task<void> ApplyNextKneeboardChange();
 
   bool mSaveSettingsEnabled = true;
 

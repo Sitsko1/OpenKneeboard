@@ -828,19 +828,31 @@ void KneeboardState::ChangeKneeboards(
   const winrt::guid& profile,
   std::function<void(Kneeboards&)> change,
   std::function<void()> done) {
-  this->EnqueueOrderedEvent([this, profile, change, done]() -> task<void> {
-    if (mProfiles.mActiveProfile == profile) {
-      const auto before = this->GetKneeboards();
-      auto after = before;
-      change(after);
-      if (after.mViews != before.mViews || after.mApps != before.mApps) {
-        co_await this->SetKneeboards(after);
-      }
+  mKneeboardChanges.push({profile, std::move(change), std::move(done)});
+  this->EnqueueOrderedEvent(
+    std::bind_front(&KneeboardState::ApplyNextKneeboardChange, this));
+}
+
+task<void> KneeboardState::ApplyNextKneeboardChange() {
+  const auto it = std::move(mKneeboardChanges.front());
+  mKneeboardChanges.pop();
+  if (mProfiles.mActiveProfile == it.mProfile) {
+    const auto before = this->GetKneeboards();
+    auto after = before;
+    it.mChange(after);
+    if (after.mViews != before.mViews || after.mApps != before.mApps) {
+      co_await this->SetKneeboards(after);
     }
-    if (done) {
-      done();
-    }
-  });
+  }
+  if (it.mDone) {
+    it.mDone();
+  }
+}
+
+task<void> KneeboardState::FinishKneeboardChanges() {
+  while (!mKneeboardChanges.empty()) {
+    co_await this->ApplyNextKneeboardChange();
+  }
 }
 
 task<void> KneeboardState::SetViewsSettings(const ViewsSettings& value) {
