@@ -1045,6 +1045,9 @@ void MainWindow::OnNavigationItemInvoked(
       tabID,
       *tag.mPageID,
     });
+    // Left over if the app was shown already; the next change would then open
+    // its page
+    mTabSwitchReason = TabSwitchReason::Other;
     return;
   }
 
