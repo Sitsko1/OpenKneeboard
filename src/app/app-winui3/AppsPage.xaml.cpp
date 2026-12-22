@@ -28,6 +28,7 @@
 
 #include <winrt/Microsoft.UI.Xaml.Controls.h>
 #include <winrt/Microsoft.UI.Xaml.Input.h>
+#include <winrt/Windows.UI.Xaml.Interop.h>
 
 #include <algorithm>
 #include <format>
@@ -205,6 +206,16 @@ OpenKneeboard::fire_and_forget AppsPage::FixProblem(
   co_await FixAppProblem(this->XamlRoot(), mKneeboard, tab);
   // It may have been fixed elsewhere, such as a file that's back
   this->Refresh();
+}
+
+void AppsPage::OnItemClick(
+  const IInspectable&,
+  const ItemClickEventArgs& args) {
+  const auto id =
+    args.ClickedItem().as<OpenKneeboardApp::AppUIData>().InstanceID();
+  if (FindTab(mKneeboard.get(), id)) {
+    Frame().Navigate(xaml_typename<OpenKneeboardApp::AppPage>(), box_value(id));
+  }
 }
 
 void AppsPage::OnDragStarting(const IInspectable&, const IInspectable&) {

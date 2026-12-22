@@ -12,7 +12,7 @@
       x:Key="AppRow"
       x:DataType="local:AppUIData">
       <Grid
-        ColumnDefinitions="24,*,*,176"
+        ColumnDefinitions="24,*,*,176,16"
         ColumnSpacing="16"
         Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
@@ -76,6 +76,11 @@
           AutomationProperties.Name="{x:Bind FixAccessibleName, Mode=OneWay}"
           Visibility="{x:Bind local:AppUIData.VisibleIfText(FixLabel), Mode=OneWay}"
           Click="FixProblem"/>
+        <FontIcon
+          Grid.Column="4"
+          FontSize="12"
+          Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+          Glyph="&#xE76C;"/>
       </Grid>
     </DataTemplate>
   </Page.Resources>
@@ -91,8 +96,9 @@
         <TextBlock
           Style="{StaticResource BodyTextBlockStyle}"
           Foreground="{ThemeResource TextFillColorSecondaryBrush}">
-          Everything a kneeboard can show. To change the order, drag an app, or
-          select it and press Alt+Up or Alt+Down.
+          Everything a kneeboard can show. Select an app to read it or change its
+          settings. To change the order, drag an app, or press Alt+Up or
+          Alt+Down.
         </TextBlock>
       </StackPanel>
       <Button
@@ -129,6 +135,8 @@
       AutomationProperties.Name="Apps"
       Padding="0,0,0,24"
       SelectionMode="Single"
+      IsItemClickEnabled="True"
+      ItemClick="OnItemClick"
       CanDragItems="True"
       CanReorderItems="True"
       AllowDrop="True"

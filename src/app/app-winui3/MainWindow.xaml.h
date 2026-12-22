@@ -107,6 +107,10 @@ struct MainWindow : MainWindowT<MainWindow>,
   OpenKneeboard::fire_and_forget LaunchOpenKneeboardURI(std::string_view);
   OpenKneeboard::fire_and_forget OnTabChanged() noexcept;
   OpenKneeboard::fire_and_forget OnTabsChanged();
+  /// While the window shows an app's page: go where the window's app went
+  void UpdateAppPage(const OpenKneeboardApp::AppPage&);
+  /// Going back to the page of an app that's gone would show nothing
+  void ForgetMissingApps();
   OpenKneeboard::fire_and_forget OnTabSettingsChanged(std::shared_ptr<ITab>);
   OpenKneeboard::fire_and_forget OnAPIEvent(APIEvent);
   OpenKneeboard::fire_and_forget OnLoaded();

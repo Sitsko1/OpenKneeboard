@@ -14,6 +14,7 @@ ok_add_executable(
   AddAppMenu.cpp AddAppMenu.h
   AdvancedSettingsPage.idl AdvancedSettingsPage.xaml AdvancedSettingsPage.xaml.cpp AdvancedSettingsPage.xaml.h
   App.idl App.xaml App.xaml.cpp App.xaml.h
+  AppPage.idl AppPage.xaml AppPage.xaml.cpp AppPage.xaml.h
   AppsPage.idl AppsPage.xaml AppsPage.xaml.cpp AppsPage.xaml.h
   BooleanToVisibilityConverter.cpp BooleanToVisibilityConverter.h BooleanToVisibilityConverter.idl
   CheckDCSHooks.cpp CheckDCSHooks.h

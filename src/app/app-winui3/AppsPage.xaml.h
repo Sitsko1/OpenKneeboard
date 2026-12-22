@@ -74,6 +74,9 @@ struct AppsPage : AppsPageT<AppsPage>, OpenKneeboard::EventReceiver {
   OpenKneeboard::fire_and_forget FixProblem(
     Windows::Foundation::IInspectable,
     Windows::Foundation::IInspectable);
+  void OnItemClick(
+    const Windows::Foundation::IInspectable&,
+    const Microsoft::UI::Xaml::Controls::ItemClickEventArgs&);
   void OnDragStarting(
     const Windows::Foundation::IInspectable&,
     const Windows::Foundation::IInspectable&);

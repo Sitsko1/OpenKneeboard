@@ -420,7 +420,12 @@ void TabPage::UpdateApprovalBar() {
       }
     }
   }
-  ApprovalBar().IsOpen(mApprovalPlugin.has_value());
+  ApprovalBar().IsOpen(mApprovalPlugin.has_value() && !mHideApprovalBar);
+}
+
+void TabPage::HideApprovalBar() {
+  mHideApprovalBar = true;
+  this->UpdateApprovalBar();
 }
 
 OpenKneeboard::fire_and_forget TabPage::OnApproveClick(
@@ -438,10 +443,10 @@ OpenKneeboard::fire_and_forget TabPage::OnApproveClick(
 void TabPage::OnPluginSettingsClick(
   const IInspectable&,
   const RoutedEventArgs&) {
-  if (mApprovalPlugin) {
+  if (const auto tab = mTabView ? mTabView->GetRootTab().lock() : nullptr) {
     Frame().Navigate(
-      winrt::xaml_typename<OpenKneeboardApp::PluginsSettingsPage>(),
-      box_value(to_hstring(mApprovalPlugin->mID)));
+      winrt::xaml_typename<OpenKneeboardApp::AppPage>(),
+      box_value(tab->GetRuntimeID().GetTemporaryValue()));
   }
 }
 

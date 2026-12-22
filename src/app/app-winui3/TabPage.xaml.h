@@ -66,6 +66,10 @@ struct TabPage : TabPageT<TabPage>, EventReceiver {
     const RoutedEventArgs&);
   void OnPluginSettingsClick(const IInspectable&, const RoutedEventArgs&);
 
+  /// For a page that shows this one inside it, and says itself what the app
+  /// needs.
+  void HideApprovalBar();
+
   task<void> PaintNow(
     std::source_location loc = std::source_location::current()) noexcept;
 
@@ -93,6 +97,7 @@ struct TabPage : TabPageT<TabPage>, EventReceiver {
 
   void UpdateApprovalBar();
   std::optional<Plugin> mApprovalPlugin;
+  bool mHideApprovalBar = false;
 
   void SetTab(const std::shared_ptr<TabView>&);
   OpenKneeboard::fire_and_forget UpdateToolbar();

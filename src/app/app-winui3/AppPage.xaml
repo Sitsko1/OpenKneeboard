@@ -1,0 +1,410 @@
+<Page
+  x:Class="OpenKneeboardApp.AppPage"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:local="using:OpenKneeboardApp"
+  xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  mc:Ignorable="d"
+  SizeChanged="OnSizeChanged"
+  Background="{ThemeResource SystemChromeMediumLowColor}">
+  <Page.Resources>
+    <Style x:Key="CardStyle" TargetType="StackPanel">
+      <Setter Property="Spacing" Value="8"/>
+      <Setter Property="Padding" Value="16,12"/>
+      <Setter Property="CornerRadius" Value="4"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
+      <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
+    </Style>
+    <Style
+      x:Key="SectionTitleStyle"
+      TargetType="TextBlock"
+      BasedOn="{StaticResource BodyStrongTextBlockStyle}">
+      <Setter Property="AutomationProperties.HeadingLevel" Value="Level2"/>
+    </Style>
+    <Style
+      x:Key="SecondaryTextStyle"
+      TargetType="TextBlock"
+      BasedOn="{StaticResource BodyTextBlockStyle}">
+      <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
+    </Style>
+    <!-- Common for all apps -->
+    <DataTemplate
+      x:Key="AppSettingsCommon"
+      x:DataType="local:TabUIData">
+      <TextBox
+        Text="{x:Bind Title,Mode=TwoWay}"
+        Header="Name"/>
+    </DataTemplate>
+    <!-- Any app -->
+    <DataTemplate
+      x:Key="GenericTemplate"
+      x:DataType="local:TabUIData">
+      <StackPanel
+        Orientation="Vertical"
+        Spacing="8"
+        x:DefaultBindMode="TwoWay">
+        <ContentPresenter
+          Content="{x:Bind Mode=OneTime}"
+          ContentTemplate="{StaticResource AppSettingsCommon}"/>
+      </StackPanel>
+    </DataTemplate>
+    <!-- Web dashboard -->
+    <DataTemplate
+      x:Key="BrowserTemplate"
+      x:DataType="local:BrowserTabUIData">
+      <StackPanel
+        Orientation="Vertical"
+        Spacing="8"
+        x:DefaultBindMode="TwoWay">
+        <ContentPresenter
+          Content="{x:Bind Mode=OneTime}"
+          ContentTemplate="{StaticResource AppSettingsCommon}"/>
+        <ToggleSwitch
+          IsOn="{x:Bind IsBackgroundTransparent}"
+          Header="Transparent background"
+          OffContent="Background is solid"
+          OnContent="Background is transparent"/>
+        <ToggleSwitch
+          IsOn="{x:Bind AreOpenKneeboardAPIsEnabled}"
+          Header="Allow web pages to integrate with OpenKneeboard" />
+        <ToggleSwitch
+          IsOn="{x:Bind IsSimHubIntegrationEnabled}"
+          IsEnabled="{x:Bind AreOpenKneeboardAPIsEnabled}"
+          Header="SimHub integration"
+          OffContent="Disabled"
+          OnContent="Automatically resize to fit SimHub dashboards"/>
+      </StackPanel>
+    </DataTemplate>
+    <!-- DCS radio log -->
+    <DataTemplate
+      x:Key="DCSRadioLogTemplate"
+      x:DataType="local:DCSRadioLogTabUIData">
+      <StackPanel
+        Orientation="Vertical"
+        Spacing="8"
+        x:DefaultBindMode="TwoWay">
+        <ContentPresenter
+          Content="{x:Bind Mode=OneTime}"
+          ContentTemplate="{StaticResource AppSettingsCommon}"/>
+        <RadioButtons
+          SelectedIndex="{x:Bind MissionStartBehavior}"
+          MaxColumns="2"
+          Header="On mission start">
+          <x:String>Draw a separator</x:String>
+          <x:String>Clear history</x:String>
+        </RadioButtons>
+        <ToggleSwitch
+          IsOn="{x:Bind TimestampsEnabled}"
+          Header="Timestamps"
+          OffContent="No Timestamps"
+          OnContent="Show Timestamps"/>
+      </StackPanel>
+    </DataTemplate>
+    <!-- Window capture -->
+    <DataTemplate
+      x:Key="WindowCaptureTemplate"
+      x:DataType="local:WindowCaptureTabUIData">
+      <StackPanel
+        Orientation="Vertical"
+        Spacing="8"
+        x:DefaultBindMode="TwoWay">
+        <ContentPresenter
+          Content="{x:Bind Mode=OneTime}"
+          ContentTemplate="{StaticResource AppSettingsCommon}"/>
+        <TextBox
+          Header="Executable path"
+          Text="{x:Bind ExecutablePathPattern}"
+          PlaceholderText="Executable path pattern"/>
+        <TextBlock
+          Style="{ThemeResource CaptionTextBlockStyle}"
+          Foreground="{ThemeResource TextFillColorSecondary}"
+          TextWrapping="Wrap">
+          The full path to the program. Wildcards such as '*' work.
+        </TextBlock>
+        <ToggleSwitch
+          Header="Capture client area"
+          IsOn="{x:Bind CaptureClientArea}"
+          OnContent="Crop classic window borders, title bars, and menu bars"
+          OffContent="The entire window is captured"/>
+        <TextBlock
+          Style="{ThemeResource CaptionTextBlockStyle}"
+          Foreground="{ThemeResource TextFillColorSecondary}"
+          TextWrapping="Wrap">
+          Apps that draw their own title bar, which includes most modern apps, keep it either way.
+        </TextBlock>
+        <ToggleSwitch
+          Header="Use graphics tablet as mouse"
+          IsOn="{x:Bind IsInputEnabled}"
+          OnContent="Enabled"
+          OffContent="Disabled"/>
+        <Expander
+          Header="Window matching"
+          HorizontalAlignment="Stretch"
+          HorizontalContentAlignment="Stretch">
+          <StackPanel Orientation="Vertical" Spacing="8">
+            <ComboBox
+              Header="Match window title"
+              SelectedIndex="{x:Bind MatchWindowTitle}">
+              <x:String>Do not match</x:String>
+              <x:String>Match exactly</x:String>
+              <x:String>Match with pattern (use '*' and '?')</x:String>
+            </ComboBox>
+            <TextBox
+              Header="Window title"
+              Text="{x:Bind WindowTitle}"
+              PlaceholderText="Window title"/>
+            <ToggleSwitch
+              Header="Match window class"
+              IsOn="{x:Bind MatchWindowClass}"
+              OnContent="Only windows of the same class are captured"
+              OffContent="Any window class is captured"/>
+            <TextBox
+              Header="Window class"
+              Text="{x:Bind WindowClass}"
+              IsEnabled="False"/>
+            <TextBlock
+              Style="{ThemeResource CaptionTextBlockStyle}"
+              Foreground="{ThemeResource TextFillColorSecondary}"
+              TextWrapping="Wrap">
+              The window class identifies the kind of window, such as an app's
+              main window or its About dialog. Some apps, especially Universal
+              Windows Platform (UWP) apps, don't keep their class between
+              restarts: turn this off if the window isn't found again. It is
+              off by default for UWP apps and on for all other apps.
+            </TextBlock>
+          </StackPanel>
+        </Expander>
+        <Expander
+          Header="Mouse cursor"
+          HorizontalAlignment="Stretch"
+          HorizontalContentAlignment="Stretch">
+          <StackPanel Orientation="Vertical" Spacing="8">
+            <ToggleSwitch
+              Header="Show Windows mouse cursor"
+              IsOn="{x:Bind IsCursorCaptureEnabled}"
+              OnContent="The real mouse cursor is visible in this app"
+              OffContent="The real mouse cursor is not visible in this app"/>
+            <TextBlock
+              Style="{ThemeResource CaptionTextBlockStyle}"
+              Foreground="{ThemeResource TextFillColorSecondary}"
+              TextWrapping="Wrap">
+              This only shows the cursor: it doesn't change which window the
+              mouse controls, or OpenKneeboard's own cursor. It is rarely
+              useful, because the game is usually on top and gets all mouse
+              input.
+            </TextBlock>
+          </StackPanel>
+        </Expander>
+      </StackPanel>
+    </DataTemplate>
+    <local:TabUIDataTemplateSelector
+      x:Name="AppSettingsTemplateSelector"
+      Generic="{StaticResource GenericTemplate}"
+      Browser="{StaticResource BrowserTemplate}"
+      DCSRadioLog="{StaticResource DCSRadioLogTemplate}"
+      WindowCapture="{StaticResource WindowCaptureTemplate}"/>
+  </Page.Resources>
+  <Grid
+    RowDefinitions="Auto,Auto,Auto,*"
+    ColumnDefinitions="*,Auto"
+    RowSpacing="12"
+    ColumnSpacing="16"
+    Padding="24,24,24,0">
+    <VisualStateManager.VisualStateGroups>
+      <VisualStateGroup>
+        <VisualState x:Name="Wide"/>
+        <VisualState x:Name="Stacked">
+          <VisualState.Setters>
+            <Setter Target="Buttons.(Grid.Row)" Value="1"/>
+            <Setter Target="Buttons.(Grid.Column)" Value="0"/>
+            <Setter Target="Everything.VerticalScrollMode" Value="Auto"/>
+            <Setter Target="Everything.VerticalScrollBarVisibility" Value="Auto"/>
+            <Setter Target="PreviewColumn.Width" Value="*"/>
+            <Setter Target="SettingsColumn.Width" Value="0"/>
+            <Setter Target="PreviewRow.Height" Value="480"/>
+            <Setter Target="SettingsRow.Height" Value="Auto"/>
+            <Setter Target="Columns.ColumnSpacing" Value="0"/>
+            <Setter Target="Columns.RowSpacing" Value="24"/>
+            <Setter Target="SettingsPane.(Grid.Row)" Value="1"/>
+            <Setter Target="SettingsPane.(Grid.Column)" Value="0"/>
+            <Setter Target="SettingsPane.VerticalScrollMode" Value="Disabled"/>
+            <Setter Target="SettingsPane.VerticalScrollBarVisibility" Value="Disabled"/>
+          </VisualState.Setters>
+        </VisualState>
+      </VisualStateGroup>
+    </VisualStateManager.VisualStateGroups>
+    <StackPanel>
+      <TextBlock
+        x:Name="TitleText"
+        Style="{StaticResource TitleTextBlockStyle}"
+        AutomationProperties.HeadingLevel="Level1"
+        TextTrimming="CharacterEllipsis"
+        TextWrapping="NoWrap"/>
+      <TextBlock
+        x:Name="KneeboardsText"
+        Style="{StaticResource SecondaryTextStyle}"/>
+    </StackPanel>
+    <StackPanel
+      x:Name="Buttons"
+      Grid.Row="0"
+      Grid.Column="1"
+      VerticalAlignment="Top"
+      Orientation="Horizontal"
+      Spacing="8">
+      <Button
+        x:Name="ShowOnButton"
+        Click="OnShowOnClick"/>
+      <Button
+        AutomationProperties.Name="Full size"
+        Click="OnFullSizeClick">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <FontIcon FontSize="16" Glyph="&#xE740;"/>
+          <TextBlock Text="Full size"/>
+        </StackPanel>
+      </Button>
+      <Button
+        AutomationProperties.Name="Remove app"
+        Click="OnRemoveClick">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <FontIcon FontSize="16" Glyph="&#xE74D;"/>
+          <TextBlock Text="Remove app"/>
+        </StackPanel>
+      </Button>
+    </StackPanel>
+    <InfoBar
+      x:Name="ProblemBar"
+      Grid.Row="2"
+      Grid.ColumnSpan="2"
+      Severity="Warning"
+      IsOpen="False"
+      IsClosable="False">
+      <InfoBar.ActionButton>
+        <Button
+          x:Name="FixButton"
+          Click="OnFixClick"/>
+      </InfoBar.ActionButton>
+    </InfoBar>
+    <ScrollViewer
+      x:Name="Everything"
+      Grid.Row="3"
+      Grid.ColumnSpan="2"
+      VerticalScrollMode="Disabled"
+      VerticalScrollBarVisibility="Disabled">
+      <Grid x:Name="Columns" ColumnSpacing="24">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition x:Name="PreviewColumn" Width="4*"/>
+          <ColumnDefinition x:Name="SettingsColumn" Width="5*"/>
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+          <RowDefinition x:Name="PreviewRow" Height="*"/>
+          <RowDefinition x:Name="SettingsRow" Height="Auto"/>
+        </Grid.RowDefinitions>
+        <Frame
+          x:Name="Preview"
+          IsNavigationStackEnabled="False"/>
+        <ScrollViewer
+          x:Name="SettingsPane"
+          Grid.Column="1"
+          VerticalScrollMode="Auto"
+          VerticalScrollBarVisibility="Auto">
+          <StackPanel
+            Spacing="8"
+            Padding="0,0,16,24">
+            <TextBlock
+              Style="{StaticResource SectionTitleStyle}"
+              Text="App"/>
+            <StackPanel Style="{StaticResource CardStyle}">
+              <ContentPresenter x:Name="AppSettings"/>
+            </StackPanel>
+            <StackPanel
+              x:Name="BookmarksSection"
+              Spacing="8"
+              Margin="0,8,0,0">
+              <TextBlock
+                Style="{StaticResource SectionTitleStyle}"
+                Text="Bookmarks"/>
+              <StackPanel Style="{StaticResource CardStyle}">
+                <TextBlock
+                  x:Name="NoBookmarksText"
+                  Style="{StaticResource SecondaryTextStyle}">
+                  None yet. To add one, turn to a page and select Pin above it.
+                </TextBlock>
+                <StackPanel x:Name="BookmarkList" Spacing="4"/>
+              </StackPanel>
+            </StackPanel>
+            <StackPanel
+              x:Name="PermissionsSection"
+              Spacing="8"
+              Margin="0,8,0,0">
+              <TextBlock
+                Style="{StaticResource SectionTitleStyle}"
+                Text="Permissions"/>
+              <StackPanel Style="{StaticResource CardStyle}">
+                <TextBlock
+                  x:Name="ApprovedText"
+                  Style="{StaticResource BodyStrongTextBlockStyle}"
+                  Foreground="{ThemeResource SystemFillColorSuccessBrush}"
+                  Text="Approved"/>
+                <TextBlock
+                  x:Name="NotApprovedText"
+                  Style="{StaticResource BodyStrongTextBlockStyle}"
+                  Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                  Text="Not approved yet"/>
+                <TextBlock
+                  x:Name="PermissionsText"
+                  Style="{StaticResource BodyTextBlockStyle}"/>
+                <Button
+                  x:Name="ApproveButton"
+                  Style="{StaticResource AccentButtonStyle}"
+                  Content="Approve…"
+                  Click="OnApproveClick"/>
+                <Button
+                  x:Name="RevokeButton"
+                  Content="Revoke approval"
+                  Click="OnRevokeClick"/>
+              </StackPanel>
+            </StackPanel>
+            <StackPanel
+              x:Name="PluginSection"
+              Spacing="8"
+              Margin="0,8,0,0">
+              <TextBlock
+                Style="{StaticResource SectionTitleStyle}"
+                Text="Plugin"/>
+              <StackPanel Style="{StaticResource CardStyle}">
+                <TextBlock
+                  x:Name="PluginStatusText"
+                  Style="{StaticResource BodyTextBlockStyle}"/>
+                <TextBlock
+                  x:Name="PluginVersionText"
+                  Style="{StaticResource SecondaryTextStyle}"/>
+                <Button
+                  x:Name="UninstallButton"
+                  Content="Uninstall plugin…"
+                  Click="OnUninstallClick"/>
+              </StackPanel>
+            </StackPanel>
+            <Expander
+              x:Name="DebugSection"
+              Margin="0,8,0,0"
+              Header="Troubleshooting information"
+              HorizontalAlignment="Stretch"
+              HorizontalContentAlignment="Stretch">
+              <StackPanel Spacing="8">
+                <TextBlock
+                  x:Name="DebugText"
+                  Style="{StaticResource BodyTextBlockStyle}"
+                  IsTextSelectionEnabled="True"/>
+                <Button
+                  Content="Copy to clipboard"
+                  Click="OnCopyDebugInfoClick"/>
+              </StackPanel>
+            </Expander>
+          </StackPanel>
+        </ScrollViewer>
+      </Grid>
+    </ScrollViewer>
+  </Grid>
+</Page>

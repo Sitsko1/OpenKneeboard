@@ -13,6 +13,7 @@
 // clang-format on
 
 #include "App.xaml.h"
+#include "AppPage.xaml.h"
 #include "CheckDCSHooks.h"
 #include "CheckForUpdates.h"
 #include "Globals.h"
@@ -61,6 +62,7 @@
 
 #include <microsoft.ui.xaml.window.h>
 
+#include <algorithm>
 #include <fstream>
 #include <mutex>
 
@@ -376,7 +378,11 @@ task<void> MainWindow::FrameTick(
     if (auto ipc = mKneeboard->GetInterprocessRenderer()) {
       co_await ipc->RenderNow();
     }
-    if (auto tab = Frame().Content().try_as<TabPage_WinRT>()) {
+    auto page = Frame().Content();
+    if (const auto appPage = page.try_as<OpenKneeboardApp::AppPage>()) {
+      page = get_self<AppPage>(appPage)->GetPreview();
+    }
+    if (auto tab = page.try_as<TabPage_WinRT>()) {
       co_await get_self<TabPage_Implementation>(tab)->PaintNow();
     }
     mKneeboard->Repainted();
@@ -770,6 +776,10 @@ OpenKneeboard::fire_and_forget MainWindow::OnTabChanged() noexcept {
   if (mTabSwitchReason != TabSwitchReason::InAppNavSelection) {
     // Don't automatically move away from other pages
     const auto page = Frame().Content();
+    if (const auto appPage = page.try_as<OpenKneeboardApp::AppPage>()) {
+      this->UpdateAppPage(appPage);
+      co_return;
+    }
     if (page && !page.try_as<TabPage_WinRT>()) {
       co_return;
     }
@@ -816,6 +826,53 @@ OpenKneeboard::fire_and_forget MainWindow::OnTabChanged() noexcept {
       xaml_typename<TabPage_WinRT>(), winrt::box_value(id.GetTemporaryValue()));
   }
   mTabSwitchReason = TabSwitchReason::Other;
+}
+
+void MainWindow::UpdateAppPage(const OpenKneeboardApp::AppPage& page) {
+  const auto shown = get_self<AppPage>(page)->GetAppID();
+  if (!std::ranges::contains(
+        mKneeboard->GetTabsList()->GetTabs(), shown, &ITab::GetRuntimeID)) {
+    Frame().Navigate(xaml_typename<AppsPage>());
+    this->ForgetMissingApps();
+    // It usually was opened from there
+    const auto backStack = Frame().BackStack();
+    if (
+      backStack.Size() > 0
+      && backStack.GetAt(backStack.Size() - 1).SourcePageType().Name
+        == xaml_typename<AppsPage>().Name) {
+      backStack.RemoveAtEnd();
+    }
+    return;
+  }
+
+  const auto current = mKneeboard->GetAppWindowView()->GetCurrentTab().lock();
+  if (!current || current->GetRuntimeID() == shown) {
+    return;
+  }
+  // The next app, not a page to go back from
+  Frame().Navigate(
+    xaml_typename<OpenKneeboardApp::AppPage>(),
+    box_value(current->GetRuntimeID().GetTemporaryValue()),
+    Microsoft::UI::Xaml::Media::Animation::SuppressNavigationTransitionInfo {});
+  Frame().BackStack().RemoveAtEnd();
+}
+
+void MainWindow::ForgetMissingApps() {
+  const auto tabs = mKneeboard->GetTabsList()->GetTabs();
+  const auto backStack = Frame().BackStack();
+  for (auto i = backStack.Size(); i-- > 0;) {
+    const auto entry = backStack.GetAt(i);
+    if (
+      entry.SourcePageType().Name
+        == xaml_typename<OpenKneeboardApp::AppPage>().Name
+      && !std::ranges::contains(
+        tabs,
+        ITab::RuntimeID::FromTemporaryValue(
+          unbox_value<uint64_t>(entry.Parameter())),
+        &ITab::GetRuntimeID)) {
+      backStack.RemoveAt(i);
+    }
+  }
 }
 
 OpenKneeboard::fire_and_forget MainWindow::OnAPIEvent(APIEvent ev) {
@@ -869,6 +926,7 @@ OpenKneeboard::fire_and_forget MainWindow::OnTabsChanged() {
     *this,
     Microsoft::UI::Xaml::Data::PropertyChangedEventArgs(L"NavigationItems"));
 
+  this->ForgetMissingApps();
   this->OnTabChanged();
 }
 OpenKneeboard::fire_and_forget MainWindow::OnTabSettingsChanged(
