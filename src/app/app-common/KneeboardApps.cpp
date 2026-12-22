@@ -1,0 +1,304 @@
+// OpenKneeboard
+//
+// Copyright (c) 2026 Fred Emmott <fred@fredemmott.com>
+//
+// This program is open source; see the LICENSE file in the root of the
+// OpenKneeboard repository.
+#include <OpenKneeboard/KneeboardApps.hpp>
+
+#include <OpenKneeboard/config.hpp>
+#include <OpenKneeboard/json.hpp>
+#include <OpenKneeboard/utf8.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+
+namespace OpenKneeboard {
+
+OPENKNEEBOARD_DEFINE_SPARSE_JSON(KneeboardAppList, mID, mCycleAllApps, mApps)
+OPENKNEEBOARD_DEFINE_SPARSE_JSON(
+  KneeboardAppsSettings,
+  mKneeboards,
+  mRemovedApps)
+
+namespace {
+/// The kneeboard's entry, added if it doesn't have one.
+KneeboardAppList& MutableAppList(Kneeboards& k, const winrt::guid& id) {
+  auto& lists = k.mApps.mKneeboards;
+  const auto it = std::ranges::find(lists, id, &KneeboardAppList::mID);
+  if (it != lists.end()) {
+    return *it;
+  }
+  return lists.emplace_back(KneeboardAppList {.mID = id});
+}
+
+/// Zero for an entry without a usable ID, so a hand-edited file can't throw.
+winrt::guid GetRemovedAppID(const nlohmann::json& tab) {
+  if (!(tab.is_object() && tab.contains("ID") && tab.at("ID").is_string())) {
+    return {};
+  }
+  try {
+    return winrt::guid {tab.at("ID").get<std::string>()};
+  } catch (const std::invalid_argument&) {
+    return {};
+  }
+}
+
+/// The settings of the kneeboard it shows, with the pose mirrored as needed.
+std::optional<IndependentViewVRSettings> ResolveSettings(
+  const ViewSettings& view,
+  const std::vector<ViewSettings>& views) {
+  auto it = &view;
+  bool mirrored = false;
+  // A chain longer than the list is a cycle
+  for (std::size_t i = 0; i <= views.size(); ++i) {
+    switch (it->mVR.GetType()) {
+      case ViewVRSettings::Type::Independent: {
+        auto ret = it->mVR.GetIndependentSettings();
+        if (mirrored) {
+          ret.mPose = ret.mPose.GetHorizontalMirror();
+        }
+        return ret;
+      }
+      case ViewVRSettings::Type::HorizontalMirror: {
+        const auto source = std::ranges::find(
+          views, it->mVR.GetMirrorOfGUID(), &ViewSettings::mGuid);
+        if (source == views.end()) {
+          return std::nullopt;
+        }
+        it = &*source;
+        mirrored = !mirrored;
+        break;
+      }
+      default:
+        return std::nullopt;
+    }
+  }
+  return std::nullopt;
+}
+
+/// The default position, its mirror, then more of both further out and higher,
+/// facing the eyes.
+std::vector<VRPose> GetNewKneeboardSlots() {
+  std::vector<VRPose> ret;
+  float z = -0.4f;
+  for (const auto y: {-0.7f, -0.4f, -0.1f, 0.2f}) {
+    for (const auto x: {0.15f, -0.15f, 0.50f, -0.50f}) {
+      ret.push_back({
+        .mX = x,
+        .mEyeY = y,
+        .mZ = z,
+        .mRX = std::atan2(y, std::hypot(x, z)),
+        .mRY = -std::atan2(x, -z),
+        .mRZ = 0,
+      });
+    }
+    z -= 0.1f;
+  }
+  ret[0] = {};
+  ret[1] = VRPose {}.GetHorizontalMirror();
+  return ret;
+}
+}// namespace
+
+KneeboardAppList GetAppList(
+  const KneeboardAppsSettings& apps,
+  const winrt::guid& kneeboard) {
+  const auto it =
+    std::ranges::find(apps.mKneeboards, kneeboard, &KneeboardAppList::mID);
+  if (it != apps.mKneeboards.end()) {
+    return *it;
+  }
+  return {.mID = kneeboard};
+}
+
+Guids ResolveKneeboardApps(
+  const KneeboardAppList& list,
+  const Guids& available) {
+  Guids ret;
+  const auto add = [&](const winrt::guid& id) {
+    if (
+      std::ranges::contains(available, id) && !std::ranges::contains(ret, id)) {
+      ret.push_back(id);
+    }
+  };
+  std::ranges::for_each(list.mApps, add);
+  if (list.mCycleAllApps) {
+    std::ranges::for_each(available, add);
+  }
+  return ret;
+}
+
+std::set<winrt::guid> GetAppsOnKneeboards(
+  const Kneeboards& k,
+  const Guids& available) {
+  std::set<winrt::guid> ret;
+  for (const auto& view: k.mViews.mViews) {
+    ret.insert_range(
+      ResolveKneeboardApps(GetAppList(k.mApps, view.mGuid), available));
+  }
+  return ret;
+}
+
+void SetCycleAllApps(
+  Kneeboards& k,
+  const winrt::guid& kneeboard,
+  const bool cycle,
+  const Guids& available) {
+  auto& list = MutableAppList(k, kneeboard);
+  if (list.mCycleAllApps && !cycle && list.mApps.empty()) {
+    list.mApps = available;
+  }
+  list.mCycleAllApps = cycle;
+}
+
+void PlaceApp(
+  Kneeboards& k,
+  const winrt::guid& app,
+  const std::optional<winrt::guid> from,
+  const winrt::guid& to,
+  const std::size_t index) {
+  if (from) {
+    std::erase(MutableAppList(k, *from).mApps, app);
+  }
+  auto& apps = MutableAppList(k, to).mApps;
+  std::erase(apps, app);
+  apps.insert(apps.begin() + std::min(index, apps.size()), app);
+}
+
+void RemoveAppFromKneeboards(Kneeboards& k, const winrt::guid& app) {
+  for (auto& list: k.mApps.mKneeboards) {
+    std::erase(list.mApps, app);
+  }
+  for (auto& view: k.mViews.mViews) {
+    if (view.mDefaultTabID == app) {
+      view.mDefaultTabID = {};
+    }
+  }
+  TakeRemovedApp(k, app);
+}
+
+void KeepRemovedApp(Kneeboards& k, nlohmann::json tab) {
+  TakeRemovedApp(k, GetRemovedAppID(tab));
+  k.mApps.mRemovedApps.push_back(std::move(tab));
+}
+
+std::optional<nlohmann::json> TakeRemovedApp(
+  Kneeboards& k,
+  const winrt::guid& app) {
+  auto& removed = k.mApps.mRemovedApps;
+  const auto it = std::ranges::find(removed, app, &GetRemovedAppID);
+  if (it == removed.end()) {
+    return std::nullopt;
+  }
+  auto ret = std::move(*it);
+  removed.erase(it);
+  return ret;
+}
+
+void DropMissingApps(Kneeboards& k, const Guids& available) {
+  const auto missing = [&](const winrt::guid& id) {
+    return !(
+      std::ranges::contains(available, id)
+      || std::ranges::contains(k.mApps.mRemovedApps, id, &GetRemovedAppID));
+  };
+  for (auto& list: k.mApps.mKneeboards) {
+    if (list.mApps.empty()) {
+      continue;
+    }
+    std::erase_if(list.mApps, missing);
+    if (std::ranges::none_of(list.mApps, [&](const auto& id) {
+          return std::ranges::contains(available, id);
+        })) {
+      list.mCycleAllApps = true;
+    }
+  }
+  for (auto& view: k.mViews.mViews) {
+    if (missing(view.mDefaultTabID)) {
+      view.mDefaultTabID = {};
+    }
+  }
+}
+
+std::optional<uint8_t> ClampActiveKneeboard(
+  const uint8_t current,
+  const std::size_t count) {
+  if (count == 0) {
+    return std::nullopt;
+  }
+  return static_cast<uint8_t>(std::min<std::size_t>(current, count - 1));
+}
+
+std::optional<VRPose> ResolvePose(
+  const ViewSettings& view,
+  const std::vector<ViewSettings>& views) {
+  return ResolveSettings(view, views).transform([](const auto& it) {
+    return it.mPose;
+  });
+}
+
+std::optional<winrt::guid> AddKneeboard(Kneeboards& k) {
+  auto& views = k.mViews.mViews;
+  if (views.size() >= MaxViewCount) {
+    return std::nullopt;
+  }
+
+  const auto isFree = [&](const VRPose& slot) {
+    return std::ranges::none_of(views, [&](const auto& view) {
+      const auto p = ResolvePose(view, views);
+      return p
+        && std::hypot(p->mX - slot.mX, p->mEyeY - slot.mEyeY, p->mZ - slot.mZ)
+        < 0.10f;
+    });
+  };
+  // There are 16 slots, far enough apart that each kneeboard blocks at most
+  // one, so one is always free
+  const auto slots = GetNewKneeboardSlots();
+  const auto pose = *std::ranges::find_if(slots, isFree);
+
+  std::string name;
+  for (int i = 1;
+       name.empty() || std::ranges::contains(views, name, &ViewSettings::mName);
+       ++i) {
+    name = std::format(_("Kneeboard {}"), i);
+  }
+
+  const ViewSettings view {
+    .mName = name,
+    .mVR = ViewVRSettings::Independent({.mPose = pose}),
+  };
+  views.push_back(view);
+  MutableAppList(k, view.mGuid).mCycleAllApps = false;
+  return view.mGuid;
+}
+
+void DeleteKneeboard(Kneeboards& k, const winrt::guid& id) {
+  auto& views = k.mViews.mViews;
+  // Resolve against the old list: changing one mirror can change what another
+  // resolves to
+  const auto before = views;
+  for (std::size_t i = 0; i < views.size(); ++i) {
+    auto& vr = views[i].mVR;
+    if (
+      views[i].mGuid == id
+      || vr.GetType() != ViewVRSettings::Type::HorizontalMirror
+      || vr.GetMirrorOfGUID() != id) {
+      continue;
+    }
+    vr.SetIndependentSettings(ResolveSettings(before[i], before)
+                                .value_or(IndependentViewVRSettings {}));
+  }
+  std::erase_if(views, [&](const auto& it) { return it.mGuid == id; });
+  std::erase_if(
+    k.mApps.mKneeboards, [&](const auto& it) { return it.mID == id; });
+}
+
+bool ShouldInheritKneeboardApps(
+  const bool hasOwnFile,
+  const nlohmann::json& tabs,
+  const nlohmann::json& parentTabs) {
+  return !hasOwnFile && tabs == parentTabs;
+}
+
+}// namespace OpenKneeboard

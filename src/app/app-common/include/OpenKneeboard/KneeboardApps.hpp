@@ -1,0 +1,119 @@
+// OpenKneeboard
+//
+// Copyright (c) 2026 Fred Emmott <fred@fredemmott.com>
+//
+// This program is open source; see the LICENSE file in the root of the
+// OpenKneeboard repository.
+#pragma once
+
+#include <OpenKneeboard/ViewsSettings.hpp>
+
+#include <shims/nlohmann/json.hpp>
+
+#include <optional>
+#include <set>
+#include <vector>
+
+namespace OpenKneeboard {
+
+struct KneeboardAppList {
+  winrt::guid mID;// the kneeboard: ViewSettings::mGuid
+  bool mCycleAllApps {true};
+  std::vector<winrt::guid> mApps;
+
+  bool operator==(const KneeboardAppList&) const noexcept = default;
+};
+
+/// KneeboardApps.json: {"Kneeboards": [{"ID", "CycleAllApps", "Apps"}],
+/// "RemovedApps": [...]}
+struct KneeboardAppsSettings {
+  std::vector<KneeboardAppList> mKneeboards;
+  /// Removed with settings kept. Same shape as an entry in Tabs.json,
+  /// bookmarks included.
+  std::vector<nlohmann::json> mRemovedApps;
+
+  bool operator==(const KneeboardAppsSettings&) const noexcept = default;
+};
+
+/// What the pages edit and Undo restores.
+struct Kneeboards {
+  ViewsSettings mViews;
+  KneeboardAppsSettings mApps;
+};
+
+using Guids = std::vector<winrt::guid>;
+
+/// The kneeboard's entry; a kneeboard without one cycles through all apps.
+KneeboardAppList GetAppList(
+  const KneeboardAppsSettings&,
+  const winrt::guid& kneeboard);
+
+/// `available` is every app in the profile, in Apps order.
+/// Cycle on: the list first, then every other app. Off: only the list. Unknown
+/// IDs are skipped.
+Guids ResolveKneeboardApps(const KneeboardAppList&, const Guids& available);
+
+/// Apps on at least one kneeboard. Decides which plugins run.
+std::set<winrt::guid> GetAppsOnKneeboards(
+  const Kneeboards&,
+  const Guids& available);
+
+/// Turning it off with an empty list first fills the list with every available
+/// app.
+void SetCycleAllApps(
+  Kneeboards&,
+  const winrt::guid& kneeboard,
+  bool,
+  const Guids& available);
+
+/// Moves or inserts; never duplicates. `index` counts after the app is taken
+/// out of `to`.
+void PlaceApp(
+  Kneeboards&,
+  const winrt::guid& app,
+  std::optional<winrt::guid> from,
+  const winrt::guid& to,
+  std::size_t index);
+
+/// Settings deleted: drops the app from every list, as a default app, and from
+/// mRemovedApps.
+void RemoveAppFromKneeboards(Kneeboards&, const winrt::guid& app);
+
+/// Settings kept: stores the entry, replacing one with the same ID. Its places
+/// in lists stay, and are skipped until it's restored.
+void KeepRemovedApp(Kneeboards&, nlohmann::json tab);
+
+/// Takes the entry out of mRemovedApps. nullopt if it isn't there.
+std::optional<nlohmann::json> TakeRemovedApp(
+  Kneeboards&,
+  const winrt::guid& app);
+
+/// After the app list was replaced: drops IDs that are neither available nor in
+/// mRemovedApps. A list that had apps and now shows none turns cycle on, so the
+/// kneeboard isn't blank.
+void DropMissingApps(Kneeboards&, const Guids& available);
+
+std::optional<uint8_t> ClampActiveKneeboard(uint8_t current, std::size_t count);
+
+/// Position with mirrors followed. nullopt for a missing source or a cycle.
+std::optional<VRPose> ResolvePose(
+  const ViewSettings&,
+  const std::vector<ViewSettings>&);
+
+/// Cycle off, no apps, first free "Kneeboard N". nullopt at MaxViewCount.
+std::optional<winrt::guid> AddKneeboard(Kneeboards&);
+
+/// Kneeboards mirroring it, directly or through another, keep the position they
+/// had.
+void DeleteKneeboard(Kneeboards&, const winrt::guid&);
+
+/// A profile with its own apps but no saved lists must not use its parent's
+/// lists.
+bool ShouldInheritKneeboardApps(
+  bool hasOwnFile,
+  const nlohmann::json& tabs,
+  const nlohmann::json& parentTabs);
+
+OPENKNEEBOARD_DECLARE_SPARSE_JSON(KneeboardAppsSettings);
+
+}// namespace OpenKneeboard

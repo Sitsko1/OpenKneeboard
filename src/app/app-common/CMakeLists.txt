@@ -79,6 +79,7 @@ ok_add_library(
   FilesystemWatcher.cpp
   IHasDebugInformation.cpp
   InterprocessRenderer.cpp
+  KneeboardApps.cpp
   KneeboardState.cpp
   KneeboardView.cpp
   LaunchURI.cpp
@@ -285,6 +286,7 @@ ok_add_library(
   include/OpenKneeboard/IHasDebugInformation.hpp
   include/OpenKneeboard/IHasDisposeAsync.hpp
   include/OpenKneeboard/InterprocessRenderer.hpp
+  include/OpenKneeboard/KneeboardApps.hpp
   include/OpenKneeboard/KneeboardState.hpp
   include/OpenKneeboard/KneeboardView.hpp
   include/OpenKneeboard/KneeboardViewID.hpp

@@ -1,0 +1,332 @@
+// OpenKneeboard
+//
+// Copyright (c) 2026 Fred Emmott <fred@fredemmott.com>
+//
+// This program is open source; see the LICENSE file in the root of the
+// OpenKneeboard repository.
+#include <OpenKneeboard/KneeboardApps.hpp>
+
+#include <OpenKneeboard/config.hpp>
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <format>
+
+using namespace OpenKneeboard;
+
+namespace {
+const winrt::guid A {"11111111-1111-1111-1111-111111111111"};
+const winrt::guid B {"22222222-2222-2222-2222-222222222222"};
+const winrt::guid C {"33333333-3333-3333-3333-333333333333"};
+const winrt::guid X {"44444444-4444-4444-4444-444444444444"};
+const winrt::guid K1 {"aaaaaaaa-1111-1111-1111-111111111111"};
+const winrt::guid K2 {"aaaaaaaa-2222-2222-2222-222222222222"};
+
+ViewSettings Kneeboard(
+  const winrt::guid& id,
+  const IndependentViewVRSettings& vr = {}) {
+  return {
+    .mGuid = id,
+    .mName = "K",
+    .mVR = ViewVRSettings::Independent(vr),
+  };
+}
+
+ViewSettings Mirror(const winrt::guid& id, const winrt::guid& of) {
+  return {
+    .mGuid = id,
+    .mName = "M",
+    .mVR = ViewVRSettings::HorizontalMirrorOf(of),
+  };
+}
+
+Kneeboards With(
+  std::vector<ViewSettings> views,
+  std::vector<KneeboardAppList> lists = {}) {
+  Kneeboards ret;
+  ret.mViews.mViews = std::move(views);
+  ret.mApps.mKneeboards = std::move(lists);
+  return ret;
+}
+
+Guids List(const Kneeboards& k, const winrt::guid& kneeboard) {
+  return GetAppList(k.mApps, kneeboard).mApps;
+}
+
+Guids Shown(
+  const Kneeboards& k,
+  const winrt::guid& kneeboard,
+  const Guids& available) {
+  return ResolveKneeboardApps(GetAppList(k.mApps, kneeboard), available);
+}
+
+nlohmann::json Tab(const winrt::guid& id, const char* title = "T") {
+  return {
+    {"ID", nlohmann::json(id)},
+    {"Type", "SingleFile"},
+    {"Title", title},
+    {"Bookmarks", nlohmann::json::array({{{"Title", "page"}}})},
+  };
+}
+
+float Distance(const VRPose& a, const VRPose& b) {
+  return std::hypot(a.mX - b.mX, a.mEyeY - b.mEyeY, a.mZ - b.mZ);
+}
+}// namespace
+
+TEST(KneeboardApps, NoEntryShowsEverythingInAppsOrder) {
+  EXPECT_EQ(
+    ResolveKneeboardApps(GetAppList({}, K1), {A, B, C}), (Guids {A, B, C}));
+}
+
+TEST(KneeboardApps, CycleShowsListFirst) {
+  EXPECT_EQ(
+    ResolveKneeboardApps({K1, true, {C}}, {A, B, C}), (Guids {C, A, B}));
+}
+
+TEST(KneeboardApps, ListKeepsItsOrderAndSkipsUnknown) {
+  EXPECT_EQ(
+    ResolveKneeboardApps({K1, false, {C, X, A}}, {A, B, C}), (Guids {C, A}));
+}
+
+TEST(KneeboardApps, TurningCycleOffKeepsWhatWasShown) {
+  auto k = With({Kneeboard(K1)});
+  SetCycleAllApps(k, K1, false, {A, B, C});
+  EXPECT_FALSE(GetAppList(k.mApps, K1).mCycleAllApps);
+  EXPECT_EQ(List(k, K1), (Guids {A, B, C}));
+
+  k = With({Kneeboard(K1)}, {{K1, true, {C}}});
+  SetCycleAllApps(k, K1, false, {A, B, C});
+  EXPECT_EQ(List(k, K1), (Guids {C}));
+  SetCycleAllApps(k, K1, true, {A, B, C});
+  EXPECT_TRUE(GetAppList(k.mApps, K1).mCycleAllApps);
+  EXPECT_EQ(List(k, K1), (Guids {C}));
+
+  // Already off: an empty list isn't filled.
+  k = With({Kneeboard(K1)}, {{K1, false, {}}});
+  SetCycleAllApps(k, K1, false, {A, B, C});
+  EXPECT_EQ(List(k, K1), Guids {});
+}
+
+TEST(KneeboardApps, AppsOnKneeboards) {
+  const Guids available {A, B, C};
+  EXPECT_TRUE(GetAppsOnKneeboards(With({}), available).empty());
+  auto k = With({Kneeboard(K1)}, {{K1, false, {A, X}}});
+  EXPECT_EQ(GetAppsOnKneeboards(k, available), (std::set {A}));
+  k.mViews.mViews.push_back(Kneeboard(K2));
+  EXPECT_EQ(GetAppsOnKneeboards(k, available), (std::set {A, B, C}));
+  EXPECT_TRUE(
+    GetAppsOnKneeboards(With({}, {{K1, false, {A}}}), available).empty());
+}
+
+TEST(KneeboardApps, DropMissingApps) {
+  auto k = With(
+    {Kneeboard(K1), Kneeboard(K2), Kneeboard(C)},
+    {{K1, false, {A, X}}, {K2, false, {X}}, {C, false, {}}});
+  k.mViews.mViews[0].mDefaultTabID = X;
+  k.mViews.mViews[1].mDefaultTabID = A;
+  DropMissingApps(k, {A, B});
+  EXPECT_EQ(List(k, K1), (Guids {A}));
+  EXPECT_FALSE(GetAppList(k.mApps, K1).mCycleAllApps);
+  EXPECT_EQ(List(k, K2), Guids {});
+  EXPECT_TRUE(GetAppList(k.mApps, K2).mCycleAllApps);
+  EXPECT_FALSE(GetAppList(k.mApps, C).mCycleAllApps);
+  EXPECT_EQ(k.mViews.mViews[0].mDefaultTabID, winrt::guid {});
+  EXPECT_EQ(k.mViews.mViews[1].mDefaultTabID, A);
+}
+
+TEST(KneeboardApps, PlaceApp) {
+  auto k = With({Kneeboard(K1), Kneeboard(K2)}, {{K1, false, {A, B}}});
+  // Insert
+  PlaceApp(k, C, std::nullopt, K1, 1);
+  EXPECT_EQ(List(k, K1), (Guids {A, C, B}));
+  // Move to a kneeboard without an entry
+  PlaceApp(k, C, K1, K2, 0);
+  EXPECT_EQ(List(k, K1), (Guids {A, B}));
+  EXPECT_EQ(List(k, K2), (Guids {C}));
+
+  k = With({Kneeboard(K1)}, {{K1, false, {A, B, C}}});
+  PlaceApp(k, C, K1, K1, 0);
+  EXPECT_EQ(List(k, K1), (Guids {C, A, B}));
+  // Already there: moved, not duplicated
+  PlaceApp(k, C, std::nullopt, K1, 1);
+  EXPECT_EQ(List(k, K1), (Guids {A, C, B}));
+  // Index past the end appends
+  PlaceApp(k, A, std::nullopt, K1, 99);
+  EXPECT_EQ(List(k, K1), (Guids {C, B, A}));
+}
+
+TEST(KneeboardApps, RemoveApp) {
+  auto k = With(
+    {Kneeboard(K1), Kneeboard(K2)}, {{K1, false, {A, B}}, {K2, false, {B}}});
+  k.mViews.mViews[0].mDefaultTabID = B;
+  k.mApps.mRemovedApps = {Tab(B), Tab(C)};
+  RemoveAppFromKneeboards(k, B);
+  EXPECT_EQ(List(k, K1), (Guids {A}));
+  EXPECT_EQ(List(k, K2), Guids {});
+  EXPECT_FALSE(GetAppList(k.mApps, K2).mCycleAllApps);
+  EXPECT_EQ(k.mViews.mViews[0].mDefaultTabID, winrt::guid {});
+  EXPECT_EQ(k.mApps.mRemovedApps, (std::vector {Tab(C)}));
+}
+
+TEST(KneeboardApps, KeptAppGoesBackToItsPlaces) {
+  auto k = With(
+    {Kneeboard(K1), Kneeboard(K2)}, {{K1, false, {A, B}}, {K2, false, {B}}});
+  k.mViews.mViews[0].mDefaultTabID = B;
+
+  KeepRemovedApp(k, Tab(B, "old"));
+  KeepRemovedApp(k, Tab(B));
+  EXPECT_EQ(k.mApps.mRemovedApps.size(), 1);
+  EXPECT_EQ(Shown(k, K1, {A}), (Guids {A}));
+  EXPECT_EQ(Shown(k, K2, {A}), Guids {});
+
+  EXPECT_EQ(TakeRemovedApp(k, B), Tab(B));
+  EXPECT_EQ(Shown(k, K1, {A, B}), (Guids {A, B}));
+  EXPECT_EQ(Shown(k, K2, {A, B}), (Guids {B}));
+  EXPECT_EQ(k.mViews.mViews[0].mDefaultTabID, B);
+  EXPECT_EQ(TakeRemovedApp(k, B), std::nullopt);
+}
+
+TEST(KneeboardApps, MalformedRemovedAppIsIgnored) {
+  auto k = With({});
+  k.mApps.mRemovedApps = {{{"ID", "nonsense"}}, {{"ID", 3}}, "text"};
+  EXPECT_EQ(TakeRemovedApp(k, A), std::nullopt);
+  DropMissingApps(k, {A});
+  RemoveAppFromKneeboards(k, A);
+  EXPECT_EQ(k.mApps.mRemovedApps.size(), 3);
+}
+
+TEST(KneeboardApps, DropMissingKeepsPlacesOfKeptApps) {
+  auto k = With({Kneeboard(K1)}, {{K1, false, {B}}});
+  k.mViews.mViews[0].mDefaultTabID = B;
+  KeepRemovedApp(k, Tab(B));
+  DropMissingApps(k, {C});
+  EXPECT_EQ(List(k, K1), (Guids {B}));
+  EXPECT_TRUE(GetAppList(k.mApps, K1).mCycleAllApps);
+  EXPECT_EQ(k.mViews.mViews[0].mDefaultTabID, B);
+}
+
+TEST(KneeboardApps, ActiveIndex) {
+  EXPECT_EQ(ClampActiveKneeboard(0, 0), std::nullopt);
+  EXPECT_EQ(ClampActiveKneeboard(3, 2), 1);
+  EXPECT_EQ(ClampActiveKneeboard(1, 2), 1);
+}
+
+TEST(KneeboardApps, AddSixteen) {
+  auto k = With({});
+  for (int i = 1; i <= MaxViewCount; ++i) {
+    const auto id = AddKneeboard(k);
+    ASSERT_TRUE(id) << i;
+    const auto& view = k.mViews.mViews.back();
+    EXPECT_EQ(view.mGuid, *id);
+    EXPECT_EQ(view.mName, std::format("Kneeboard {}", i));
+    EXPECT_FALSE(GetAppList(k.mApps, *id).mCycleAllApps);
+    EXPECT_TRUE(List(k, *id).empty());
+  }
+  EXPECT_EQ(AddKneeboard(k), std::nullopt);
+  const auto& views = k.mViews.mViews;
+  ASSERT_EQ(views.size(), MaxViewCount);
+  EXPECT_EQ(ResolvePose(views[0], views), VRPose {});
+  EXPECT_EQ(ResolvePose(views[1], views), VRPose {}.GetHorizontalMirror());
+
+  for (std::size_t i = 0; i < views.size(); ++i) {
+    const auto p = ResolvePose(views[i], views).value();
+    for (std::size_t j = i + 1; j < views.size(); ++j) {
+      EXPECT_GE(Distance(p, ResolvePose(views[j], views).value()), 0.10f);
+    }
+    // Rotated around X, then Y
+    const auto nx = std::cos(p.mRX) * std::sin(p.mRY);
+    const auto ny = -std::sin(p.mRX);
+    const auto nz = std::cos(p.mRX) * std::cos(p.mRY);
+    EXPECT_GT(
+      -(nx * p.mX + ny * p.mEyeY + nz * p.mZ),
+      0.3f * std::hypot(p.mX, p.mEyeY, p.mZ))
+      << i;
+  }
+}
+
+TEST(KneeboardApps, AddUsesTheFirstFreeName) {
+  auto k = With({});
+  AddKneeboard(k);
+  AddKneeboard(k);
+  k.mViews.mViews[0].mName = "Map";
+  AddKneeboard(k);
+  EXPECT_EQ(k.mViews.mViews.back().mName, "Kneeboard 1");
+}
+
+TEST(KneeboardApps, AddAvoidsAMirror) {
+  auto k = With({Kneeboard(K1), Mirror(K2, K1)});
+  ASSERT_TRUE(AddKneeboard(k));
+  const auto& views = k.mViews.mViews;
+  EXPECT_FLOAT_EQ(ResolvePose(views.back(), views).value().mX, 0.50f);
+}
+
+TEST(KneeboardApps, DeleteSourceKeepsMirrors) {
+  IndependentViewVRSettings source;
+  source.mPose.mX = 0.2f;
+  source.mPose.mRY = 0.3f;
+  source.mMaximumPhysicalSize = {0.3f, 0.4f};
+  source.mZoomScale = 3.0f;
+  source.mOpacity.mNormal = 0.5f;
+  // K1: source; K2: M1; C: M2
+  auto k = With(
+    {Kneeboard(K1, source), Mirror(K2, K1), Mirror(C, K2)},
+    {{K1, false, {A}}, {K2, false, {B}}});
+  k.mViews.mViews[1].mVR.mEnabled = false;
+  const auto original = k;
+
+  DeleteKneeboard(k, K1);
+  ASSERT_EQ(k.mViews.mViews.size(), 2);
+  EXPECT_EQ(k.mApps.mKneeboards.size(), 1);
+  EXPECT_EQ(List(k, K2), (Guids {B}));
+  const auto& m1 = k.mViews.mViews[0].mVR;
+  ASSERT_EQ(m1.GetType(), ViewVRSettings::Type::Independent);
+  EXPECT_FALSE(m1.mEnabled);
+  auto expected = source;
+  expected.mPose = source.mPose.GetHorizontalMirror();
+  EXPECT_FLOAT_EQ(expected.mPose.mX, -0.2f);
+  EXPECT_FLOAT_EQ(expected.mPose.mRY, -0.3f);
+  EXPECT_EQ(m1.GetIndependentSettings(), expected);
+  EXPECT_EQ(k.mViews.mViews[1].mVR, ViewVRSettings::HorizontalMirrorOf(K2));
+  EXPECT_EQ(
+    ResolvePose(k.mViews.mViews[1], k.mViews.mViews),
+    ResolvePose(original.mViews.mViews[2], original.mViews.mViews));
+
+  k = original;
+  DeleteKneeboard(k, K2);
+  ASSERT_EQ(k.mViews.mViews.size(), 2);
+  const auto& m2 = k.mViews.mViews[1].mVR;
+  ASSERT_EQ(m2.GetType(), ViewVRSettings::Type::Independent);
+  EXPECT_EQ(m2.GetIndependentSettings(), source);
+  EXPECT_TRUE(m2.mEnabled);
+}
+
+TEST(KneeboardApps, BrokenMirrorsDoNotCrash) {
+  auto k = With({
+    Mirror(A, A),
+    Mirror(B, C),
+    Mirror(C, B),
+    Mirror(K1, X),
+  });
+  for (const auto& view: k.mViews.mViews) {
+    EXPECT_EQ(ResolvePose(view, k.mViews.mViews), std::nullopt);
+  }
+  ASSERT_TRUE(AddKneeboard(k));
+  DeleteKneeboard(k, A);
+  DeleteKneeboard(k, B);
+  ASSERT_EQ(k.mViews.mViews.size(), 3);
+  // C mirrored the deleted one, so it can't keep a position.
+  EXPECT_EQ(
+    k.mViews.mViews[0].mVR.GetIndependentSettings(),
+    IndependentViewVRSettings {});
+  EXPECT_EQ(k.mViews.mViews[1].mVR, ViewVRSettings::HorizontalMirrorOf(X));
+}
+
+TEST(KneeboardApps, Inheritance) {
+  const auto tabsA = nlohmann::json::array({Tab(A)});
+  const auto tabsB = nlohmann::json::array({Tab(B)});
+  EXPECT_TRUE(ShouldInheritKneeboardApps(false, tabsA, tabsA));
+  EXPECT_FALSE(ShouldInheritKneeboardApps(false, tabsB, tabsA));
+  EXPECT_FALSE(ShouldInheritKneeboardApps(true, tabsA, tabsA));
+}
