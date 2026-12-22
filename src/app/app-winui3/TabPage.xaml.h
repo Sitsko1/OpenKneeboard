@@ -64,6 +64,7 @@ struct TabPage : TabPageT<TabPage>, EventReceiver {
   OpenKneeboard::fire_and_forget OnApproveClick(
     const IInspectable&,
     const RoutedEventArgs&);
+  void OnPluginSettingsClick(const IInspectable&, const RoutedEventArgs&);
 
   task<void> PaintNow(
     std::source_location loc = std::source_location::current()) noexcept;

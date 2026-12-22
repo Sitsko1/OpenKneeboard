@@ -13,6 +13,8 @@
 #include "Globals.h"
 #include "InstallPlugin.h"
 
+#include <winrt/Windows.UI.Xaml.Interop.h>
+
 #include <OpenKneeboard/CreateTabActions.hpp>
 #include <OpenKneeboard/CursorEvent.hpp>
 #include <OpenKneeboard/CursorRenderer.hpp>
@@ -114,6 +116,7 @@ TabPage::TabPage() {
   ApprovalBar().Message(
     to_hstring(_("This plugin needs your approval before it can run.")));
   ApproveButton().Content(box_value(to_hstring(_("Approve…"))));
+  PluginSettingsLink().Content(box_value(to_hstring(_("Plugin settings"))));
   AddEventListener(
     mKneeboard->GetPluginRuntime()->evStatusChanged,
     [this](const std::string&) { this->UpdateApprovalBar(); });
@@ -430,6 +433,16 @@ OpenKneeboard::fire_and_forget TabPage::OnApproveClick(
   const auto plugin = *mApprovalPlugin;
   co_await mUIThread;
   co_await ApprovePluginPermissions(this->XamlRoot(), mKneeboard.get(), plugin);
+}
+
+void TabPage::OnPluginSettingsClick(
+  const IInspectable&,
+  const RoutedEventArgs&) {
+  if (mApprovalPlugin) {
+    Frame().Navigate(
+      winrt::xaml_typename<OpenKneeboardApp::PluginsSettingsPage>(),
+      box_value(to_hstring(mApprovalPlugin->mID)));
+  }
 }
 
 OpenKneeboard::fire_and_forget TabPage::UpdateToolbar() {

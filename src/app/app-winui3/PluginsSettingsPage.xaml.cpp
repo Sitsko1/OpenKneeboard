@@ -10,7 +10,9 @@
 #include "PluginsSettingsPage.g.cpp"
 // clang-format on
 
+#include "FilePicker.h"
 #include "Globals.h"
+#include "InstallPlugin.h"
 
 #include <OpenKneeboard/AppSettings.hpp>
 #include <OpenKneeboard/Filesystem.hpp>
@@ -19,6 +21,8 @@
 #include <OpenKneeboard/PluginInstallText.hpp>
 #include <OpenKneeboard/PluginRuntime.hpp>
 #include <OpenKneeboard/PluginStore.hpp>
+#include <OpenKneeboard/PluginTab.hpp>
+#include <OpenKneeboard/TabsList.hpp>
 
 #include <OpenKneeboard/utf8.hpp>
 
@@ -66,6 +70,15 @@ PluginsSettingsPage::PluginsSettingsPage() {
 
 PluginsSettingsPage::~PluginsSettingsPage() { this->RemoveAllEventListeners(); }
 
+void PluginsSettingsPage::OnNavigatedTo(
+  const winrt::Microsoft::UI::Xaml::Navigation::NavigationEventArgs& args) {
+  const auto id = unbox_value_or<hstring>(args.Parameter(), {});
+  if (!id.empty()) {
+    mFocusPluginID = to_string(id);
+    Refresh();
+  }
+}
+
 OpenKneeboard::fire_and_forget PluginsSettingsPage::Refresh() {
   co_await mUIThread;
   auto list = PluginList().Children();
@@ -99,7 +112,14 @@ OpenKneeboard::fire_and_forget PluginsSettingsPage::Refresh() {
     if (!plugin.HasComponent()) {
       permissions = _("Adds tabs only; nothing to approve.");
     } else {
-      permissions = approved ? _("Approved to:") : _("Not approved. Asks to:");
+      auto status = MakeText(
+        approved ? _("Approved") : _("Not approved"), L"BodyStrongTextBlockStyle");
+      status.Style(Resources()
+                     .Lookup(box_value(
+                       approved ? L"ApprovedTextStyle" : L"NotApprovedTextStyle"))
+                     .as<winrt::Microsoft::UI::Xaml::Style>());
+      card.Children().Append(status);
+      permissions = approved ? _("Allowed to:") : _("Asks to:");
       for (const auto& line: PermissionLines(plugin.mPermissions)) {
         permissions += "\n\u2022 " + line;
       }
@@ -109,6 +129,20 @@ OpenKneeboard::fire_and_forget PluginsSettingsPage::Refresh() {
     StackPanel buttons;
     buttons.Orientation(Orientation::Horizontal);
     buttons.Spacing(8);
+    if (plugin.HasComponent() && !approved) {
+      Button approve;
+      approve.Content(box_value(_(L"Approve\u2026")));
+      approve.Style(Application::Current()
+                      .Resources()
+                      .Lookup(box_value(L"AccentButtonStyle"))
+                      .as<winrt::Microsoft::UI::Xaml::Style>());
+      approve.Click([weak = get_weak(), plugin](auto&&, auto&&) {
+        if (auto self = weak.get()) {
+          self->Approve(plugin);
+        }
+      });
+      buttons.Children().Append(approve);
+    }
     if (approval != approvals.end()) {
       Button revoke;
       revoke.Content(box_value(_(L"Revoke approval")));
@@ -135,7 +169,36 @@ OpenKneeboard::fire_and_forget PluginsSettingsPage::Refresh() {
       card.Children().Append(buttons);
     }
     list.Append(card);
+    if (plugin.mID == mFocusPluginID) {
+      mFocusPluginID.clear();
+      card.Loaded([](auto&& sender, auto&&) {
+        sender.template as<UIElement>().StartBringIntoView();
+      });
+    }
   }
+}
+
+OpenKneeboard::fire_and_forget PluginsSettingsPage::OnInstallClick(
+  Windows::Foundation::IInspectable,
+  Windows::Foundation::IInspectable) {
+  constexpr winrt::guid thisCall {
+    0x6f2c1a4e,
+    0x0d3b,
+    0x4c8e,
+    {0x9a, 0x51, 0x2e, 0x7f, 0x43, 0xb8, 0x16, 0xd2}};
+  FilePicker picker(gMainWindow);
+  picker.SettingsIdentifier(thisCall);
+  picker.SuggestedStartLocation(FOLDERID_Downloads);
+  picker.AppendFileType(_(L"OpenKneeboard plugin"), {L".OpenKneeboardPlugin"});
+  const auto path = picker.PickSingleFile();
+  if (!path) {
+    co_return;
+  }
+  co_await InstallPluginFromPath(mKneeboard, this->XamlRoot(), *path);
+}
+
+OpenKneeboard::fire_and_forget PluginsSettingsPage::Approve(Plugin plugin) {
+  co_await ApprovePluginPermissions(this->XamlRoot(), mKneeboard.get(), plugin);
 }
 
 OpenKneeboard::fire_and_forget PluginsSettingsPage::Revoke(Plugin plugin) {
@@ -170,6 +233,19 @@ OpenKneeboard::fire_and_forget PluginsSettingsPage::Uninstall(Plugin plugin) {
     co_await mKneeboard->SetAppSettings(settings);
   }
   mKneeboard->GetPluginRuntime()->Reschedule();
+
+  // Its open tabs switch to "Plugin Not Installed".
+  for (const auto& tab: mKneeboard->GetTabsList()->GetTabs()) {
+    const auto pluginTab = std::dynamic_pointer_cast<PluginTab>(tab);
+    if (
+      pluginTab
+      && std::ranges::contains(
+        plugin.mTabTypes,
+        pluginTab->GetPluginTabTypeID(),
+        &Plugin::TabType::mID)) {
+      co_await pluginTab->Reload();
+    }
+  }
 
   std::error_code ec;
   std::filesystem::remove_all(plugin.mJSONPath.parent_path(), ec);

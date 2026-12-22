@@ -46,6 +46,9 @@ class PluginTab final : public TabBase,
   task<void> RenderPage(RenderContext, PageID, PixelRect rect) override;
 
   std::string GetPluginTabTypeID() const noexcept;
+  bool IsPluginMissing() const noexcept {
+    return mState == State::PluginNotFound;
+  }
 
   void PostCustomAction(
     KneeboardViewID,

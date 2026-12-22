@@ -28,11 +28,19 @@
           Click="ShowTabSettings">
           <FontIcon Glyph="&#xe713;"/>
         </Button>
-        <TextBlock
+        <StackPanel
           Grid.Column="1"
-          Style="{StaticResource BodyStrongTextBlockStyle}"
-          Text="{x:Bind Title,Mode=OneWay}"
-          VerticalAlignment="Center"/>
+          VerticalAlignment="Center">
+          <TextBlock
+            Style="{StaticResource BodyStrongTextBlockStyle}"
+            Text="{x:Bind Title,Mode=OneWay}"/>
+          <TextBlock
+            Style="{StaticResource CaptionTextBlockStyle}"
+            Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+            TextWrapping="Wrap"
+            Text="{x:Bind Problem,Mode=OneTime}"
+            Visibility="{x:Bind HasProblem, Converter={StaticResource BooleanToVisibility},Mode=OneTime}"/>
+        </StackPanel>
         <Button
           Grid.Column="2"
           Tag="{x:Bind InstanceID,Mode=OneTime}"

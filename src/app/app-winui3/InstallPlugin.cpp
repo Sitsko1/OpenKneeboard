@@ -598,7 +598,9 @@ static task<void> InstallPlugin(
   }
   store->Append(plugin);
 
-  if (action == PluginInstallAction::Update) {
+  // Reload its tabs on any install, so tabs left behind by an uninstall work
+  // again.
+  {
     const auto pluginTabIDs =
       std::views::transform(plugin.mTabTypes, &Plugin::TabType::mID)
       | std::ranges::to<std::unordered_set>();
@@ -616,7 +618,9 @@ static task<void> InstallPlugin(
     for (auto&& reload: reloads) {
       co_await std::move(reload);
     }
+  }
 
+  if (action == PluginInstallAction::Update) {
     ContentDialog dialog;
     dialog.XamlRoot(xamlRoot);
     dialog.Title(winrt::box_value(to_hstring(_(L"Plugin Updated"))));
@@ -705,7 +709,7 @@ static task<void> InstallPlugin(
   }
 }
 
-static task<void> InstallPluginFromPath(
+task<void> InstallPluginFromPath(
   audited_weak_ptr<KneeboardState> kneeboard,
   XamlRoot xamlRoot,
   std::filesystem::path path) {

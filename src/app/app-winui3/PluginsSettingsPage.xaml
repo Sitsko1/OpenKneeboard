@@ -7,6 +7,12 @@
   mc:Ignorable="d"
   Background="{ThemeResource SystemChromeMediumLowColor}">
   <Page.Resources>
+    <Style x:Key="ApprovedTextStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}">
+      <Setter Property="Foreground" Value="{ThemeResource SystemFillColorSuccessBrush}"/>
+    </Style>
+    <Style x:Key="NotApprovedTextStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}">
+      <Setter Property="Foreground" Value="{ThemeResource SystemFillColorCriticalBrush}"/>
+    </Style>
     <Style x:Key="PluginCardStyle" TargetType="StackPanel">
       <Setter Property="Spacing" Value="8"/>
       <Setter Property="Padding" Value="12"/>
@@ -19,9 +25,17 @@
   <ScrollViewer VerticalScrollMode="Auto"
                 Padding="24">
     <StackPanel Orientation="Vertical" Spacing="16">
-      <TextBlock
-        Style="{StaticResource TitleTextBlockStyle}"
-        Text="Plugins"/>
+      <Grid ColumnDefinitions="*, Auto">
+        <TextBlock
+          Grid.Column="0"
+          Style="{StaticResource TitleTextBlockStyle}"
+          Text="Plugins"/>
+        <Button
+          Grid.Column="1"
+          Style="{StaticResource AccentButtonStyle}"
+          Content="Install a plugin…"
+          Click="OnInstallClick"/>
+      </Grid>
       <TextBlock
         Style="{ThemeResource BodyTextBlockStyle}"
         Foreground="{ThemeResource TextFillColorSecondary}"
@@ -34,8 +48,8 @@
         Style="{ThemeResource BodyTextBlockStyle}"
         TextWrapping="Wrap"
         Visibility="Collapsed">
-        No plugins are installed. To install one, open its
-        .OpenKneeboardPlugin file.
+        No plugins are installed. To install one, click "Install a plugin…"
+        and choose its .OpenKneeboardPlugin file.
       </TextBlock>
       <StackPanel x:Name="PluginList" Orientation="Vertical" Spacing="12"/>
     </StackPanel>

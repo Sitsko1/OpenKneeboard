@@ -25,11 +25,22 @@ struct PluginsSettingsPage : PluginsSettingsPageT<PluginsSettingsPage>,
   PluginsSettingsPage();
   ~PluginsSettingsPage();
 
+  OpenKneeboard::fire_and_forget OnInstallClick(
+    Windows::Foundation::IInspectable,
+    Windows::Foundation::IInspectable);
+
+  void OnNavigatedTo(
+    const winrt::Microsoft::UI::Xaml::Navigation::NavigationEventArgs&);
+
  private:
   winrt::apartment_context mUIThread {};
   OpenKneeboard::audited_ptr<OpenKneeboard::KneeboardState> mKneeboard;
 
+  // Scrolled into view once, when opened from a plugin's tab.
+  std::string mFocusPluginID;
+
   OpenKneeboard::fire_and_forget Refresh();
+  OpenKneeboard::fire_and_forget Approve(OpenKneeboard::Plugin);
   OpenKneeboard::fire_and_forget Revoke(OpenKneeboard::Plugin);
   OpenKneeboard::fire_and_forget Uninstall(OpenKneeboard::Plugin);
 };
