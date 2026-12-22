@@ -76,6 +76,14 @@
           AutomationProperties.Name="{x:Bind FixAccessibleName, Mode=OneWay}"
           Visibility="{x:Bind local:AppUIData.VisibleIfText(FixLabel), Mode=OneWay}"
           Click="FixProblem"/>
+        <Button
+          Grid.Column="3"
+          HorizontalAlignment="Right"
+          Tag="{x:Bind InstanceID, Mode=OneWay}"
+          Content="{x:Bind AssignLabel, Mode=OneWay}"
+          AutomationProperties.Name="{x:Bind local:AppUIData.ActionName(AssignLabel, Name), Mode=OneWay}"
+          Visibility="{x:Bind local:AppUIData.VisibleIfText(AssignLabel), Mode=OneWay}"
+          Click="OnAssignClick"/>
         <FontIcon
           Grid.Column="4"
           FontSize="12"

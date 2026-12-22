@@ -10,6 +10,7 @@
 #include "KneeboardLayoutPage.g.cpp"
 // clang-format on
 
+#include "AssignAppsPage.xaml.h"
 #include "Globals.h"
 #include "KneeboardPage.xaml.h"
 #include "KneeboardThumbnail.h"
@@ -24,13 +25,10 @@
 #include <OpenKneeboard/scope_exit.hpp>
 #include <OpenKneeboard/utf8.hpp>
 
-#include <winrt/Microsoft.UI.Input.h>
-#include <winrt/Microsoft.UI.Xaml.Automation.Peers.h>
 #include <winrt/Microsoft.UI.Xaml.Automation.h>
 #include <winrt/Microsoft.UI.Xaml.Controls.h>
 #include <winrt/Microsoft.UI.Xaml.Input.h>
 #include <winrt/Microsoft.UI.Xaml.Media.h>
-#include <winrt/Windows.UI.Core.h>
 #include <winrt/Windows.UI.Xaml.Interop.h>
 
 #include <algorithm>
@@ -66,14 +64,6 @@ constexpr float MinDrag = 3;
 constexpr double GripSize = 12;
 constexpr double GripTargetSize = 20;
 
-bool IsKeyDown(const VirtualKey key) {
-  using winrt::Windows::UI::Core::CoreVirtualKeyStates;
-  return (Microsoft::UI::Input::InputKeyboardSource::
-            GetKeyStateForCurrentThread(key)
-          & CoreVirtualKeyStates::Down)
-    == CoreVirtualKeyStates::Down;
-}
-
 std::optional<Step> GetStep(const VirtualKey key) {
   switch (key) {
     case VirtualKey::Left:
@@ -104,11 +94,6 @@ winrt::hstring DescribeSize(const Geometry2D::Size<float>& size) {
       _("{} wide, {} high"),
       FormatOffset(size.mWidth),
       FormatOffset(size.mHeight)));
-}
-
-Guids GetAvailableApps(KneeboardState* const kneeboard) {
-  return kneeboard->GetTabsList()->GetTabs()
-    | std::views::transform(&ITab::GetPersistentID) | std::ranges::to<Guids>();
 }
 
 }// namespace
@@ -551,10 +536,7 @@ void KneeboardLayoutPage::OnPagePreviewKeyDown(
 void KneeboardLayoutPage::OnPageKeyDown(
   const IInspectable&,
   const Input::KeyRoutedEventArgs& args) {
-  // Not a keyboard accelerator: in a field, this undoes typing
-  if (
-    args.Key() == VirtualKey::Z && IsKeyDown(VirtualKey::Control)
-    && !IsKeyDown(VirtualKey::Shift) && !args.KeyStatus().IsMenuKeyDown) {
+  if (IsUndoKey(args)) {
     args.Handled(true);
     this->Undo();
   }
@@ -1285,14 +1267,28 @@ void KneeboardLayoutPage::DeleteSelected() {
 void KneeboardLayoutPage::OnMoreSettingsClick(
   const IInspectable&,
   const IInspectable&) {
-  const auto id = box_value(mSelected);
-  const auto frame = Frame();
-  frame.Navigate(xaml_typename<OpenKneeboardApp::KneeboardPage>(), id);
-  // Back makes a new page, which must select the same one
-  const auto backStack = frame.BackStack();
+  const auto id = mSelected;
+  Frame().Navigate(
+    xaml_typename<OpenKneeboardApp::KneeboardPage>(), box_value(id));
+  this->SelectOnReturn(id);
+}
+
+void KneeboardLayoutPage::OnAssignAppsClick(
+  const IInspectable&,
+  const IInspectable&) {
+  const auto id = mSelected;
+  AssignAppsPage::Open(Frame(), {.mKneeboard = id});
+  this->SelectOnReturn(id);
+}
+
+void KneeboardLayoutPage::SelectOnReturn(const winrt::guid& id) {
+  // Back makes a new page
+  const auto backStack = Frame().BackStack();
   backStack.SetAt(
     backStack.Size() - 1,
-    {xaml_typename<OpenKneeboardApp::KneeboardLayoutPage>(), id, nullptr});
+    {xaml_typename<OpenKneeboardApp::KneeboardLayoutPage>(),
+     box_value(id),
+     nullptr});
 }
 
 void KneeboardLayoutPage::OnDoneClick(
@@ -1306,16 +1302,7 @@ void KneeboardLayoutPage::OnDoneClick(
 }
 
 void KneeboardLayoutPage::Announce(const std::string& text) {
-  using namespace winrt::Microsoft::UI::Xaml::Automation::Peers;
-  if (
-    const auto peer =
-      FrameworkElementAutomationPeer::CreatePeerForElement(TitleText())) {
-    peer.RaiseNotificationEvent(
-      AutomationNotificationKind::ActionCompleted,
-      AutomationNotificationProcessing::ImportantMostRecent,
-      to_hstring(text),
-      L"KneeboardLayout");
-  }
+  implementation::Announce(TitleText(), text);
 }
 
 }// namespace winrt::OpenKneeboardApp::implementation

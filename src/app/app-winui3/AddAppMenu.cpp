@@ -80,7 +80,8 @@ FilePicker MakeSupportedFilesPicker(KneeboardState* kneeboard) {
   return picker;
 }
 
-fire_and_forget CreatePluginTab(AddAppContext ctx, Plugin::TabType type) {
+fire_and_forget
+CreatePluginTab(AddAppContext ctx, Plugin plugin, Plugin::TabType type) {
   const auto tab = co_await PluginTab::Create(
     ctx.mKneeboard->GetDXResources(),
     ctx.mKneeboard.get(),
@@ -88,6 +89,7 @@ fire_and_forget CreatePluginTab(AddAppContext ctx, Plugin::TabType type) {
     type.mName,
     PluginTab::Settings {.mPluginTabTypeID = type.mID});
   co_await ctx.mAddTabs({tab});
+  co_await OfferToAssignPluginApps(ctx.mKneeboard, plugin);
 }
 
 template <class T>
@@ -326,10 +328,12 @@ constexpr auto PluginGlyph = "\uea86";// puzzle
 
 MenuFlyoutItem MakePluginTabItem(
   const AddAppContext& ctx,
+  const Plugin& plugin,
   const Plugin::TabType& type,
   std::string_view label) {
-  return MakeItem(
-    label, PluginGlyph, [ctx, type]() { CreatePluginTab(ctx, type); });
+  return MakeItem(label, PluginGlyph, [ctx, plugin, type]() {
+    CreatePluginTab(ctx, plugin, type);
+  });
 }
 
 fire_and_forget RunInstallPlugin(AddAppContext ctx) {
@@ -358,8 +362,8 @@ MenuFlyoutSubItem MakeInstalledPluginsMenu(
     item.Text(
       winrt::to_hstring(PluginDisplayText(plugin.mMetadata.mPluginName)));
     for (const auto& type: plugin.mTabTypes) {
-      item.Items().Append(
-        MakePluginTabItem(ctx, type, std::format(_("Add {}"), type.mName)));
+      item.Items().Append(MakePluginTabItem(
+        ctx, plugin, type, std::format(_("Add {}"), type.mName)));
     }
     if (IsOwnInstall(plugin)) {
       item.Items().Append(MenuFlyoutSeparator {});
@@ -412,7 +416,7 @@ void FillItems(
   const auto plugins = ctx.mKneeboard->GetPluginStore()->GetPlugins();
   for (const auto& plugin: plugins) {
     for (const auto& type: plugin.mTabTypes) {
-      items.Append(MakePluginTabItem(ctx, type, type.mName));
+      items.Append(MakePluginTabItem(ctx, plugin, type, type.mName));
     }
   }
   items.Append(MakeItem(

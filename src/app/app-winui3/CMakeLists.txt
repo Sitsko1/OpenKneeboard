@@ -16,6 +16,7 @@ ok_add_executable(
   App.idl App.xaml App.xaml.cpp App.xaml.h
   AppPage.idl AppPage.xaml AppPage.xaml.cpp AppPage.xaml.h
   AppsPage.idl AppsPage.xaml AppsPage.xaml.cpp AppsPage.xaml.h
+  AssignAppsPage.idl AssignAppsPage.xaml AssignAppsPage.xaml.cpp AssignAppsPage.xaml.h
   BooleanToVisibilityConverter.cpp BooleanToVisibilityConverter.h BooleanToVisibilityConverter.idl
   CheckDCSHooks.cpp CheckDCSHooks.h
   CheckForUpdates.cpp CheckForUpdates.h

@@ -130,6 +130,10 @@ task<void> RenameBookmark(
 /// The installed plugin that has this app's type
 std::optional<Plugin> FindPlugin(KneeboardState*, const ITab&);
 
+/// After adding the plugin's app: it doesn't run until it's on a kneeboard.
+/// Does nothing if all its apps are on one.
+task<void> OfferToAssignPluginApps(audited_ptr<KneeboardState>, Plugin);
+
 /// One line for plugins with a component, else empty.
 std::string DescribePluginStatus(KneeboardState*, const std::shared_ptr<ITab>&);
 

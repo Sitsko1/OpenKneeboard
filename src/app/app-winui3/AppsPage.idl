@@ -24,6 +24,8 @@ namespace OpenKneeboardApp
         // What fixes the problem; empty if nothing on this page does
         String FixLabel { get; };
         String FixAccessibleName { get; };
+        // Opens the page where it's assigned; empty if FixLabel isn't
+        String AssignLabel { get; };
         // Only on KneeboardPage: whether that kneeboard has it right now
         Boolean CanShow { get; };
         static Microsoft.UI.Xaml.Visibility VisibleIfText(String value);

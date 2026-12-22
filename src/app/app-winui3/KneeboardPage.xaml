@@ -130,6 +130,15 @@
           <TextBlock Text="Delete"/>
         </StackPanel>
       </Button>
+      <Button
+        Style="{StaticResource AccentButtonStyle}"
+        AutomationProperties.Name="Assign apps"
+        Click="OnAssignAppsClick">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <FontIcon FontSize="16" Glyph="&#xE8FD;"/>
+          <TextBlock Text="Assign apps"/>
+        </StackPanel>
+      </Button>
     </StackPanel>
     <ScrollViewer
       Grid.Row="2"

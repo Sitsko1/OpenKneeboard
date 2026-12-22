@@ -14,6 +14,7 @@
 
 #include "App.xaml.h"
 #include "AppPage.xaml.h"
+#include "AssignAppsPage.xaml.h"
 #include "CheckDCSHooks.h"
 #include "CheckForUpdates.h"
 #include "Globals.h"
@@ -896,9 +897,11 @@ void MainWindow::UpdateKneeboardPage() {
   const auto content = Frame().Content();
   const auto page = content.try_as<OpenKneeboardApp::KneeboardPage>();
   const auto layout = content.try_as<OpenKneeboardApp::KneeboardLayoutPage>();
+  const auto assign = content.try_as<OpenKneeboardApp::AssignAppsPage>();
   if (
     (page && get_self<KneeboardPage>(page)->IsGone())
-    || (layout && get_self<KneeboardLayoutPage>(layout)->IsGone())) {
+    || (layout && get_self<KneeboardLayoutPage>(layout)->IsGone())
+    || (assign && get_self<AssignAppsPage>(assign)->IsGone())) {
     this->LeavePage(xaml_typename<OpenKneeboardApp::KneeboardsPage>());
     return;
   }
@@ -930,6 +933,18 @@ void MainWindow::ForgetMissingPages() {
         ITab::RuntimeID::FromTemporaryValue(
           unbox_value<uint64_t>(entry.Parameter())),
         &ITab::GetRuntimeID);
+    }
+    if (
+      entry.SourcePageType().Name
+      == xaml_typename<OpenKneeboardApp::AssignAppsPage>().Name) {
+      const auto target = AssignAppsTarget::Parse(
+        to_string(unbox_value_or<hstring>(entry.Parameter(), {})));
+      return (target.mApp
+              && !std::ranges::contains(
+                tabs, *target.mApp, &ITab::GetPersistentID))
+        || (target.mKneeboard
+            && !std::ranges::contains(
+              views, *target.mKneeboard, &ViewSettings::mGuid));
     }
     // It only selects the kneeboard
     if (
@@ -1237,6 +1252,12 @@ OpenKneeboard::fire_and_forget MainWindow::LaunchOpenKneeboardURI(
   }
   if (path == SettingsTabs) {
     Frame().Navigate(xaml_typename<TabsSettingsPage>());
+    co_return;
+  }
+
+  if (path.starts_with(AssignApps)) {
+    AssignAppsPage::Open(
+      Frame(), AssignAppsTarget::Parse(path.substr(AssignApps.size())));
     co_return;
   }
 

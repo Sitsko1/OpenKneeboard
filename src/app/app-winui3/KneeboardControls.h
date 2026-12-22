@@ -12,12 +12,18 @@
 
 #include <OpenKneeboard/KneeboardApps.hpp>
 
+#include <winrt/Windows.System.h>
+
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
+
+namespace OpenKneeboard {
+class KneeboardState;
+}// namespace OpenKneeboard
 
 /// What the pages for kneeboards share
 namespace winrt::OpenKneeboardApp::implementation {
@@ -28,6 +34,18 @@ Microsoft::UI::Xaml::Visibility VisibleIf(bool);
 OpenKneeboard::ViewSettings* FindView(
   OpenKneeboard::Kneeboards&,
   const winrt::guid&);
+
+/// The apps of the active profile, in order
+OpenKneeboard::Guids GetAvailableApps(OpenKneeboard::KneeboardState*);
+
+bool IsKeyDown(Windows::System::VirtualKey);
+/// Ctrl+Z. Not a keyboard accelerator: in a field, this undoes typing.
+bool IsUndoKey(const Microsoft::UI::Xaml::Input::KeyRoutedEventArgs&);
+
+/// To screen readers. `source` is something that's always on the page.
+void Announce(
+  const Microsoft::UI::Xaml::FrameworkElement& source,
+  const std::string& text);
 
 /// Puts what's in the grid in as many equal columns as fit in the width
 void ArrangeInColumns(

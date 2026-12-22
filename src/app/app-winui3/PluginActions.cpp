@@ -18,6 +18,7 @@
 #include <OpenKneeboard/FolderTab.hpp>
 #include <OpenKneeboard/KneeboardState.hpp>
 #include <OpenKneeboard/KneeboardText.hpp>
+#include <OpenKneeboard/LaunchURI.hpp>
 #include <OpenKneeboard/PluginApproval.hpp>
 #include <OpenKneeboard/PluginInstallText.hpp>
 #include <OpenKneeboard/PluginRuntime.hpp>
@@ -682,6 +683,27 @@ task<void> RenameBookmark(
   }
   it->mTitle = newTitle;
   tab->SetBookmarks(bookmarks);
+}
+
+task<void> OfferToAssignPluginApps(
+  audited_ptr<KneeboardState> kneeboard,
+  Plugin plugin) {
+  const auto app = FindAppOnNoKneeboard(
+    kneeboard->GetKneeboards(),
+    GetIDs(GetPluginTabs(kneeboard.get(), plugin)),
+    GetIDs(kneeboard->GetTabsList()->GetTabs()));
+  if (!app) {
+    co_return;
+  }
+  // A URI has no braces
+  auto target = AssignAppsTarget {.mApp = app}.ToString();
+  std::erase_if(target, [](const char it) { return it == '{' || it == '}'; });
+  co_await LaunchURI(
+    std::format(
+      "{}:///{}{}",
+      SpecialURIs::Scheme,
+      SpecialURIs::Paths::AssignApps,
+      target));
 }
 
 std::string DescribePluginStatus(

@@ -13,6 +13,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace OpenKneeboard {
@@ -103,6 +104,19 @@ std::optional<winrt::guid> FindAppOnNoKneeboard(
   const Kneeboards&,
   const Guids& apps,
   const Guids& available);
+
+/// What the page that assigns apps is opened for: an app, a kneeboard or
+/// neither. Pages take it as text: "app:{...}", "kneeboard:{...}" or empty.
+struct AssignAppsTarget {
+  std::optional<winrt::guid> mApp;
+  std::optional<winrt::guid> mKneeboard;
+
+  std::string ToString() const;
+  /// Neither if it's not valid
+  static AssignAppsTarget Parse(std::string_view);
+
+  bool operator==(const AssignAppsTarget&) const noexcept = default;
+};
 
 /// Puts these apps of the kneeboard's list in this order. Apps in the list that
 /// aren't in `order`, such as removed ones, keep their places.

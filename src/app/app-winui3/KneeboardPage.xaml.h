@@ -53,6 +53,7 @@ struct KneeboardPage : KneeboardPageT<KneeboardPage>,
   OpenKneeboard::fire_and_forget OnRenameClick(IInspectable, IInspectable);
   void OnEditLayoutClick(const IInspectable&, const IInspectable&);
   void OnDeleteClick(const IInspectable&, const IInspectable&);
+  void OnAssignAppsClick(const IInspectable&, const IInspectable&);
 
   void OnDragStarting(const IInspectable&, const IInspectable&);
   void OnDragCompleted(const IInspectable&, const IInspectable&);

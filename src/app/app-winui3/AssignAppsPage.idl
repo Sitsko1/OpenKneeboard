@@ -1,0 +1,11 @@
+namespace OpenKneeboardApp
+{
+    // Its navigation parameter is optional: a String with the ID of the app to
+    // select, "app:{...}", or of the kneeboard it's opened for,
+    // "kneeboard:{...}"
+    [default_interface]
+    runtimeclass AssignAppsPage: Microsoft.UI.Xaml.Controls.Page
+    {
+        AssignAppsPage();
+    }
+}

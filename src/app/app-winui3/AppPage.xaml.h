@@ -48,6 +48,7 @@ struct AppPage : AppPageT<AppPage>, OpenKneeboard::EventReceiver {
     const IInspectable&,
     const Microsoft::UI::Xaml::SizeChangedEventArgs&);
   void OnShowOnClick(const IInspectable&, const IInspectable&);
+  void OnAssignClick(const IInspectable&, const IInspectable&);
   void OnFullSizeClick(const IInspectable&, const IInspectable&);
   void OnTextBoxGotFocus(const IInspectable&, const IInspectable&);
   void OnCopyDebugInfoClick(const IInspectable&, const IInspectable&);

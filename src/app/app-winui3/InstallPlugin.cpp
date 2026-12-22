@@ -669,6 +669,7 @@ static task<void> InstallPlugin(
         kneeboard,
         removed | std::views::transform(&GetSavedAppID)
           | std::ranges::to<std::vector>());
+      co_await OfferToAssignPluginApps(kneeboard, plugin);
     }
     co_return;
   }
@@ -721,15 +722,15 @@ static task<void> InstallPlugin(
     dialog.CloseButtonText(_(L"Close"));
     dialog.DefaultButton(ContentDialogButton::Primary);
 
+    const auto profile = kneeboard->GetProfileSettings().mActiveProfile;
     const auto result = co_await dialog.ShowAsync();
     if (result != ContentDialogResult::Primary) {
       co_return;
     }
 
-    auto tabsStore = kneeboard->GetTabsList();
-    auto tabs = tabsStore->GetTabs();
+    std::vector<std::shared_ptr<ITab>> added;
     for (const auto& id: tabsToAppend) {
-      tabs.push_back(
+      added.push_back(
         co_await PluginTab::Create(
           kneeboard->GetDXResources(),
           kneeboard.get(),
@@ -737,7 +738,16 @@ static task<void> InstallPlugin(
           std::ranges::find(plugin.mTabTypes, id, &Plugin::TabType::mID)->mName,
           {.mPluginTabTypeID = id}));
     }
+    // A bound button can switch profile while the dialog is open
+    if (kneeboard->GetProfileSettings().mActiveProfile != profile) {
+      co_await ShowSomethingChanged(xamlRoot, _("Nothing was added"));
+      co_return;
+    }
+    auto tabsStore = kneeboard->GetTabsList();
+    auto tabs = tabsStore->GetTabs();
+    tabs.append_range(added);
     co_await tabsStore->SetTabs(tabs);
+    co_await OfferToAssignPluginApps(kneeboard, plugin);
   }
 }
 

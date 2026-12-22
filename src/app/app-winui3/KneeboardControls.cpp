@@ -10,19 +10,26 @@
 // clang-format on
 
 #include <OpenKneeboard/KneeboardLayout.hpp>
+#include <OpenKneeboard/KneeboardState.hpp>
 #include <OpenKneeboard/KneeboardText.hpp>
+#include <OpenKneeboard/TabsList.hpp>
 
 #include <OpenKneeboard/config.hpp>
 #include <OpenKneeboard/scope_exit.hpp>
 #include <OpenKneeboard/utf8.hpp>
 
+#include <winrt/Microsoft.UI.Input.h>
+#include <winrt/Microsoft.UI.Xaml.Automation.Peers.h>
 #include <winrt/Microsoft.UI.Xaml.Controls.h>
+#include <winrt/Microsoft.UI.Xaml.Input.h>
 #include <winrt/Microsoft.UI.Xaml.Media.h>
 #include <winrt/Windows.Globalization.NumberFormatting.h>
+#include <winrt/Windows.UI.Core.h>
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <ranges>
 
 using namespace OpenKneeboard;
 using namespace winrt::Microsoft::UI::Xaml;
@@ -104,6 +111,38 @@ ViewSettings* FindView(Kneeboards& k, const winrt::guid& id) {
   auto& views = k.mViews.mViews;
   const auto it = std::ranges::find(views, id, &ViewSettings::mGuid);
   return it == views.end() ? nullptr : &*it;
+}
+
+Guids GetAvailableApps(KneeboardState* const kneeboard) {
+  return kneeboard->GetTabsList()->GetTabs()
+    | std::views::transform(&ITab::GetPersistentID) | std::ranges::to<Guids>();
+}
+
+bool IsKeyDown(const winrt::Windows::System::VirtualKey key) {
+  using winrt::Windows::UI::Core::CoreVirtualKeyStates;
+  return (Microsoft::UI::Input::InputKeyboardSource::
+            GetKeyStateForCurrentThread(key)
+          & CoreVirtualKeyStates::Down)
+    == CoreVirtualKeyStates::Down;
+}
+
+bool IsUndoKey(const Input::KeyRoutedEventArgs& args) {
+  using winrt::Windows::System::VirtualKey;
+  return args.Key() == VirtualKey::Z && IsKeyDown(VirtualKey::Control)
+    && !IsKeyDown(VirtualKey::Shift) && !args.KeyStatus().IsMenuKeyDown;
+}
+
+void Announce(const FrameworkElement& source, const std::string& text) {
+  using namespace winrt::Microsoft::UI::Xaml::Automation::Peers;
+  if (
+    const auto peer =
+      FrameworkElementAutomationPeer::CreatePeerForElement(source)) {
+    peer.RaiseNotificationEvent(
+      AutomationNotificationKind::ActionCompleted,
+      AutomationNotificationProcessing::ImportantMostRecent,
+      to_hstring(text),
+      L"Kneeboards");
+  }
 }
 
 void ArrangeInColumns(

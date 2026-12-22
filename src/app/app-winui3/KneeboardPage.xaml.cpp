@@ -11,6 +11,7 @@
 // clang-format on
 
 #include "AppsPage.xaml.h"
+#include "AssignAppsPage.xaml.h"
 #include "Globals.h"
 #include "KneeboardControls.h"
 #include "KneeboardLayoutPage.xaml.h"
@@ -443,6 +444,12 @@ void KneeboardPage::OnEditLayoutClick(
     xaml_typename<OpenKneeboardApp::KneeboardLayoutPage>(), box_value(mID));
 }
 
+void KneeboardPage::OnAssignAppsClick(
+  const IInspectable&,
+  const IInspectable&) {
+  AssignAppsPage::Open(Frame(), {.mKneeboard = mID});
+}
+
 void KneeboardPage::OnDeleteClick(const IInspectable&, const IInspectable&) {
   this->Change([id = mID, profile = mProfile](Kneeboards& k) {
     KneeboardsPage::OfferUndo(
@@ -548,8 +555,7 @@ void KneeboardPage::OnCycleToggled(const IInspectable&, const IInspectable&) {
   if (mRefreshing) {
     return;
   }
-  const auto available = mKneeboard->GetTabsList()->GetTabs()
-    | std::views::transform(&ITab::GetPersistentID) | std::ranges::to<Guids>();
+  const auto available = GetAvailableApps(mKneeboard.get());
   this->Change([id = mID, on = CycleSwitch().IsOn(), available](Kneeboards& k) {
     if (GetAppList(k.mApps, id).mCycleAllApps != on) {
       SetCycleAllApps(k, id, on, available);

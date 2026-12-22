@@ -664,6 +664,33 @@ TEST(KneeboardApps, StepApp) {
   EXPECT_TRUE(std::ranges::contains(List(k, K1), X));
 }
 
+TEST(KneeboardApps, AssignAppsTarget) {
+  using Target = AssignAppsTarget;
+  EXPECT_EQ(Target {}.ToString(), "");
+  EXPECT_EQ(Target::Parse(""), Target {});
+  for (const auto& it: {Target {.mApp = A}, Target {.mKneeboard = K1}}) {
+    EXPECT_NE(it.ToString(), "");
+    EXPECT_EQ(Target::Parse(it.ToString()), it);
+  }
+  const winrt::guid id {"12345678-9abc-def0-1234-56789abcdef0"};
+  for (const auto text: {
+         "app:{12345678-9ABC-DEF0-1234-56789ABCDEF0}",
+         "app:12345678-9abc-def0-1234-56789abcdef0",
+       }) {
+    EXPECT_EQ(Target::Parse(text), Target {.mApp = id}) << text;
+  }
+  for (const auto text: {
+         "app:",
+         "app:{}",
+         "app:{12345678-9abc-def0-1234-56789abcdef0",
+         "app:12345678-9abc-def0-1234-56789abcdefg",
+         "tab:12345678-9abc-def0-1234-56789abcdef0",
+         "12345678-9abc-def0-1234-56789abcdef0",
+       }) {
+    EXPECT_EQ(Target::Parse(text), Target {}) << text;
+  }
+}
+
 TEST(KneeboardApps, FindAppOnNoKneeboard) {
   const Guids available {A, B, C};
   auto k = With({Kneeboard(K1)}, {{K1, false, {A}}});

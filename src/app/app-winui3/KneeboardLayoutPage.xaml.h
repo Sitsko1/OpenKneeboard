@@ -69,6 +69,7 @@ struct KneeboardLayoutPage : KneeboardLayoutPageT<KneeboardLayoutPage>,
   void OnKneeboardChosen(const IInspectable&, const IInspectable&);
   void OnDropDownClosed(const IInspectable&, const IInspectable&);
   void OnMoreSettingsClick(const IInspectable&, const IInspectable&);
+  void OnAssignAppsClick(const IInspectable&, const IInspectable&);
   void OnDeleteClick(const IInspectable&, const IInspectable&);
 
   /// Another profile is active
@@ -210,6 +211,8 @@ struct KneeboardLayoutPage : KneeboardLayoutPageT<KneeboardLayoutPage>,
   void ChangeVR(const winrt::guid&, std::function<void(VRSettings&)>);
   void Undo();
   void DeleteSelected();
+  /// After leaving for another page
+  void SelectOnReturn(const winrt::guid&);
 
   std::string GetSourceName(const OpenKneeboard::ViewSettings&);
   void Announce(const std::string&);

@@ -229,6 +229,14 @@
                 Content="More settings"
                 Click="OnMoreSettingsClick"/>
               <Button
+                AutomationProperties.Name="Assign apps"
+                Click="OnAssignAppsClick">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <FontIcon FontSize="16" Glyph="&#xE8FD;"/>
+                  <TextBlock Text="Assign apps"/>
+                </StackPanel>
+              </Button>
+              <Button
                 x:Name="DeleteButton"
                 Click="OnDeleteClick">
                 <StackPanel Orientation="Horizontal" Spacing="8">

@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <stdexcept>
 
 namespace OpenKneeboard {
 
@@ -23,6 +24,9 @@ OPENKNEEBOARD_DEFINE_SPARSE_JSON(
   mRemovedApps)
 
 namespace {
+constexpr std::string_view AppPrefix {"app:"};
+constexpr std::string_view KneeboardPrefix {"kneeboard:"};
+
 /// The kneeboard's entry, added if it doesn't have one.
 KneeboardAppList& MutableAppList(Kneeboards& k, const winrt::guid& id) {
   auto& lists = k.mApps.mKneeboards;
@@ -226,6 +230,39 @@ std::optional<winrt::guid> FindAppOnNoKneeboard(
   const auto it = std::ranges::find_if(
     apps, [&](const auto& app) { return !shown.contains(app); });
   return it == apps.end() ? std::nullopt : std::optional {*it};
+}
+
+std::string AssignAppsTarget::ToString() const {
+  if (mApp) {
+    return std::format(
+      "{}{}", AppPrefix, winrt::to_string(winrt::to_hstring(*mApp)));
+  }
+  if (mKneeboard) {
+    return std::format(
+      "{}{}",
+      KneeboardPrefix,
+      winrt::to_string(winrt::to_hstring(*mKneeboard)));
+  }
+  return {};
+}
+
+AssignAppsTarget AssignAppsTarget::Parse(const std::string_view text) {
+  const auto getID =
+    [text](const std::string_view prefix) -> std::optional<winrt::guid> {
+    if (!text.starts_with(prefix)) {
+      return std::nullopt;
+    }
+    auto id = text.substr(prefix.size());
+    if (id.starts_with('{') && id.ends_with('}')) {
+      id = id.substr(1, id.size() - 2);
+    }
+    try {
+      return winrt::guid {id};
+    } catch (const std::invalid_argument&) {
+      return std::nullopt;
+    }
+  };
+  return {.mApp = getID(AppPrefix), .mKneeboard = getID(KneeboardPrefix)};
 }
 
 void ReorderApps(

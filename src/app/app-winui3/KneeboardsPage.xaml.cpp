@@ -10,6 +10,7 @@
 #include "KneeboardsPage.g.cpp"
 // clang-format on
 
+#include "AssignAppsPage.xaml.h"
 #include "Globals.h"
 #include "KneeboardControls.h"
 #include "KneeboardLayoutPage.xaml.h"
@@ -96,7 +97,7 @@ void KneeboardsPage::Refresh() {
   SubtitleText().Visibility(VisibleIf(!cards.empty()));
   NoKneeboards().Visibility(VisibleIf(cards.empty()));
   WhileFlying().Visibility(VisibleIf(!cards.empty()));
-  EditLayoutButton().Visibility(VisibleIf(!cards.empty()));
+  Buttons().Visibility(VisibleIf(!cards.empty()));
 
   const auto offerUndo = gDeleted
     && gDeleted->mProfile == mKneeboard->GetProfileSettings().mActiveProfile
@@ -167,9 +168,7 @@ Button KneeboardsPage::MakeCard(
   };
 
   const auto count = card.mApps.size();
-  const auto countText = count == 0 ? std::string {_("No apps")}
-    : count == 1                    ? std::string {_("1 app")}
-                                    : std::format(_("{} apps"), count);
+  const auto countText = CountApps(count);
   addText(card.mName, L"CardTitleStyle");
   addText(card.mPosition, L"CardCaptionStyle");
   addText(countText, L"CardCaptionStyle");
@@ -255,6 +254,12 @@ void KneeboardsPage::OnEditLayoutClick(
   const IInspectable&,
   const IInspectable&) {
   Frame().Navigate(xaml_typename<OpenKneeboardApp::KneeboardLayoutPage>());
+}
+
+void KneeboardsPage::OnAssignAppsClick(
+  const IInspectable&,
+  const IInspectable&) {
+  AssignAppsPage::Open(Frame());
 }
 
 void KneeboardsPage::OnAddClick(const IInspectable&, const IInspectable&) {

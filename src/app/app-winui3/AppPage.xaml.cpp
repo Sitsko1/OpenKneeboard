@@ -10,6 +10,7 @@
 #include "AppPage.g.cpp"
 // clang-format on
 
+#include "AssignAppsPage.xaml.h"
 #include "Globals.h"
 #include "InstallPlugin.h"
 #include "PluginActions.h"
@@ -168,14 +169,18 @@ void AppPage::Refresh() {
   }
 
   TitleText().Text(to_hstring(tab->GetTitle()));
+  const auto kneeboards = mKneeboard->GetKneeboards();
+  const auto available = tabs | std::views::transform(&ITab::GetPersistentID)
+    | std::ranges::to<Guids>();
+  const auto id = tab->GetPersistentID();
   KneeboardsText().Text(to_hstring(
     std::format(
       _("{}. Changes save automatically."),
-      DescribeKneeboards(
-        mKneeboard->GetKneeboards(),
-        tab->GetPersistentID(),
-        tabs | std::views::transform(&ITab::GetPersistentID)
-          | std::ranges::to<Guids>()))));
+      DescribeKneeboards(kneeboards, id, available))));
+  AssignButton().Content(box_value(
+    GetAppsOnKneeboards(kneeboards, available).contains(id)
+      ? _(L"Change kneeboards")
+      : _(L"Add to a kneeboard")));
 
   const auto [problem, fix] = DescribeAppProblem(mKneeboard.get(), tab);
   ProblemBar().Message(to_hstring(problem));
@@ -453,6 +458,12 @@ void AppPage::OnCopyDebugInfoClick(const IInspectable&, const IInspectable&) {
   Windows::ApplicationModel::DataTransfer::DataPackage package;
   package.SetText(DebugText().Text());
   Windows::ApplicationModel::DataTransfer::Clipboard::SetContent(package);
+}
+
+void AppPage::OnAssignClick(const IInspectable&, const IInspectable&) {
+  if (const auto tab = mTab.lock()) {
+    AssignAppsPage::Open(Frame(), {.mApp = tab->GetPersistentID()});
+  }
 }
 
 OpenKneeboard::fire_and_forget AppPage::OnRemoveClick(

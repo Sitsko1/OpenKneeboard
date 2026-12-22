@@ -40,6 +40,7 @@ struct AppUIData : AppUIDataT<AppUIData>,
     hstring mStatus;
     hstring mProblem;
     hstring mFixLabel;
+    hstring mAssignLabel;
     bool mCanShow {};
 
     bool operator==(const Data&) const noexcept = default;
@@ -63,6 +64,7 @@ struct AppUIData : AppUIDataT<AppUIData>,
   hstring Problem() const { return mData.mProblem; }
   hstring FixLabel() const { return mData.mFixLabel; }
   hstring FixAccessibleName() const;
+  hstring AssignLabel() const { return mData.mAssignLabel; }
   bool CanShow() const { return mData.mCanShow; }
   hstring ToString() const;
 
@@ -83,6 +85,9 @@ struct AppsPage : AppsPageT<AppsPage>, OpenKneeboard::EventReceiver {
   OpenKneeboard::fire_and_forget FixProblem(
     Windows::Foundation::IInspectable,
     Windows::Foundation::IInspectable);
+  void OnAssignClick(
+    const Windows::Foundation::IInspectable&,
+    const Windows::Foundation::IInspectable&);
   void OnItemClick(
     const Windows::Foundation::IInspectable&,
     const Microsoft::UI::Xaml::Controls::ItemClickEventArgs&);

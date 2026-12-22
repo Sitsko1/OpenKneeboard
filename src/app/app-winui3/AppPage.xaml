@@ -272,6 +272,9 @@
         </StackPanel>
       </Button>
       <Button
+        x:Name="AssignButton"
+        Click="OnAssignClick"/>
+      <Button
         AutomationProperties.Name="Remove app"
         Click="OnRemoveClick">
         <StackPanel Orientation="Horizontal" Spacing="8">

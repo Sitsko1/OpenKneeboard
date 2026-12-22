@@ -12,6 +12,7 @@
 // clang-format on
 
 #include "AddAppMenu.h"
+#include "AssignAppsPage.xaml.h"
 #include "Globals.h"
 #include "InstallPlugin.h"
 #include "PluginActions.h"
@@ -123,6 +124,9 @@ AppUIData::Data AppsPage::GetData(const std::shared_ptr<ITab>& tab) const {
   }
 
   const auto [problem, fix] = DescribeAppProblem(kneeboard, tab);
+  const auto isOnKneeboard =
+    GetAppsOnKneeboards(kneeboard->GetKneeboards(), available)
+      .contains(tab->GetPersistentID());
 
   return {
     .mInstanceID = tab->GetRuntimeID().GetTemporaryValue(),
@@ -136,6 +140,9 @@ AppUIData::Data AppsPage::GetData(const std::shared_ptr<ITab>& tab) const {
       : hstring {},
     .mProblem = to_hstring(problem),
     .mFixLabel = to_hstring(fix),
+    .mAssignLabel = !fix.empty() ? L""
+      : isOnKneeboard            ? _(L"Change kneeboards")
+                                 : _(L"Add to a kneeboard"),
   };
 }
 
@@ -171,6 +178,14 @@ OpenKneeboard::fire_and_forget AppsPage::FixProblem(
   co_await FixAppProblem(this->XamlRoot(), mKneeboard, tab);
   // It may have been fixed elsewhere, such as a file that's back
   this->Refresh();
+}
+
+void AppsPage::OnAssignClick(const IInspectable& sender, const IInspectable&) {
+  if (
+    const auto tab = FindTab(
+      mKneeboard.get(), unbox_value<uint64_t>(sender.as<Button>().Tag()))) {
+    AssignAppsPage::Open(Frame(), {.mApp = tab->GetPersistentID()});
+  }
 }
 
 void AppsPage::OnItemClick(
