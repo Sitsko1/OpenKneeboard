@@ -573,16 +573,16 @@ void ChromiumPageSource::Client::PostCursorEvent(const CursorEvent& ev) {
 
   const auto leftDown =
     ev.HavePrimaryButton() && !mLastCursorEvent.HavePrimaryButton();
-  const auto leftUp = mLastCursorEvent.HavePrimaryButton()
-    && !mLastCursorEvent.HavePrimaryButton();
+  const auto leftUp =
+    mLastCursorEvent.HavePrimaryButton() && !ev.HavePrimaryButton();
   const auto rightDown =
     ev.HaveSecondaryButton() && !mLastCursorEvent.HaveSecondaryButton();
-  const auto rightUp = mLastCursorEvent.HaveSecondaryButton()
-    && !mLastCursorEvent.HaveSecondaryButton();
+  const auto rightUp =
+    mLastCursorEvent.HaveSecondaryButton() && !ev.HaveSecondaryButton();
   const auto middleDown = ev.HaveMouseData(Mask::Middle)
     && !mLastCursorEvent.HaveMouseData(Mask::Middle);
   const auto middleUp = mLastCursorEvent.HaveMouseData(Mask::Middle)
-    && !mLastCursorEvent.HaveMouseData(Mask::Middle);
+    && !ev.HaveMouseData(Mask::Middle);
 
   using enum cef_mouse_button_type_t;
   if (leftDown || leftUp) {
