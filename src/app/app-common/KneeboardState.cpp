@@ -87,8 +87,7 @@ task<void> KneeboardState::Init() {
   AddEventListener(
     mTabsList->evSettingsChangedEvent,
     std::bind_front(&KneeboardState::SaveSettings, this));
-  // This must not lock: the settings page changes the tabs while it holds a
-  // shared lock.
+  // This must not lock: whatever changes the tabs may hold a shared lock
   AddEventListener(mTabsList->evTabsChangedEvent, [this]() {
     this->ApplyAppsToViews();
     mPluginRuntime->Reschedule();

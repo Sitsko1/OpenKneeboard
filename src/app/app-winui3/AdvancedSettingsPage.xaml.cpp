@@ -102,17 +102,6 @@ OpenKneeboard::fire_and_forget AdvancedSettingsPage::MultipleProfiles(
       L"MultipleProfiles"));
 }
 
-bool AdvancedSettingsPage::GazeInputFocus() const noexcept {
-  return mKneeboard->GetVRSettings().mEnableGazeInputFocus;
-}
-
-OpenKneeboard::fire_and_forget AdvancedSettingsPage::GazeInputFocus(
-  bool enabled) noexcept {
-  auto vrc = mKneeboard->GetVRSettings();
-  vrc.mEnableGazeInputFocus = enabled;
-  co_await mKneeboard->SetVRSettings(vrc);
-}
-
 bool AdvancedSettingsPage::LoopPages() const noexcept {
   return mKneeboard->GetUISettings().mLoopPages;
 }

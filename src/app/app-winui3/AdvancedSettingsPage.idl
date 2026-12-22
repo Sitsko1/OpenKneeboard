@@ -6,8 +6,6 @@ namespace OpenKneeboardApp
     {
         AdvancedSettingsPage();
 
-        Boolean GazeInputFocus;
-
         Boolean MultipleProfiles;
 
         Boolean Bookmarks;

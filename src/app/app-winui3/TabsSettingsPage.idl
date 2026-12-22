@@ -1,8 +1,0 @@
-namespace OpenKneeboardApp {
-[default_interface] runtimeclass TabsSettingsPage
-  : Microsoft.UI.Xaml.Controls.Page,
-  Microsoft.UI.Xaml.Data.INotifyPropertyChanged {
-  TabsSettingsPage();
-  Windows.Foundation.Collections.IVector<IInspectable> Tabs { get; };
-}
-}// namespace OpenKneeboardApp

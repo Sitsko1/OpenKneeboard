@@ -11,8 +11,12 @@
     <StackPanel Margin="24">
       <TextBlock
         Style="{StaticResource TitleTextBlockStyle}"
-        Text="Settings"
-        Margin="0,0,0,8"/>
+        Text="Settings"/>
+      <TextBlock
+        Style="{StaticResource BodyTextBlockStyle}"
+        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+        Text="These cover all of OpenKneeboard. Each app's own settings are on its page under Apps."
+        Margin="0,0,0,16"/>
       <GridView
         x:Name="Grid"
         Grid.Row="1"
@@ -68,44 +72,30 @@
             x:Name="VRItem"
             Glyph="&#xF119;"
             Title="Virtual Reality">
-            Adjust how OpenKneeboard appears in games and applications when using a virtual reality headset.
+            OpenXR and SteamVR support, and choosing a kneeboard by looking at it.
           </local:SettingsSubpageData>
           <!-- E706 Brightness -->
           <local:SettingsSubpageData
             x:Name="DisplayItem"
             Glyph="&#xE706;"
             Title="Display">
-            Tint, brightness, and the in-game toolbar.
-          </local:SettingsSubpageData>
-          <!-- F571 PrintAllPages -->
-          <local:SettingsSubpageData
-            x:Name="TabsItem"
-            Glyph="&#xF571;"
-            Title="Tabs">
-            Add, remove, and re-order sections in your kneeboard.
+            Tint, brightness, and the in-game toolbar and footer.
           </local:SettingsSubpageData>
           <!-- E961 Input -->
           <local:SettingsSubpageData
             x:Name="InputItem"
             Glyph="&#xE961;"
             Title="Input">
-            Control your kneeboard with your keyboard, joystick, or graphics tablet buttons.
+            Buttons for changing apps and pages, and recentering.
           </local:SettingsSubpageData>
           <!-- E8EF Calculator -->
           <local:SettingsSubpageData
             x:Name="UnitsItem"
             Glyph="&#xE8EF;"
             Title="Units">
-            Units for distance, altitude, speed, and fuel in plugins and web dashboards.
+            Distance, altitude, speed, and fuel, in plugins and web dashboards.
           </local:SettingsSubpageData>
           <!-- E9E9 Equalizer-->
-          <!-- EA86 Puzzle -->
-          <local:SettingsSubpageData
-            x:Name="PluginsItem"
-            Glyph="&#xEA86;"
-            Title="Plugins">
-            Installed plugins, their permissions, and uninstalling them.
-          </local:SettingsSubpageData>
           <local:SettingsSubpageData
             x:Name="AdvancedItem"
             Glyph="&#xE9E9;"

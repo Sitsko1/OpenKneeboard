@@ -13,12 +13,8 @@
 #include "WithPropertyChangedEvent.h"
 
 #include <OpenKneeboard/Events.hpp>
-#include <OpenKneeboard/ViewsSettings.hpp>
-
-#include <winrt/Microsoft.UI.Xaml.Controls.h>
 
 using namespace winrt::Microsoft::UI::Xaml;
-namespace muxc = winrt::Microsoft::UI::Xaml::Controls;
 
 namespace OpenKneeboard {
 class KneeboardState;
@@ -42,21 +38,15 @@ struct VRSettingsPage
   bool OpenXR32Enabled() noexcept;
   OpenKneeboard::fire_and_forget OpenXR32Enabled(bool) noexcept;
 
+  bool GazeInputFocus() const noexcept;
+  OpenKneeboard::fire_and_forget GazeInputFocus(bool) noexcept;
+
   OpenKneeboard::fire_and_forget RestoreDefaults(
     IInspectable,
     RoutedEventArgs) noexcept;
 
-  OpenKneeboard::fire_and_forget AddView(muxc::TabView, IInspectable) noexcept;
-
-  OpenKneeboard::fire_and_forget RemoveView(
-    muxc::TabView,
-    muxc::TabViewTabCloseRequestedEventArgs) noexcept;
-
  private:
   OpenKneeboard::audited_ptr<KneeboardState> mKneeboard;
-  void PopulateViews() noexcept;
-
-  void AppendViewTab(const ViewSettings& view) noexcept;
 };
 }// namespace winrt::OpenKneeboardApp::implementation
 namespace winrt::OpenKneeboardApp::factory_implementation {

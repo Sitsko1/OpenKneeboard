@@ -8,5 +8,7 @@ namespace OpenKneeboardApp
         Boolean SteamVREnabled;
         Boolean OpenXR64Enabled;
         Boolean OpenXR32Enabled;
+
+        Boolean GazeInputFocus;
     }
 }

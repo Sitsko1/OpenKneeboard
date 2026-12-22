@@ -20,30 +20,6 @@
         Style="{StaticResource TitleTextBlockStyle}"
         Text="Advanced"/>
       <TextBlock
-        Text="Multiple views"
-        Style="{ThemeResource SubtitleTextBlockStyle}"/>
-      <StackPanel Orientation="Vertical"
-                  Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                  BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                  CornerRadius="4"
-                  BorderThickness="1"
-                  Padding="8"
-                  Spacing="12">
-        <ToggleSwitch
-          Header="Change the active view by looking"
-          OffContent="Bindings and pen strokes always affect the first view"
-          OnContent="Bindings and pen strokes affect the view you're looking at"
-          IsOn="{x:Bind GazeInputFocus}"/>
-        <TextBlock
-          Style="{ThemeResource CaptionTextBlockStyle}"
-          Foreground="{ThemeResource TextFillColorSecondary}">
-          Both kneeboards use the same set of tabs, but track the active tab
-          and pages separately. Buttons and pen strokes always go to the
-          primary kneeboard - bind a button to switch kneeboards to control
-          the second kneeboard.
-        </TextBlock>
-      </StackPanel>
-      <TextBlock
         Text="Features"
         Style="{ThemeResource SubtitleTextBlockStyle}"/>
       <StackPanel Orientation="Vertical"

@@ -38,9 +38,6 @@ struct AdvancedSettingsPage
   bool EnableMouseButtonBindings() const noexcept;
   OpenKneeboard::fire_and_forget EnableMouseButtonBindings(bool value) noexcept;
 
-  bool GazeInputFocus() const noexcept;
-  OpenKneeboard::fire_and_forget GazeInputFocus(bool value) noexcept;
-
   bool LoopPages() const noexcept;
   OpenKneeboard::fire_and_forget LoopPages(bool) noexcept;
 

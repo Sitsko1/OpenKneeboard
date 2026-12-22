@@ -29,7 +29,7 @@ class DCSRadioLogTab final : public TabBase,
                              public ITabWithSettings,
                              public IHasTextSize {
  public:
-  // Indices must match TabsSettingsPage.xaml
+  // Indices must match AppPage.xaml
   enum class MissionStartBehavior : uint8_t {
     DrawHorizontalLine = 0,
     ClearHistory = 1,

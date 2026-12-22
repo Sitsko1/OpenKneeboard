@@ -7,12 +7,6 @@
   xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
   mc:Ignorable="d"
   Background="{ThemeResource SystemChromeMediumLowColor}">
-  <Page.Resources>
-    <local:MetersNumberFormatter x:Key="MetersFormatter"/>
-    <local:DegreesValueConverter x:Key="DegreesConverter"/>
-    <local:MultiplierValueConverter x:Key="MultiplierConverter"/>
-    <local:PercentValueConverter x:Key="PercentConverter"/>
-  </Page.Resources>
   <ScrollViewer Padding="24">
     <StackPanel
                 Spacing="8"
@@ -58,41 +52,30 @@
           OffContent="Disabled"/>
       </StackPanel>
       <TextBlock
-        Text="Views"
+        Text="Kneeboards"
         Style="{StaticResource SubtitleTextBlockStyle}"
-        Margin="0,0,0,16"/>
+        Margin="0,8,0,16"/>
       <StackPanel
         Spacing="12"
         Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
         CornerRadius="4"
-        BorderThickness="1">
-        <TabView
-          x:Name="TabView"
-          AddTabButtonClick="AddView"
-          TabCloseRequested="RemoveView"/>
+        BorderThickness="1"
+        Padding="8">
+        <ToggleSwitch
+          Header="Change the active kneeboard by looking"
+          OffContent="Bindings and pen strokes always affect the first kneeboard"
+          OnContent="Bindings and pen strokes affect the kneeboard you're looking at"
+          IsOn="{x:Bind GazeInputFocus}"/>
+        <TextBlock
+          Style="{ThemeResource CaptionTextBlockStyle}"
+          Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+          TextWrapping="Wrap">
+          Each kneeboard keeps track of its own app and page. When this is off,
+          you can bind a button to 'Swap first two kneeboards' on the Input page
+          to control the second one.
+        </TextBlock>
       </StackPanel>
-      <ContentDialog
-        x:Name="AddViewDialog"
-        Title="Add View"
-        DefaultButton="Primary"
-        PrimaryButtonText="Add"
-        CloseButtonText="Cancel">
-        <StackPanel Orientation="Vertical">
-          <TextBlock>What kind of view would you like to add?</TextBlock>
-          <ComboBox x:Name="AddViewKind">
-            <!--
-              ComboBox doesn't use IStringable for C++
-              https://github.com/microsoft/microsoft-ui-xaml/issues/8981 
-            -->
-            <ComboBox.ItemTemplate>
-              <DataTemplate x:DataType="local:UIDataItem">
-                <TextBlock Text="{x:Bind ToString(),Mode=OneTime}"/>
-              </DataTemplate>
-            </ComboBox.ItemTemplate>
-          </ComboBox>
-        </StackPanel>
-      </ContentDialog>
     </StackPanel>
   </ScrollViewer>
 </Page>
