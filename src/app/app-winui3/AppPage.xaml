@@ -34,6 +34,8 @@
       x:Key="AppSettingsCommon"
       x:DataType="local:TabUIData">
       <TextBox
+        Tag="Title"
+        GotFocus="OnTextBoxGotFocus"
         Text="{x:Bind Title,Mode=TwoWay}"
         Header="Name"/>
     </DataTemplate>
@@ -115,6 +117,8 @@
           ContentTemplate="{StaticResource AppSettingsCommon}"/>
         <TextBox
           Header="Executable path"
+          Tag="ExecutablePathPattern"
+          GotFocus="OnTextBoxGotFocus"
           Text="{x:Bind ExecutablePathPattern}"
           PlaceholderText="Executable path pattern"/>
         <TextBlock
@@ -153,6 +157,8 @@
             </ComboBox>
             <TextBox
               Header="Window title"
+              Tag="WindowTitle"
+              GotFocus="OnTextBoxGotFocus"
               Text="{x:Bind WindowTitle}"
               PlaceholderText="Window title"/>
             <ToggleSwitch
@@ -255,6 +261,7 @@
       Spacing="8">
       <Button
         x:Name="ShowOnButton"
+        MaxWidth="200"
         Click="OnShowOnClick"/>
       <Button
         AutomationProperties.Name="Full size"

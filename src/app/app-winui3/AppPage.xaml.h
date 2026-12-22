@@ -22,6 +22,7 @@
 #include <winrt/Microsoft.UI.Xaml.Navigation.h>
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -48,6 +49,7 @@ struct AppPage : AppPageT<AppPage>, OpenKneeboard::EventReceiver {
     const Microsoft::UI::Xaml::SizeChangedEventArgs&);
   void OnShowOnClick(const IInspectable&, const IInspectable&);
   void OnFullSizeClick(const IInspectable&, const IInspectable&);
+  void OnTextBoxGotFocus(const IInspectable&, const IInspectable&);
   void OnCopyDebugInfoClick(const IInspectable&, const IInspectable&);
   void OnTextSizeChanged(
     const IInspectable&,
@@ -74,7 +76,8 @@ struct AppPage : AppPageT<AppPage>, OpenKneeboard::EventReceiver {
   struct BookmarkRow {
     OpenKneeboard::Bookmark mBookmark;
     std::string mTitle;
-    size_t mPageNumber {};
+    /// Empty if the page no longer exists
+    std::optional<size_t> mPageNumber;
     bool operator==(const BookmarkRow&) const noexcept = default;
   };
 
@@ -88,7 +91,11 @@ struct AppPage : AppPageT<AppPage>, OpenKneeboard::EventReceiver {
   std::vector<ShowOnTarget> mShowOnTargets;
   std::vector<BookmarkRow> mBookmarks;
   bool mRefreshingTextSize = false;
+  Microsoft::UI::Xaml::Controls::TextBox mEditedTextBox {nullptr};
 
+  /// Text boxes save when they lose the focus, which is too late when the page
+  /// moves on to another app.
+  void SaveEditedText();
   void Refresh();
   void RefreshShowOn();
   void RefreshTextSize(const std::shared_ptr<OpenKneeboard::ITab>&);

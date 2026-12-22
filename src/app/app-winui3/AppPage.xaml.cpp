@@ -29,12 +29,14 @@
 
 #include <winrt/Microsoft.UI.Xaml.Automation.h>
 #include <winrt/Microsoft.UI.Xaml.Controls.h>
+#include <winrt/Microsoft.UI.Xaml.Media.h>
 #include <winrt/Windows.ApplicationModel.DataTransfer.h>
 #include <winrt/Windows.UI.Xaml.Interop.h>
 
 #include <algorithm>
 #include <format>
 #include <ranges>
+#include <utility>
 
 using namespace OpenKneeboard;
 using namespace winrt::Microsoft::UI::Xaml;
@@ -92,11 +94,56 @@ void AppPage::OnNavigatedTo(const Navigation::NavigationEventArgs& args) {
 
 void AppPage::OnNavigatedFrom(const Navigation::NavigationEventArgs&) {
   this->RemoveAllEventListeners();
+  this->SaveEditedText();
   // The page can outlive this. The preview would keep following the window's
   // app, and the settings can crash if they outlive their app.
   Preview().Content(nullptr);
   AppSettings().Content(nullptr);
   AppSettings().ContentTemplateSelector(nullptr);
+}
+
+void AppPage::OnTextBoxGotFocus(
+  const IInspectable& sender,
+  const IInspectable&) {
+  const auto box = sender.as<TextBox>();
+  mEditedTextBox = box;
+
+  // LostFocus is raised later, also after leaving the page. The generated
+  // binding for it crashes if the template it's from is gone by then.
+  const auto token = std::make_shared<event_token>();
+  *token = box.LostFocus(
+    [token, content = Media::VisualTreeHelper::GetChild(AppSettings(), 0)](
+      const IInspectable& sender, auto&&) {
+      const auto keepAlive = content;
+      sender.as<TextBox>().LostFocus(*token);
+    });
+}
+
+void AppPage::SaveEditedText() {
+  const auto box = std::exchange(mEditedTextBox, nullptr);
+  const auto data =
+    AppSettings().Content().try_as<OpenKneeboardApp::TabUIData>();
+  if (!(box && data)) {
+    return;
+  }
+  const auto text = box.Text();
+  const auto name = unbox_value<hstring>(box.Tag());
+  if (name == L"Title") {
+    if (text != data.Title()) {
+      data.Title(text);
+    }
+    return;
+  }
+  const auto window = data.as<OpenKneeboardApp::WindowCaptureTabUIData>();
+  if (name == L"ExecutablePathPattern") {
+    if (text != window.ExecutablePathPattern()) {
+      window.ExecutablePathPattern(text);
+    }
+  } else if (name == L"WindowTitle") {
+    if (text != window.WindowTitle()) {
+      window.WindowTitle(text);
+    }
+  }
 }
 
 OpenKneeboardApp::TabPage AppPage::GetPreview() {
@@ -184,10 +231,18 @@ void AppPage::RefreshShowOn() {
   }
   mShowOnTargets = targets;
 
+  const auto setLabel = [this](const hstring& label) {
+    TextBlock text;
+    text.Text(label);
+    text.TextTrimming(TextTrimming::CharacterEllipsis);
+    ShowOnButton().Content(text);
+    // A long name doesn't fit
+    Automation::AutomationProperties::SetName(ShowOnButton(), label);
+    ToolTipService::SetToolTip(ShowOnButton(), box_value(label));
+  };
   if (targets.size() == 1) {
     ShowOnButton().Flyout(nullptr);
-    ShowOnButton().Content(box_value(
-      to_hstring(std::format(_("Show on {}"), targets.front().mName))));
+    setLabel(to_hstring(std::format(_("Show on {}"), targets.front().mName)));
     return;
   }
   MenuFlyout menu;
@@ -202,7 +257,7 @@ void AppPage::RefreshShowOn() {
     menu.Items().Append(item);
   }
   ShowOnButton().Flyout(menu);
-  ShowOnButton().Content(box_value(_(L"Show on\u2026")));
+  setLabel(hstring {_(L"Show on\u2026")});
 }
 
 void AppPage::ShowOn(const winrt::guid& kneeboard) {
@@ -274,11 +329,13 @@ void AppPage::RefreshBookmarks(const std::shared_ptr<ITab>& tab) {
     if (it.mTabID != mAppID) {
       continue;
     }
+    const auto page = std::ranges::find(pages, it.mPageID);
     rows.push_back({
       it,
       it.mTitle.empty() ? std::format("#{}", count) : it.mTitle,
-      static_cast<size_t>(
-        std::ranges::find(pages, it.mPageID) - pages.begin() + 1),
+      page == pages.end()
+        ? std::nullopt
+        : std::optional {static_cast<size_t>(page - pages.begin() + 1)},
     });
   }
   NoBookmarksText().Visibility(VisibleIf(rows.empty()));
@@ -292,7 +349,9 @@ void AppPage::RefreshBookmarks(const std::shared_ptr<ITab>& tab) {
   const auto list = BookmarkList().Children();
   list.Clear();
   for (const auto& row: rows) {
-    const auto page = std::format(_("Page {}"), row.mPageNumber);
+    const auto page = row.mPageNumber
+      ? std::format(_("Page {}"), *row.mPageNumber)
+      : std::string {_("Its page is gone")};
 
     TextBlock title;
     title.Text(to_hstring(row.mTitle));
@@ -307,6 +366,7 @@ void AppPage::RefreshBookmarks(const std::shared_ptr<ITab>& tab) {
 
     Button go;
     go.Content(text);
+    go.IsEnabled(row.mPageNumber.has_value());
     go.HorizontalAlignment(HorizontalAlignment::Stretch);
     go.HorizontalContentAlignment(HorizontalAlignment::Left);
     Automation::AutomationProperties::SetName(
@@ -431,11 +491,13 @@ OpenKneeboard::fire_and_forget AppPage::OnApproveClick(
   if (
     const auto plugin =
       tab ? FindPlugin(mKneeboard.get(), *tab) : std::nullopt) {
-    co_await ApprovePluginPermissions(
-      this->XamlRoot(), mKneeboard.get(), *plugin);
-    // It took the place of the button that had the focus; otherwise, that goes
-    // to the one that uninstalls
-    RevokeButton().Focus(FocusState::Programmatic);
+    if (
+      co_await ApprovePluginPermissions(
+        this->XamlRoot(), mKneeboard.get(), *plugin)) {
+      // It took the place of the button that had the focus; otherwise, that
+      // goes to the one that uninstalls
+      RevokeButton().Focus(FocusState::Programmatic);
+    }
   }
 }
 
