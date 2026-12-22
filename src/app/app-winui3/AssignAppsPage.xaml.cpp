@@ -32,6 +32,7 @@
 #include <winrt/Windows.UI.Xaml.Interop.h>
 
 #include <algorithm>
+#include <chrono>
 #include <format>
 #include <ranges>
 
@@ -58,7 +59,8 @@ constexpr winrt::Windows::Foundation::Size PictureSize {64, 42};
 
 /// How close to the edge a drag scrolls the kneeboards, and how far
 constexpr double ScrollEdge = 40;
-constexpr double ScrollStep = 24;
+constexpr double ScrollStep = 8;
+constexpr std::chrono::milliseconds ScrollInterval {16};
 
 }// namespace
 
@@ -67,6 +69,19 @@ AssignAppsPage::AssignAppsPage() {
   mKneeboard = gKneeboard.lock();
   mItems = winrt::single_threaded_observable_vector<IInspectable>();
   AppList().ItemsSource(mItems);
+
+  // DragOver only comes when the pointer moves
+  mScrollTimer.Interval(ScrollInterval);
+  mScrollTimer.Tick([weak = get_weak()](const auto&, const auto&) {
+    if (const auto self = weak.get()) {
+      const auto scroller = self->Scroller();
+      scroller.ChangeView(
+        scroller.HorizontalOffset() + self->mScrollStep,
+        nullptr,
+        nullptr,
+        true);
+    }
+  });
 }
 
 AssignAppsPage::~AssignAppsPage() { this->RemoveAllEventListeners(); }
@@ -96,6 +111,7 @@ void AssignAppsPage::OnNavigatedTo(
 void AssignAppsPage::OnNavigatedFrom(const Navigation::NavigationEventArgs&) {
   this->RemoveAllEventListeners();
   mDrag.reset();
+  mScrollTimer.Stop();
   mHasLeft = true;
 }
 
@@ -127,12 +143,12 @@ void AssignAppsPage::Arrange() {
   if (count > MaxColumnsInView) {
     count = MaxColumnsInView + PartOfNextColumn;
   }
-  mColumnWidth = std::clamp(
+  const auto columnWidth = std::clamp(
     (available - (spacing * (count - 1))) / count,
     MinColumnWidth,
     MaxColumnWidth);
   for (const auto& column: mColumns) {
-    column.mRoot.Width(mColumnWidth);
+    column.mRoot.Width(columnWidth);
   }
 }
 
@@ -468,10 +484,26 @@ void AssignAppsPage::MoveFocus(const Focus& focus) {
     const auto add = column->Find<Button>(L"AddButton");
     // Focusing something hidden throws
     if (add.Visibility() == Visibility::Visible) {
-      add.UpdateLayout();
       if (add.Focus(FocusState::Keyboard)) {
         return;
       }
+      if (!add.IsLoaded()) {
+        // The column is new
+        const auto token = std::make_shared<winrt::event_token>();
+        *token = add.Loaded([token](const auto& sender, const auto&) {
+          const auto button = sender.template as<Button>();
+          button.Loaded(*token);
+          if (button.Visibility() == Visibility::Visible) {
+            button.Focus(FocusState::Keyboard);
+          }
+        });
+        return;
+      }
+    } else if (
+      focus.mIsNewKneeboard && !AppList().SelectedItem()
+      && AppList().Focus(FocusState::Keyboard)) {
+      // The next step is to choose an app
+      return;
     }
     column->Find<ToggleSwitch>(L"CycleSwitch").Focus(FocusState::Keyboard);
     return;
@@ -586,7 +618,10 @@ void AssignAppsPage::OnListKeyDown(const Input::KeyRoutedEventArgs& args) {
   }
   args.Handled(true);
   if (!isMove) {
-    this->Remove(*row);
+    // Holding it must not remove them all
+    if (!args.KeyStatus().WasKeyDown) {
+      this->Remove(*row);
+    }
     return;
   }
   const auto tab = this->GetApp(*row);
@@ -655,8 +690,16 @@ void AssignAppsPage::Remove(const Row& row) {
         Focus {.mKneeboard = row.mKneeboard, .mIndex = row.mIndex};
       Announce(
         self->TitleText(),
-        std::format(
-          _("{} removed from {}. Ctrl+Z brings it back."), title, view->mName));
+        GetAppList(k.mApps, row.mKneeboard).mCycleAllApps
+          ? std::format(
+              _("{} is still on {}, as one of every other app. Ctrl+Z puts it "
+                "back in its place."),
+              title,
+              view->mName)
+          : std::format(
+              _("{} removed from {}. Ctrl+Z brings it back."),
+              title,
+              view->mName));
     });
 }
 
@@ -709,7 +752,7 @@ void AssignAppsPage::OnAddKneeboardClick(
       return;
     }
     self->mUndo.Add(before, k, *id);
-    self->mFocusNext = Focus {.mKneeboard = *id};
+    self->mFocusNext = Focus {.mKneeboard = *id, .mIsNewKneeboard = true};
     Announce(
       self->TitleText(), std::format(_("{} added"), FindView(k, *id)->mName));
   });
@@ -745,6 +788,7 @@ void AssignAppsPage::BeginDrag(
 
 void AssignAppsPage::OnDragCompleted(const IInspectable&, const IInspectable&) {
   mDrag.reset();
+  mScrollTimer.Stop();
   this->ShowDropTarget(nullptr);
   // Something else can have changed during the drag
   this->Refresh();
@@ -857,12 +901,13 @@ void AssignAppsPage::OnScrollerDragOver(
   }
   const auto scroller = Scroller();
   const auto x = args.GetPosition(scroller).X;
-  const auto by = x < ScrollEdge              ? -ScrollStep
+  mScrollStep = x < ScrollEdge                ? -ScrollStep
     : x > scroller.ActualWidth() - ScrollEdge ? ScrollStep
                                               : 0;
-  if (by != 0) {
-    scroller.ChangeView(
-      scroller.HorizontalOffset() + by, nullptr, nullptr, true);
+  if (mScrollStep == 0) {
+    mScrollTimer.Stop();
+  } else if (!mScrollTimer.IsEnabled()) {
+    mScrollTimer.Start();
   }
 }
 

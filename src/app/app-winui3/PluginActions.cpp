@@ -427,14 +427,14 @@ task<bool> RestoreDefaultApps(
   co_return true;
 }
 
-task<bool> RestoreApp(
+task<std::optional<winrt::guid>> RestoreApp(
   audited_ptr<KneeboardState> kneeboard,
   const winrt::guid app) {
   const auto tabsList = kneeboard->GetTabsList();
   auto kneeboards = kneeboard->GetKneeboards();
   const auto removed = TakeRemovedApp(kneeboards, app);
   if (!removed) {
-    co_return false;
+    co_return std::nullopt;
   }
 
   auto restored = app;
@@ -449,7 +449,7 @@ task<bool> RestoreApp(
     // profile switched
     kneeboards = kneeboard->GetKneeboards();
     if (!tab || TakeRemovedApp(kneeboards, app) != removed) {
-      co_return false;
+      co_return std::nullopt;
     }
     auto tabs = tabsList->GetTabs();
     tabs.push_back(tab);
@@ -460,22 +460,24 @@ task<bool> RestoreApp(
     co_await kneeboard->SetKneeboards(kneeboard->GetKneeboards());
   }
   if (!AreSaved(kneeboard.get(), {restored})) {
-    co_return false;
+    co_return std::nullopt;
   }
   co_await kneeboard->SetKneeboards(kneeboards);
-  co_return true;
+  co_return restored;
 }
 
-task<void> RestoreApps(
+task<Guids> RestoreApps(
   XamlRoot xamlRoot,
   audited_ptr<KneeboardState> kneeboard,
   std::vector<winrt::guid> apps) {
-  bool restored = true;
+  Guids restored;
   for (const auto& app: apps) {
-    restored &= co_await RestoreApp(kneeboard, app);
+    if (const auto id = co_await RestoreApp(kneeboard, app)) {
+      restored.push_back(*id);
+    }
   }
-  if (restored) {
-    co_return;
+  if (restored.size() == apps.size()) {
+    co_return restored;
   }
   if (AreSaved(kneeboard.get(), GetIDs(kneeboard->GetTabsList()->GetTabs()))) {
     co_await ShowMessage(
@@ -491,6 +493,7 @@ task<void> RestoreApps(
         "in Removed apps. ")
         + CheckFolderText());
   }
+  co_return restored;
 }
 
 task<bool> DeleteRemovedApp(
@@ -687,10 +690,10 @@ task<void> RenameBookmark(
 
 task<void> OfferToAssignPluginApps(
   audited_ptr<KneeboardState> kneeboard,
-  Plugin plugin) {
+  Guids apps) {
   const auto app = FindAppOnNoKneeboard(
     kneeboard->GetKneeboards(),
-    GetIDs(GetPluginTabs(kneeboard.get(), plugin)),
+    apps,
     GetIDs(kneeboard->GetTabsList()->GetTabs()));
   if (!app) {
     co_return;

@@ -663,13 +663,26 @@ static task<void> InstallPlugin(
       to_hstring(std::format(_("Restore {}"), JoinNames(names))));
     dialog.CloseButtonText(_(L"Close"));
     dialog.DefaultButton(ContentDialogButton::Primary);
-    if (co_await dialog.ShowAsync() == ContentDialogResult::Primary) {
-      co_await RestoreApps(
-        xamlRoot,
-        kneeboard,
-        removed | std::views::transform(&GetSavedAppID)
-          | std::ranges::to<std::vector>());
-      co_await OfferToAssignPluginApps(kneeboard, plugin);
+    const auto profile = kneeboard->GetProfileSettings().mActiveProfile;
+    if (co_await dialog.ShowAsync() != ContentDialogResult::Primary) {
+      co_return;
+    }
+    const auto isSameProfile = [&]() {
+      return kneeboard->GetProfileSettings().mActiveProfile == profile;
+    };
+    // A bound button can switch profile while the dialog is open. A copied
+    // profile has the same removed apps.
+    if (!isSameProfile()) {
+      co_await ShowSomethingChanged(xamlRoot, _("Nothing was restored"));
+      co_return;
+    }
+    const auto restored = co_await RestoreApps(
+      xamlRoot,
+      kneeboard,
+      removed | std::views::transform(&GetSavedAppID)
+        | std::ranges::to<std::vector>());
+    if (isSameProfile()) {
+      co_await OfferToAssignPluginApps(kneeboard, restored);
     }
     co_return;
   }
@@ -747,7 +760,10 @@ static task<void> InstallPlugin(
     auto tabs = tabsStore->GetTabs();
     tabs.append_range(added);
     co_await tabsStore->SetTabs(tabs);
-    co_await OfferToAssignPluginApps(kneeboard, plugin);
+    co_await OfferToAssignPluginApps(
+      kneeboard,
+      added | std::views::transform(&ITab::GetPersistentID)
+        | std::ranges::to<std::vector>());
   }
 }
 

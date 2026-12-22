@@ -227,8 +227,9 @@ std::optional<winrt::guid> FindAppOnNoKneeboard(
   const Guids& apps,
   const Guids& available) {
   const auto shown = GetAppsOnKneeboards(k, available);
-  const auto it = std::ranges::find_if(
-    apps, [&](const auto& app) { return !shown.contains(app); });
+  const auto it = std::ranges::find_if(apps, [&](const auto& app) {
+    return std::ranges::contains(available, app) && !shown.contains(app);
+  });
   return it == apps.end() ? std::nullopt : std::optional {*it};
 }
 

@@ -104,6 +104,7 @@ struct AssignAppsPage : AssignAppsPageT<AssignAppsPage>,
     std::optional<winrt::guid> mApp;
     /// Without an app, or if it's not there
     int32_t mIndex {};
+    bool mIsNewKneeboard {};
   };
 
   winrt::apartment_context mUIThread {};
@@ -117,7 +118,6 @@ struct AssignAppsPage : AssignAppsPageT<AssignAppsPage>,
   std::vector<Column> mColumns;
   /// What the pictures show
   std::vector<OpenKneeboard::ViewSettings> mPictures;
-  double mColumnWidth {};
 
   /// The controls are being filled in, not changed by the user
   bool mRefreshing = false;
@@ -126,6 +126,9 @@ struct AssignAppsPage : AssignAppsPageT<AssignAppsPage>,
   /// Not saved yet, so refreshing would show the old values
   std::size_t mPendingChanges = 0;
   std::optional<Drag> mDrag;
+  /// Runs while a drag is at the left or right edge
+  Microsoft::UI::Xaml::DispatcherTimer mScrollTimer;
+  double mScrollStep {};
   std::optional<Focus> mFocusNext;
 
   void Refresh();

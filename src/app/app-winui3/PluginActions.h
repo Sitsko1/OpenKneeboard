@@ -12,6 +12,7 @@
 
 #include <OpenKneeboard/Bookmark.hpp>
 #include <OpenKneeboard/ITab.hpp>
+#include <OpenKneeboard/KneeboardApps.hpp>
 
 #include <OpenKneeboard/audited_ptr.hpp>
 #include <OpenKneeboard/task.hpp>
@@ -74,9 +75,13 @@ task<bool> RestoreDefaultApps(
 
 /// From `mRemovedApps`. The entry stays there unless the app is back and
 /// saved.
-task<bool> RestoreApp(audited_ptr<KneeboardState>, winrt::guid app);
-/// `RestoreApp` for each, and says so if it doesn't work.
-task<void> RestoreApps(
+/// Returns its ID, which is a new one if `app` was taken.
+task<std::optional<winrt::guid>> RestoreApp(
+  audited_ptr<KneeboardState>,
+  winrt::guid app);
+/// `RestoreApp` for each, and says so if it doesn't work. Returns the restored
+/// ones.
+task<Guids> RestoreApps(
   winrt::Microsoft::UI::Xaml::XamlRoot,
   audited_ptr<KneeboardState>,
   std::vector<winrt::guid>);
@@ -130,9 +135,9 @@ task<void> RenameBookmark(
 /// The installed plugin that has this app's type
 std::optional<Plugin> FindPlugin(KneeboardState*, const ITab&);
 
-/// After adding the plugin's app: it doesn't run until it's on a kneeboard.
-/// Does nothing if all its apps are on one.
-task<void> OfferToAssignPluginApps(audited_ptr<KneeboardState>, Plugin);
+/// After adding or restoring these apps of a plugin: they don't run until
+/// they're on a kneeboard. Does nothing if all of them are on one.
+task<void> OfferToAssignPluginApps(audited_ptr<KneeboardState>, Guids apps);
 
 /// One line for plugins with a component, else empty.
 std::string DescribePluginStatus(KneeboardState*, const std::shared_ptr<ITab>&);

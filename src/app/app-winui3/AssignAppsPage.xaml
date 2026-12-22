@@ -307,6 +307,9 @@
       <ScrollViewer
         x:Name="Scroller"
         Grid.Column="1"
+        AllowDrop="True"
+        Background="Transparent"
+        DragOver="OnScrollerDragOver"
         HorizontalScrollMode="Auto"
         HorizontalScrollBarVisibility="Auto"
         VerticalScrollMode="Disabled"

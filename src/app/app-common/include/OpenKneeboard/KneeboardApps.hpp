@@ -99,7 +99,7 @@ bool StepApp(
   bool up,
   const Guids& available);
 
-/// The first of `apps` that no kneeboard shows.
+/// The first of `apps` that's available, but that no kneeboard shows.
 std::optional<winrt::guid> FindAppOnNoKneeboard(
   const Kneeboards&,
   const Guids& apps,

@@ -696,6 +696,11 @@ TEST(KneeboardApps, FindAppOnNoKneeboard) {
   auto k = With({Kneeboard(K1)}, {{K1, false, {A}}});
   EXPECT_EQ(FindAppOnNoKneeboard(k, {A, C, B}, available), C);
   EXPECT_EQ(FindAppOnNoKneeboard(k, {A}, available), std::nullopt);
+  // C isn't on one either, but it's not one of those asked about
+  EXPECT_EQ(FindAppOnNoKneeboard(k, {B}, available), B);
+  EXPECT_EQ(FindAppOnNoKneeboard(k, {}, available), std::nullopt);
+  // Not in this profile
+  EXPECT_EQ(FindAppOnNoKneeboard(k, {X, B}, available), B);
   SetCycleAllApps(k, K1, true, available);
   EXPECT_EQ(FindAppOnNoKneeboard(k, {A, C, B}, available), std::nullopt);
 }
