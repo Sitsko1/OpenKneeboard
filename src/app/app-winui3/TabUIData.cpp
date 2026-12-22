@@ -66,7 +66,7 @@ void TabUIData::Title(hstring title) {
   if (!tab) {
     return;
   }
-  if (title.empty()) {
+  if (std::ranges::all_of(title, iswspace)) {
     // It would have nothing to show in lists; put the old one back
     this->EmitPropertyChangedEvent(L"Title");
     return;
@@ -112,7 +112,8 @@ uint64_t TabUIData::InstanceID() const {
 
 void TabUIData::InstanceID(uint64_t value) {
   auto kneeboard = gKneeboard.lock();
-  const std::shared_lock lock(*kneeboard);
+  // Not locked: apps only change on this thread, and switching profile holds the
+  // lock while it waits for this thread
 
   this->RemoveAllEventListeners();
   mTab = {};
