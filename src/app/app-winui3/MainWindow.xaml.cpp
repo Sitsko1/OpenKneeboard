@@ -866,7 +866,8 @@ OpenKneeboard::fire_and_forget MainWindow::OnAPIEvent(APIEvent ev) {
       .dwFlags = FLASHW_ALL,
       .uCount = 1,
     };
-    winrt::check_bool(FlashWindowEx(&flash));
+    // The result isn't success or failure, but whether the window was active
+    FlashWindowEx(&flash);
   }
 
   const std::wstring commandLine {winrt::to_hstring(ev.value)};
