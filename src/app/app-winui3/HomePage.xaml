@@ -98,8 +98,8 @@
           <Grid
             x:Name="FirstKneeboard"
             Padding="24,20"
-            RowDefinitions="Auto,*"
-            RowSpacing="24"
+            RowDefinitions="Auto,Auto,*"
+            RowSpacing="16"
             CornerRadius="{ThemeResource ControlCornerRadius}"
             BorderThickness="2"
             BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"
@@ -112,22 +112,20 @@
                 Style="{StaticResource SecondaryTextStyle}"
                 Text="Where they sit, and which apps each one shows"/>
             </StackPanel>
-            <StackPanel
+            <Viewbox
+              x:Name="EmptyPicture"
               Grid.Row="1"
-              VerticalAlignment="Center"
-              Spacing="12">
+              MaxWidth="480"/>
+            <StackPanel Grid.Row="2">
               <TextBlock
-                HorizontalAlignment="Center"
-                HorizontalTextAlignment="Center"
-                Style="{StaticResource SubtitleTextBlockStyle}"
+                Style="{StaticResource BodyStrongTextBlockStyle}"
                 TextWrapping="Wrap"
                 Text="Start here: place your first kneeboard"/>
               <TextBlock
-                HorizontalAlignment="Center"
                 Style="{StaticResource SecondaryTextStyle}"
                 Text="Then choose which apps it shows."/>
               <Button
-                HorizontalAlignment="Center"
+                Margin="0,16,0,0"
                 Style="{StaticResource AccentButtonStyle}"
                 AutomationProperties.Name="Place a kneeboard"
                 Click="OnKneeboardsClick">

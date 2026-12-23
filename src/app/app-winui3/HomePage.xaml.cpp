@@ -90,6 +90,7 @@ void HomePage::RefreshApps() {
 
   AppIcons().Children().Clear();
   std::vector<std::string> notOnKneeboard;
+  auto label = std::string {_("Apps")};
   for (std::size_t i = 0; i < tabs.size(); ++i) {
     const auto& tab = tabs.at(i);
     const auto name = tab->GetTitle();
@@ -115,13 +116,14 @@ void HomePage::RefreshApps() {
     Grid::SetColumn(cell, static_cast<int32_t>(i % 3));
     Grid::SetRow(cell, static_cast<int32_t>(i / 3));
     AppIcons().Children().Append(cell);
+    label += ", " + name;
   }
 
   const auto text = DescribeApps(
     tabs.size(), notOnKneeboard, !kneeboards.mViews.mViews.empty());
   AppsText().Text(to_hstring(text));
   Automation::AutomationProperties::SetName(
-    AppsTile(), to_hstring(std::format(_("Apps: {}"), text)));
+    AppsTile(), to_hstring(std::format("{}. {}", label, text)));
 }
 
 void HomePage::RefreshKneeboards() {
@@ -129,6 +131,7 @@ void HomePage::RefreshKneeboards() {
   KneeboardsTile().Visibility(VisibleIf(!views.empty()));
   FirstKneeboard().Visibility(VisibleIf(views.empty()));
   if (views.empty()) {
+    EmptyPicture().Child(CreateKneeboardThumbnail({}, {}, PictureSize));
     return;
   }
 
