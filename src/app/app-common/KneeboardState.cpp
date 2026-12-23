@@ -833,6 +833,10 @@ void KneeboardState::ChangeKneeboards(
 }
 
 task<void> KneeboardState::ApplyNextKneeboardChange() {
+  // `FinishKneeboardChanges()` may have been faster
+  if (mKneeboardChanges.empty()) {
+    co_return;
+  }
   const auto it = std::move(mKneeboardChanges.front());
   mKneeboardChanges.pop();
   if (mProfiles.mActiveProfile == it.mProfile) {
