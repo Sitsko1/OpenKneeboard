@@ -24,7 +24,7 @@ The drawing is a guide: your cockpit can be different. Check the position in the
 
 ## Choosing the apps
 
-Open Kneeboards -> Assign apps, then drag each app to a kneeboard, or select an app and use the buttons.
+Open Kneeboards -> Assign apps, then drag each app to a kneeboard, or select an app and use the buttons. "Clear all" takes every app off one kneeboard; the apps and their settings stay, and "Undo" brings them back.
 
 ![The Assign apps page](../screenshots/assign-apps.png)
 

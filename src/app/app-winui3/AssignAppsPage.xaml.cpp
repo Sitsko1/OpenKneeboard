@@ -208,6 +208,11 @@ AssignAppsPage::Column AssignAppsPage::MakeColumn(const winrt::guid& id) {
             app->GetPersistentID(), std::nullopt, column.mID, std::nullopt);
         }
       }));
+  ret.Find<Button>(L"ClearButton")
+    .Click(
+      withColumn([](AssignAppsPage& self, const Column& column, const auto&) {
+        self.Clear(column.mID);
+      }));
   ret.Find<ToggleSwitch>(L"CycleSwitch")
     .Toggled(withColumn([](
                           AssignAppsPage& self,
@@ -429,6 +434,12 @@ void AssignAppsPage::RefreshColumn(const Column& column, const Kneeboards& k) {
   AutomationProperties::SetName(
     column.mList, to_hstring(std::format(_("Apps on {}"), column.mName)));
   column.Find<UIElement>(L"DropHint").Visibility(VisibleIf(rows.empty()));
+  const auto clear = column.Find<Button>(L"ClearButton");
+  clear.Visibility(VisibleIf(!rows.empty()));
+  const auto clearName =
+    to_hstring(std::format(_("Clear all apps from {}"), column.mName));
+  AutomationProperties::SetName(clear, clearName);
+  ToolTipService::SetToolTip(clear, box_value(clearName));
 
   const auto others = column.Find<TextBlock>(L"OthersText");
   others.Text(
@@ -697,6 +708,31 @@ void AssignAppsPage::Remove(const Row& row) {
               title,
               view->mName));
     });
+}
+
+void AssignAppsPage::Clear(const winrt::guid& kneeboard) {
+  this->Change(kneeboard, [weak = get_weak(), kneeboard](Kneeboards& k) {
+    const auto view = FindView(k, kneeboard);
+    if (!view || GetAppList(k.mApps, kneeboard).mApps.empty()) {
+      return;
+    }
+    TakeAllAppsOff(k, kneeboard);
+    const auto self = weak.get();
+    if (!self || self->mHasLeft) {
+      return;
+    }
+    self->mFocusNext = Focus {.mKneeboard = kneeboard};
+    Announce(
+      self->TitleText(),
+      GetAppList(k.mApps, kneeboard).mCycleAllApps
+        ? std::format(
+            _("List cleared. {} still cycles through every app. Ctrl+Z brings "
+              "the list back."),
+            view->mName)
+        : std::format(
+            _("All apps removed from {}. Ctrl+Z brings them back."),
+            view->mName));
+  });
 }
 
 void AssignAppsPage::OnPageKeyDown(

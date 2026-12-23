@@ -140,6 +140,13 @@
             SelectionMode="None"
             ItemContainerStyle="{StaticResource RowContainerStyle}"
             ItemTemplate="{StaticResource KneeboardAppRow}">
+            <ListView.Header>
+              <Button
+                x:Name="ClearButton"
+                Margin="0,0,0,4"
+                HorizontalAlignment="Right"
+                Content="Clear all"/>
+            </ListView.Header>
             <ListView.Footer>
               <StackPanel Spacing="8" Padding="0,2,0,0">
                 <Grid x:Name="DropHint" Height="80">

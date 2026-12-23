@@ -128,6 +128,10 @@ void TakeAppOff(
   const winrt::guid& kneeboard,
   const winrt::guid& app);
 
+/// Empties this kneeboard's list only, including the places of removed apps.
+/// The apps and their settings stay.
+void TakeAllAppsOff(Kneeboards&, const winrt::guid& kneeboard);
+
 /// Settings deleted: drops the app from every list, as a default app, and from
 /// mRemovedApps.
 void RemoveAppFromKneeboards(Kneeboards&, const winrt::guid& app);

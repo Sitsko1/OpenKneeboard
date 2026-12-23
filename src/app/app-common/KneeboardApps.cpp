@@ -301,6 +301,10 @@ void TakeAppOff(
   std::erase(MutableAppList(k, kneeboard).mApps, app);
 }
 
+void TakeAllAppsOff(Kneeboards& k, const winrt::guid& kneeboard) {
+  MutableAppList(k, kneeboard).mApps.clear();
+}
+
 void RemoveAppFromKneeboards(Kneeboards& k, const winrt::guid& appRef) {
   // A copy: the argument may live in the data being edited
   const auto app = appRef;

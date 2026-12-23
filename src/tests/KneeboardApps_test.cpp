@@ -544,6 +544,25 @@ TEST(KneeboardApps, TakeAppOffOneKneeboard) {
   EXPECT_EQ(List(k, K2), (Guids {A}));
 }
 
+TEST(KneeboardApps, TakeAllAppsOffOneKneeboard) {
+  auto k = With(
+    {Kneeboard(K1), Kneeboard(K2)}, {{K1, false, {A, B}}, {K2, true, {A}}});
+  KeepRemovedApp(k, Tab(B));
+  const auto removed = k.mApps.mRemovedApps;
+
+  TakeAllAppsOff(k, K1);
+  EXPECT_EQ(List(k, K1), Guids {});
+  EXPECT_EQ(Shown(k, K1, {A, C}), Guids {});
+  // The other kneeboard, and the settings of removed apps, stay
+  EXPECT_EQ(List(k, K2), (Guids {A}));
+  EXPECT_EQ(k.mApps.mRemovedApps, removed);
+
+  // Cycling isn't turned off
+  TakeAllAppsOff(k, K2);
+  EXPECT_EQ(List(k, K2), Guids {});
+  EXPECT_EQ(Shown(k, K2, {A, C}), (Guids {A, C}));
+}
+
 TEST(KneeboardApps, RestoreDeletedKneeboard) {
   IndependentViewVRSettings source;
   source.mPose.mX = 0.2f;

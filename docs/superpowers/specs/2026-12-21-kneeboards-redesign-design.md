@@ -221,6 +221,8 @@ place here. The plan includes a checklist that maps each one.
 - With more than three kneeboards the columns scroll sideways.
 - Every column has the **Cycle through all apps** switch. While it's on, the column shows its
   list, then "and every other app".
+- **Clear all** on a column takes every app off that kneeboard. It can be undone, keeps the
+  apps and their settings, and doesn't change **Cycle through all apps**.
 
 ### 5.8 Settings (10)
 Settings holds only what applies to all of OpenKneeboard (owner).
