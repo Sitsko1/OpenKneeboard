@@ -117,7 +117,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 {
   let changes = 0;
   const loading = new TileLoading(() => changes++, 20);
-  let tile = loading.start();
+  let tile = loading.start(2);
   tile.onload();
   tile.onerror(); // such as one outside the area that the server has
   await sleep(40);
@@ -125,25 +125,32 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   assert.equal(changes, 0);
 
   const old = tile;
-  tile = loading.start();
+  tile = loading.start(2);
   old.onerror();
   assert.equal(loading.failed, false, "not one of the current tiles");
   tile.onerror();
+  assert.equal(loading.failed, false, "the other one can still load");
+  assert.equal(changes, 0);
   tile.onerror();
   assert.equal(loading.failed, true, "none loaded");
   assert.equal(changes, 1);
-  tile = loading.start();
+  tile = loading.start(2);
   assert.equal(loading.failed, true, "no news about the new tiles yet");
   tile.onload();
   assert.equal(loading.failed, false, "a tile loaded");
   assert.equal(changes, 2);
 
-  loading.start();
+  loading.start(2);
   await sleep(40);
   assert.equal(loading.failed, true, "nothing came");
+  loading.start(2).onload();
+  loading.start(2).onerror();
+  assert.equal(loading.failed, false, "the other one can still load");
+  await sleep(40);
+  assert.equal(loading.failed, true, "it never came");
   loading.stop();
   assert.equal(loading.failed, false, "another server");
-  tile = loading.start();
+  tile = loading.start(2);
   loading.stop();
   tile.onerror();
   await sleep(40);

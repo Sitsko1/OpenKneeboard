@@ -119,7 +119,7 @@ function drawTiles(ship, template) {
   const key = `${template}|${Math.floor(fx)}|${Math.floor(fy)}`;
   const rebuild = key !== tileKey;
   tileKey = key;
-  const events = rebuild ? tileLoading.start() : null;
+  const events = rebuild ? tileLoading.start(25) : null;
   if (rebuild) tiles.replaceChildren();
   let i = 0;
   for (let dx = -2; dx <= 2; dx++) {

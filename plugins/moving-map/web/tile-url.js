@@ -42,10 +42,12 @@ export class TileLoading {
     this.#patience = patience;
   }
 
-  /// For a new set of tiles. Returns the event handlers for each of them.
-  start() {
+  /// For a new set of `count` tiles. Returns the event handlers for each of
+  /// them.
+  start(count) {
     clearTimeout(this.#timer);
     const current = (this.#current = { loaded: false });
+    let errors = 0;
     const set = (failed) => {
       // One that loads is enough: a server may not have every tile
       if (current !== this.#current || (failed && current.loaded)) return;
@@ -57,9 +59,14 @@ export class TileLoading {
       this.failed = failed;
       this.#onChange();
     };
-    // Some servers never answer, which isn't an error
+    // Some servers never answer, or only for some tiles
     this.#timer = setTimeout(() => set(true), this.#patience);
-    return { onload: () => set(false), onerror: () => set(true) };
+    return {
+      onload: () => set(false),
+      onerror: () => {
+        if (++errors === count) set(true);
+      },
+    };
   }
 
   stop() {
