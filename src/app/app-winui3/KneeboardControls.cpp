@@ -28,6 +28,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <limits>
 #include <ranges>
 
@@ -143,6 +144,26 @@ void Announce(const FrameworkElement& source, const std::string& text) {
       to_hstring(text),
       L"Kneeboards");
   }
+}
+
+void AnnounceMove(
+  const FrameworkElement& source,
+  const std::string& title,
+  const std::size_t index,
+  const std::size_t count) {
+  Announce(source, std::format(_("{}, {} of {}"), title, index + 1, count));
+}
+
+int32_t FindListRow(
+  const ListView& list,
+  const Windows::Foundation::IInspectable& element) {
+  for (auto it = element.try_as<DependencyObject>(); it;
+       it = Media::VisualTreeHelper::GetParent(it)) {
+    if (const auto item = it.try_as<ListViewItem>()) {
+      return list.IndexFromContainer(item);
+    }
+  }
+  return -1;
 }
 
 void ArrangeInColumns(

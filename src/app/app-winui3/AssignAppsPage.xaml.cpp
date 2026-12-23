@@ -646,13 +646,11 @@ void AssignAppsPage::OnListKeyDown(const Input::KeyRoutedEventArgs& args) {
       auto list = GetAppList(k.mApps, id);
       list.mCycleAllApps = false;
       const auto shown = ResolveKneeboardApps(list, available);
-      Announce(
+      AnnounceMove(
         self->TitleText(),
-        std::format(
-          _("{}, {} of {}"),
-          title,
-          std::ranges::find(shown, app) - shown.begin() + 1,
-          shown.size()));
+        title,
+        std::ranges::find(shown, app) - shown.begin(),
+        shown.size());
     });
 }
 

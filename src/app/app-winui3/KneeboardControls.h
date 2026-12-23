@@ -47,6 +47,19 @@ void Announce(
   const Microsoft::UI::Xaml::FrameworkElement& source,
   const std::string& text);
 
+/// After a move by keyboard, to screen readers. `index` starts at 0.
+void AnnounceMove(
+  const Microsoft::UI::Xaml::FrameworkElement& source,
+  const std::string& title,
+  std::size_t index,
+  std::size_t count);
+
+/// The row that an element is or is in, or -1. The row with the focus isn't
+/// always the selected one: Tab doesn't select.
+int32_t FindListRow(
+  const Microsoft::UI::Xaml::Controls::ListView&,
+  const Windows::Foundation::IInspectable& element);
+
 /// Puts what's in the grid in as many equal columns as fit in the width
 void ArrangeInColumns(
   const Microsoft::UI::Xaml::Controls::Grid&,

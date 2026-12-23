@@ -510,7 +510,7 @@ void KneeboardPage::OnListKeyDown(
   }
   args.Handled(true);
 
-  const auto from = List().SelectedIndex();
+  const auto from = FindListRow(List(), args.OriginalSource());
   const auto to = from + (up ? -1 : 1);
   if (from < 0 || to < 0 || to >= static_cast<int32_t>(mItems.Size())) {
     return;
@@ -525,6 +525,8 @@ void KneeboardPage::OnListKeyDown(
   }
   std::swap(order.at(from), order.at(to));
   mRowToFocus = to;
+  const auto title = this->GetApp(mItems.GetAt(from))->GetTitle();
+  AnnounceMove(TitleText(), title, to, order.size());
   this->Reorder(order);
 }
 

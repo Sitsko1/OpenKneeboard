@@ -15,6 +15,7 @@
 #include "AssignAppsPage.xaml.h"
 #include "Globals.h"
 #include "InstallPlugin.h"
+#include "KneeboardControls.h"
 #include "PluginActions.h"
 
 #include <OpenKneeboard/KneeboardState.hpp>
@@ -238,7 +239,7 @@ OpenKneeboard::fire_and_forget AppsPage::OnListKeyDown(
   args.Handled(true);
 
   const auto self = get_strong();
-  const auto from = List().SelectedIndex();
+  const auto from = FindListRow(List(), args.OriginalSource());
   const auto to = from + (up ? -1 : 1);
   const auto tabsList = mKneeboard->GetTabsList();
   auto tabs = tabsList->GetTabs();
@@ -247,8 +248,10 @@ OpenKneeboard::fire_and_forget AppsPage::OnListKeyDown(
   }
   std::swap(tabs.at(from), tabs.at(to));
   co_await tabsList->SetTabs(tabs);
+  AnnounceMove(TitleText(), tabs.at(to)->GetTitle(), to, tabs.size());
 
   this->Refresh();
+  List().SelectedIndex(to);
   // The row that had the focus is gone
   List().ScrollIntoView(List().SelectedItem());
   List().UpdateLayout();
