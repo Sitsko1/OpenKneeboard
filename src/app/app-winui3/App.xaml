@@ -7,6 +7,27 @@
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries>
         <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
+        <ResourceDictionary>
+          <ResourceDictionary.ThemeDictionaries>
+            <!-- In high contrast, WinUI has fixed colors for these: dark grays
+                 and red, whatever the user's colors are -->
+            <ResourceDictionary x:Key="HighContrast">
+              <StaticResource x:Key="SystemChromeMediumColor" ResourceKey="SystemColorWindowColor"/>
+              <StaticResource x:Key="SystemChromeMediumLowColor" ResourceKey="SystemColorWindowColor"/>
+              <StaticResource x:Key="TextFillColorSecondary" ResourceKey="SystemColorWindowTextColor"/>
+              <!-- Our rows have a background of their own, so the highlight
+                   isn't behind their text and selection marker -->
+              <SolidColorBrush x:Key="ListViewItemForegroundPointerOver" Color="{ThemeResource SystemColorWindowTextColor}"/>
+              <SolidColorBrush x:Key="ListViewItemForegroundPressed" Color="{ThemeResource SystemColorWindowTextColor}"/>
+              <SolidColorBrush x:Key="ListViewItemForegroundSelected" Color="{ThemeResource SystemColorWindowTextColor}"/>
+              <SolidColorBrush x:Key="ListViewItemForegroundSelectedPointerOver" Color="{ThemeResource SystemColorWindowTextColor}"/>
+              <SolidColorBrush x:Key="ListViewItemForegroundSelectedPressed" Color="{ThemeResource SystemColorWindowTextColor}"/>
+              <SolidColorBrush x:Key="ListViewItemSelectionIndicatorBrush" Color="{ThemeResource SystemColorHighlightColor}"/>
+              <SolidColorBrush x:Key="ListViewItemSelectionIndicatorPointerOverBrush" Color="{ThemeResource SystemColorHighlightColor}"/>
+              <SolidColorBrush x:Key="ListViewItemSelectionIndicatorPressedBrush" Color="{ThemeResource SystemColorHighlightColor}"/>
+            </ResourceDictionary>
+          </ResourceDictionary.ThemeDictionaries>
+        </ResourceDictionary>
       </ResourceDictionary.MergedDictionaries>
       <SolidColorBrush x:Key="WindowCaptionBackground" Color="Transparent" />
       <SolidColorBrush x:Key="WindowCaptionBackgroundDisabled" Color="Transparent" />

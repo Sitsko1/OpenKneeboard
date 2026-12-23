@@ -102,7 +102,7 @@
             RowSpacing="16"
             CornerRadius="{ThemeResource ControlCornerRadius}"
             BorderThickness="2"
-            BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"
+            BorderBrush="{ThemeResource AccentButtonBackground}"
             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
             <StackPanel>
               <TextBlock
