@@ -141,6 +141,8 @@ class KneeboardState final
   task<void> Reset##name##Settings();
   OPENKNEEBOARD_SETTINGS_SECTIONS
 #undef IT
+  /// `ResetVRSettings()` also resets what's on other pages
+  task<void> RestoreVRPageDefaults();
 
   /// The kneeboards and their app lists, for changes that touch both
   Kneeboards GetKneeboards() const;

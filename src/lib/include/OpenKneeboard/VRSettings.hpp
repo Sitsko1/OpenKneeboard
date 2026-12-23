@@ -99,4 +99,13 @@ struct VRSettings : public VRRenderSettings {
   constexpr bool operator==(const VRSettings&) const noexcept = default;
 };
 
+/// Only what's on the Virtual Reality page; the quirks are on Advanced
+constexpr VRSettings WithVRPageDefaults(
+  VRSettings current,
+  const VRSettings& defaults) {
+  current.mEnableSteamVR = defaults.mEnableSteamVR;
+  current.mEnableGazeInputFocus = defaults.mEnableGazeInputFocus;
+  return current;
+}
+
 }// namespace OpenKneeboard

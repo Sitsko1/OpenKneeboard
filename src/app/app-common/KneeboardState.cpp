@@ -1599,4 +1599,11 @@ void KneeboardState::AfterFrame(FramePostEventKind) {
 OPENKNEEBOARD_SETTINGS_SECTIONS
 #undef IT
 
+task<void> KneeboardState::RestoreVRPageDefaults() {
+  auto defaults = mSettings;
+  // Also removes the file, so that this profile follows the default one again
+  defaults.ResetVRSection(mProfiles.mDefaultProfile, mProfiles.mActiveProfile);
+  co_await this->SetVRSettings(WithVRPageDefaults(mSettings.mVR, defaults.mVR));
+}
+
 }// namespace OpenKneeboard

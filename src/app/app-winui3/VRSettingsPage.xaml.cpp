@@ -52,7 +52,7 @@ OpenKneeboard::fire_and_forget VRSettingsPage::RestoreDefaults(
     co_return;
   }
 
-  co_await mKneeboard->ResetVRSettings();
+  co_await mKneeboard->RestoreVRPageDefaults();
 
   if (!mPropertyChangedEvent) {
     co_return;
