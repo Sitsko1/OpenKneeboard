@@ -12,7 +12,7 @@ supported**.
 
 Graphics tablets can be used to:
 
-- interact with the in-game toolbar: switch pages, tabs, profiles, toggle bookmarks and so on
+- interact with the in-game toolbar: switch pages, apps, profiles, toggle bookmarks and so on
 - sketch or take notes
 - click on links in PDF documents
 - navigate the table of contents in PDF documents

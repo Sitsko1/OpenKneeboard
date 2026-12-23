@@ -130,7 +130,7 @@ By default, any pen input to an `OpenKneeboard::ITab` will be treated as a
 drawing/annotation; you can replace or extend this behavior by overriding
 the `OnCursorEvent` method.
 
-To make a new tab type available in Setttings -> Tabs, add it to the
+To make a new tab type available in Apps -> Add an app or plugin, add it to the
 `OPENKNEEBOARD_TAB_TYPES` macro in `src/app/okTabsList/TabTypes.h`.
 
 ### Rendering

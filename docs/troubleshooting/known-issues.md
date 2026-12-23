@@ -71,7 +71,7 @@ Using TinyPedal with OpenKneeboard typically involves capturing many small windo
 If this affects you, you can:
 
 - reduce the number of windows you are capturing
-- reduce the number of VR views you have enabled
+- reduce the number of kneeboards you show in VR
 - use alternative tools that typically combine more information into single overlays
 
 ## ~~Various positioning issues with Varjo Base~~

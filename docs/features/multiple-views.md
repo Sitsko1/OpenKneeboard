@@ -2,29 +2,51 @@
 parent: Features
 ---
 
-# Multiple Views
+# Multiple Kneeboards
 
-OpenKneeboard supports multiple 'views' in VR; for flight simulators, this might be a kneeboard on each knee, or for racing sims, it might be one-per-overlay.
+OpenKneeboard supports several kneeboards in VR. In a flight simulator, you might want one on each knee; in a racing sim, one for each overlay.
 
-Each view can show a different tab, or the same tab, but they are just different views of the same content. For example, if you draw on a page in one view, those drawings will be visible whenever that page is open in any view.
+Each kneeboard has its own apps, position and size. An app can be on more than one kneeboard, and it has the same content everywhere: if you draw on a page on one kneeboard, the drawing is on that page on every kneeboard.
 
-## Enabling multiple views
+The Kneeboards page shows them all:
 
-Additional views can be added in Settings -> VR. Click the "+" button to the right of Kneeboard 1.
+![The Kneeboards page with two kneeboards](../screenshots/kneeboards.png)
 
-## Removing a view
+## Adding a kneeboard
 
-Open Settings -> VR.
+1. Open Kneeboards -> Edit layout
+2. Click "Add kneeboard"
+3. Drag it into place, or use the numbers below the drawing for its position and size
 
-To temporarily disable a view, select the view, then turn off 'enabled in VR'.
+![The layout page](../screenshots/kneeboard-layout.png)
 
-To permanently remove a view, click the 'x' next to the view's name.
+The drawing is a guide: your cockpit can be different. Check the position in the headset, and recenter first.
 
+## Choosing the apps
 
-## Switching between views
+Open Kneeboards -> Assign apps, then drag each app to a kneeboard, or select an app and use the buttons.
 
-You can optionally bind a button or combination to swap the two first two views in OpenKneeboard Settings -> Input; **this is currently the main way to use Dual Kneeboards without VR**, but is also supported in VR; you can also switch kneeboards with the [remote controls](../features/remote-controls.md), e.g. from Voice Attack or a StreamDeck.
+![The Assign apps page](../screenshots/assign-apps.png)
 
-In VR, looking at a view will make it the active view , and graphics tablet or bindings will affect that view ; you can see if this is working because the in-game toolbar will move to the active kneeboard.
+You can also do this for one kneeboard on its own page, or for one app on the app's page.
 
-You can disable this behavior in advanced settings, or tune the behavior with the 'gaze target' options in VR settings.
+"Previous app" and "Next app" go through the apps of the kneeboard in the order shown on its page. If "Cycle through all apps" is on for that kneeboard, every other app comes after them.
+
+## Showing an app in the game
+
+The OpenKneeboard window has its own view: clicking an app or turning a page there doesn't change what you see in the game. To put an app and its current page on a kneeboard, click "Show on" on the app's page, or "Show now" on the kneeboard's page.
+
+## Hiding or deleting a kneeboard
+
+Open the kneeboard's page from Kneeboards.
+
+- To hide it, turn off "Show in VR"; it keeps its apps and position
+- To remove it, click "Delete"
+
+## Switching between kneeboards
+
+In VR, looking at a kneeboard makes it the active one: graphics tablets and bindings then affect that kneeboard. You can see if this is working because the in-game toolbar moves to the active kneeboard.
+
+To always use the first kneeboard instead, turn off "Change the active kneeboard by looking" in Settings -> Virtual Reality. You can change how close you need to look with "Look area" on the kneeboard's page.
+
+You can also bind a button or combination to swap the first two kneeboards in Settings -> Input, or use the [remote controls](../features/remote-controls.md), e.g. from Voice Attack or a StreamDeck.

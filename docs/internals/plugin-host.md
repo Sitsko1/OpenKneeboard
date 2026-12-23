@@ -148,7 +148,7 @@ approval banner never appears).
 ### Lifecycle
 
 * A plugin with a component runs while a DCS mission runs, if at least one of
-  its tab types is a tab in the active profile. One instance per plugin: a
+  its apps is on a kneeboard. One instance per plugin: a
   replacement waits until the old instance has stopped (it holds the data
   directory), and its `stopped` callback reschedules.
 * It starts with its declared permissions, and only if they are covered by its

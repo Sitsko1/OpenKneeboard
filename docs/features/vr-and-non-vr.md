@@ -12,7 +12,7 @@ For details, see [game compatibility](../compatibility/games.md)
 
 OpenKneeboard will appear 'on your knee'. If it's in the wrong place, start by recentering instead of adjusting the position - it's useful to bind recentering OpenKneeboard to the same button/combination you use for recentering in-game.
 
-You can add a recentering binding in OpenKneeboard Settings -> Input, or adjust the position in Settings -> VR.
+You can add a recentering binding in OpenKneeboard Settings -> Input, or adjust the position in Kneeboards -> Edit layout.
 
 If you fly with different aircraft or games, or switch between positions for another reason, you might want to use a different [profile](./profiles.md) for each game.
 

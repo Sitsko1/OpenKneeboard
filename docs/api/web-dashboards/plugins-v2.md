@@ -23,8 +23,8 @@ Back ends run on x64 builds only.
 
 When a back end runs:
 
-- A back end runs while a DCS mission runs, if at least one of its tab types is a tab in the active profile.
-- It starts only if the user has approved its permissions. Otherwise its tab shows "This plugin needs your approval before it can run."
+- A back end runs while a DCS mission runs, if at least one of its apps is on a kneeboard.
+- It starts only if the user has approved its permissions. Otherwise its app shows "This plugin needs your approval before it can run."
 - A mission starts on `SimulationStart`, or on the first `MissionTime` above 0 when OpenKneeboard starts mid-mission. It ends on `SimulationStop`, after 30 seconds with no DCS events (unless paused), or when OpenKneeboard exits.
 - A new `SimulationStart` during a mission is a restart: the back end stops with reason `missionEnded`, then starts again.
 - When a back end starts mid-mission, it first gets the latest value of each forwarded DCS event (except `Message`), then live events.
@@ -198,7 +198,7 @@ Install and update behavior:
 - Installing stores the approval. A back end never runs with more than was approved.
 - An update that asks for the same or fewer permissions shows no extra section, and the stored approval narrows to what the update declares.
 - An update that asks for more permissions shows "This update also asks to:" with only the new lines.
-- If the approval is missing or too small, the tab shows an approval banner with "Approve...". Approving stores the declared permissions.
+- If the approval is missing or too small, the app shows an approval banner with "Approve...". Approving stores the declared permissions.
 
 ## The WIT contract
 
@@ -312,7 +312,7 @@ These are enforced for each plugin. They come from `rust/crates/okb-plugin-host/
 ## Failure handling and tab states
 
 - If a call runs over its budget, runs out of memory, panics, or fails to start, the plugin has faulted. It stops, and stays stopped for the rest of the mission, through profile switches and tab changes.
-- A faulted plugin's tab shows "Plugin stopped" with the fault text. It runs again after the user reloads the tab, or at the next mission.
+- A faulted plugin's app shows "Plugin stopped" with the fault text. It runs again after the user reloads the tab, or at the next mission.
 - If the queue is full, a page request is answered "busy". Once the plugin is stopping or stopped, requests are answered "plugin stopped".
 - Pages get `pluginBackendStopped` with a reason: `missionEnded`, `removed` (no longer scheduled, or restarted for a reload), `appExit` or `fault`.
 - A plugin that is not approved shows the approval banner and does not run.
@@ -342,9 +342,13 @@ OpenKneeboard.addEventListener("pluginBackendStopped", (ev) => {
 
 ### Your own page
 
-Settings and the back end are only for pages with the same origin (scheme, host and port) as the `URI` of your tab type. If your page goes to another site, or embeds one, that site gets neither: `GetAppSettings()` and `SendToPluginBackend()` reject with "This page is not the plugin's own", and `appSettingsChanged` and the `pluginBackend...` events aren't sent to it. They work again when your page is back; read the settings again on `pageshow`, as the browser may bring the page back without reloading it.
+Settings and the back end are only for pages with the same origin (scheme, host and port) as the `URI` of your tab type. If your page goes to another site, that site gets neither: `GetAppSettings()` and `SendToPluginBackend()` reject with "This page is not the plugin's own", and `appSettingsChanged` and the `pluginBackend...` events aren't sent to it. They work again when your page is back; read the settings again on `pageshow`, as the browser may bring the page back without reloading it.
 
-`plugin://` pages of one plugin all have the same origin. If your `URI` is an `http:` or `https:` address that redirects to another origin, use the address where it ends up.
+`plugin://` pages of one plugin all have the same origin. If your `URI` is an `http:` or `https:` address that redirects to another origin, use the address where it ends up. A plugin with a back end needs a `URI` with a scheme, and it can't be a `data:` address.
+
+A page in a frame has no `OpenKneeboard` object, not even if it's your own. Pass what it needs with `postMessage()`.
+
+If the user drags out of the page and lets go there, the root element of your page still gets a `click`, at (-1, -1). Ignore it if you handle clicks there.
 
 ## DCS events
 

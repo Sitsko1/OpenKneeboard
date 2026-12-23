@@ -1,9 +1,9 @@
 ---
-title: DCS Tabs
+title: DCS Apps
 parent: Troubleshooting
 ---
 
-# The DCS Tabs
+# The DCS Apps
 
 ## I still see DCS's built-in kneeboard
 
@@ -18,12 +18,12 @@ See troubleshooting pages for:
 - [Legacy Oculus API (LibOVR)](oculus-or-non-vr.md)
 - [Legacy SteamVR API (OpenVR)](steamvr-or-openxr.md)
 
-## None of the tabs ever show anything
+## None of the apps ever show anything
 
-1. Check if the Theater tab loads for Caucasus or NTTR; if so, check a different section.
-2. Check that DCS is in OpenKneeboard's Games list inside settings, and that the Saved Games path is correct
+1. Check if the Theater app loads for Caucasus or NTTR; if so, check a different section.
+2. Check that the DCS paths under 'Troubleshooting information' on the app's page are correct
 
-## The theater tabs only loads for NTTR and Caucasus
+## The theater app only loads for NTTR and Caucasus
 
 DCS World does not include kneeboard images for other maps; OpenKneeboard does not currently generate charts.
 
@@ -34,10 +34,9 @@ includes most of the kneeboard pages for the F14, F16, and F18.
 
 ## Files I added to the DCS kneeboard aren't being shown
 
-Make sure you put them in [a place where the specific tab is looking](../features/dcs.md). OpenKneeboard only loads files that are specific to an aircraft, terrain or mission; if you want some files to *always* be loaded, add a file or folder tab as described in the 'Quick Start' guide.
+Make sure you put them in [a place where the specific app is looking](../features/dcs.md). OpenKneeboard only loads files that are specific to an aircraft, terrain or mission; if you want some files to *always* be loaded, add a file or folder app with Apps -> Add an app or plugin.
 
-You can see the full paths that OpenKneeboard is looking for files in
-Settings -> Tabs, with a tick or cross next to them showing whether or
+You can see the folders that OpenKneeboard looks in under 'Troubleshooting information' on the app's page, with a tick or cross next to them showing whether or
 not the folder exists. A cross doesn't mean "something is wrong", just "OpenKneeboard looked here, and there wasn't anything".
 
 ## If the path is incorrect for some aircraft

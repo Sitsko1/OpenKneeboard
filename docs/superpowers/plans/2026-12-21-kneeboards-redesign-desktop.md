@@ -561,11 +561,11 @@ Stored in the app's `Settings` in `Tabs.json` as `"AppSettings"`: only values th
 
 | ID | Name | Type | Default | Other |
 |---|---|---|---|---|
-| `tileUrl` | Tile server URL | Text | empty | "{z}, {x} and {y} are filled in for each tile. Leave empty to show a plain grid." |
+| `tileUrl` | Tile server URL | Text | empty | "An https: server on the internet. {z}, {x} and {y} are filled in. Leave empty for a plain grid." |
 | `zoom` | Zoom when opened | Choice | `50` | `25` Close, `50` Medium, `100` Far |
 | `grid` | Grid spacing | Choice | `10000` | `5000` 5 km, `10000` 10 km, `20000` 20 km, `50000` 50 km |
 
-- [ ] **Step 4: Moving map page.** Remove the URL box. Zoom buttons are at least 44 px, top right, with labels for screen readers, and change zoom for that session only. Only `https:`, and `http:` for localhost or a private address, are used as tile URLs; anything else shows the grid and "Check the tile server URL in this app's settings."
+- [ ] **Step 4: Moving map page.** Remove the URL box. Zoom buttons are at least 44 px, top right, with labels for screen readers, and change zoom for that session only. Only `https:` addresses of servers on the internet are used as tile URLs; anything else shows the grid and "Check the tile server URL in this app's settings."
 - [ ] **Step 5: Moving map back end:** remove `MapSettings`, the `settings` message and the settings file, and drop `StoragePluginDir` from `v2.json`. Update its tests and `samples.rs`.
 - [ ] **Step 6: Docs:** a "Settings" section in `plugins-v2.md` with the manifest shape, limits, API, event, and "Treat text values as untrusted: the user can type anything."
 - [ ] **Step 7: Run** the C++ gate, and for the samples: `cargo fmt --check`, `cargo test` and `cargo build --release --target wasm32-wasip2`, each with `--manifest-path plugins/Cargo.toml`; `cargo nextest run` in `rust/`.

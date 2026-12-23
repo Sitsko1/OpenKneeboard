@@ -9,7 +9,6 @@ used in hyperlinks in any PDF document.
 
 Currently the following are supported:
 
-* `openkneeboard:///Settings/Games`: Open Settings -> Games
 * `openkneeboard:///Settings/Input`: Open Settings -> Input
 * `openkneeboard:///Settings/Tabs`: Open Apps
 

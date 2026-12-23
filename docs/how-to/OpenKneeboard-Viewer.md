@@ -12,8 +12,8 @@ It can be found in the `utilities` subfolder of OpenKneeboard's installation fol
 
 * `B`: **B**orderless mode - no window border or title bar
 * `C`: **C**apture screenshot
-* `I`: show **i**nformation, such as frame counter and layer (view)
-* `1`-`9`: show the nth layer (view).
+* `I`: show **i**nformation, such as frame counter and layer (kneeboard)
+* `1`-`9`: show the nth layer (kneeboard).
 * `S`: Streamer Mode
 * `F`: Switch background **F**ill: transparent, checkerboard, Windows default.
 * `V`: Toggle between mirroring **V**R and non-VR content. This *only* affects the viewer, not the game or the rest of OpenKneeboard.

@@ -47,13 +47,12 @@ Test all of these with the `RelWithDebInfo` msi package, as it's the most restri
   * Keyboard
   * Multiple buttons (combos)
   * Plugging and unplugging devices
-* adding, removing, reordering tabs, including DCS tabs
-* expected default tabs with quick start guide on fresh install
-* adding, removing games
-* finding DCS from empty games list
+* adding, removing, restoring, reordering apps, including DCS apps
+* adding, moving, deleting kneeboards, and assigning apps to them
+* expected default apps with quick start guide on fresh install
 * DCS integration test utilities: `fake-dcs.exe` and `test-apievent-feeder.exe`
 * DCS: play full single-player mission in Caucasus or NTTR
-  * Briefing tab
+  * Briefing app
     * Text
     * Images
     * A-10C CDU wind
@@ -62,13 +61,13 @@ Test all of these with the `RelWithDebInfo` msi package, as it's the most restri
   * Theater kneeboard (only in Caucasus and NTTR)
 * DCS: restart mission
 * DCS: switch to a different campaign
-* DCS: restart DCS. Start multiplayer mission. Check DCS tabs.
+* DCS: restart DCS. Start multiplayer mission. Check DCS apps.
 * Modifying files:
-  * single file tabs:
+  * single file apps:
     * editing a text file leads to an update
     * replacing an image file leads to an update, and all notes being purged
     * replacing pdf file leads to an update, and all notes being purged
-  * folder tabs:
+  * folder apps:
     * removing the current page moves to the new first page
     * removing the current page leads to 'no pages' if there are no pages
     * adding a new image in the middle leads to it being inserted in the correct place
