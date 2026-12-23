@@ -253,12 +253,15 @@ ChromiumPageSource::Client::GetContextMenuHandler() {
 }
 
 void ChromiumPageSource::Client::OnBeforeContextMenu(
-  CefRefPtr<CefBrowser>,
+  CefRefPtr<CefBrowser> browser,
   CefRefPtr<CefFrame>,
   CefRefPtr<CefContextMenuParams>,
   CefRefPtr<CefMenuModel> model) {
-  // It would open as a window on the desktop, not on the kneeboard
-  model->Clear();
+  // It would open as a window on the desktop, not on the kneeboard. The
+  // developer tools are a window on the desktop.
+  if (browser->GetHost()->IsWindowRenderingDisabled()) {
+    model->Clear();
+  }
 }
 
 CefRefPtr<CefLifeSpanHandler> ChromiumPageSource::Client::GetLifeSpanHandler() {
@@ -406,8 +409,11 @@ bool ChromiumPageSource::Client::OnProcessMessageReceived(
   }
   if (name == "okbjs/GetAppSettings" || name == "okbjs/SendToPluginBackend") {
     const auto args = message->GetArgumentList();
+    // The page source can be gone; the plugin's back end isn't
     const auto pageSource = mPageSource.lock();
-    if (pageSource && pageSource->mKind == Kind::Plugin && !args->GetBool(2)) {
+    const auto isPlugin =
+      !mPluginID.empty() || (pageSource && pageSource->mKind == Kind::Plugin);
+    if (isPlugin && !args->GetBool(2)) {
       this->SendJSAsyncResult(
         frame,
         process,
