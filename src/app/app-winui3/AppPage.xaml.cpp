@@ -23,7 +23,6 @@
 #include <OpenKneeboard/KneeboardState.hpp>
 #include <OpenKneeboard/KneeboardText.hpp>
 #include <OpenKneeboard/KneeboardView.hpp>
-#include <OpenKneeboard/PluginApproval.hpp>
 #include <OpenKneeboard/PluginInstallText.hpp>
 #include <OpenKneeboard/PluginRuntime.hpp>
 #include <OpenKneeboard/PluginSettings.hpp>
@@ -604,20 +603,13 @@ void AppPage::RefreshPlugin(const std::shared_ptr<ITab>& tab) {
     return;
   }
 
-  const auto approvals = mKneeboard->GetAppSettings().mPluginApprovals;
-  const auto approval = approvals.find(plugin->mID);
-  const auto approved = approval != approvals.end()
-    && IsCoveredBy(plugin->mPermissions, approval->second);
+  const auto description = DescribePlugin(mKneeboard.get(), *plugin);
+  const auto approved = description.mIsApproved;
   ApprovedText().Visibility(VisibleIf(approved));
   NotApprovedText().Visibility(VisibleIf(!approved));
   ApproveButton().Visibility(VisibleIf(!approved));
-  RevokeButton().Visibility(VisibleIf(approval != approvals.end()));
-  std::string permissions =
-    approved ? _("This plugin can:") : _("If you approve it, this plugin can:");
-  for (const auto& line: PermissionLines(plugin->mPermissions)) {
-    permissions += "\n\u2022 " + line;
-  }
-  PermissionsText().Text(to_hstring(permissions));
+  RevokeButton().Visibility(VisibleIf(description.mHasApproval));
+  PermissionsText().Text(to_hstring(description.mPermissions));
 
   // It's in the bar at the top if it needs approval
   const auto status = approved || !plugin->HasComponent()
@@ -625,14 +617,7 @@ void AppPage::RefreshPlugin(const std::shared_ptr<ITab>& tab) {
     : std::string {};
   PluginStatusText().Text(to_hstring(status));
   PluginStatusText().Visibility(VisibleIf(!status.empty()));
-  auto version = std::format(
-    _("Version {}"),
-    PluginDisplayText(plugin->mMetadata.mPluginReadableVersion));
-  if (!plugin->mMetadata.mAuthor.empty()) {
-    version +=
-      std::format(_(" by {}"), PluginDisplayText(plugin->mMetadata.mAuthor));
-  }
-  PluginVersionText().Text(to_hstring(version));
+  PluginVersionText().Text(to_hstring(description.mVersion));
   UninstallButton().Visibility(VisibleIf(IsOwnInstall(*plugin)));
 }
 

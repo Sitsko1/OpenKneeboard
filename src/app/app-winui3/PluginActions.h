@@ -43,6 +43,21 @@ namespace OpenKneeboard {
 bool IsOwnInstall(const Plugin&);
 task<void> RevokePluginApproval(KneeboardState*, Plugin);
 
+struct PluginDescription {
+  std::string mVersion;
+  std::string mPermissions;
+  bool mIsApproved {false};
+  /// Which may be for an older version, that asked for less
+  bool mHasApproval {false};
+};
+PluginDescription DescribePlugin(KneeboardState*, const Plugin&);
+
+/// For any plugin, as only those with an app in this profile have a page
+task<void> ShowPluginPermissions(
+  winrt::Microsoft::UI::Xaml::XamlRoot,
+  audited_ptr<KneeboardState>,
+  Plugin);
+
 /// After a dialog: what it asked about is no longer the same. `title` says what
 /// didn't happen.
 task<void> ShowSomethingChanged(

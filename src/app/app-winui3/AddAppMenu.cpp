@@ -341,6 +341,10 @@ fire_and_forget RunUninstallPlugin(AddAppContext ctx, Plugin plugin) {
   co_await UninstallPlugin(ctx.mGetXamlRoot(), ctx.mKneeboard, plugin);
 }
 
+fire_and_forget RunShowPluginPermissions(AddAppContext ctx, Plugin plugin) {
+  co_await ShowPluginPermissions(ctx.mGetXamlRoot(), ctx.mKneeboard, plugin);
+}
+
 fire_and_forget
 RunRestoreApp(AddAppContext ctx, winrt::guid app, winrt::guid profile) {
   co_await RestoreApps(ctx.mGetXamlRoot(), ctx.mKneeboard, {app}, profile);
@@ -363,8 +367,12 @@ MenuFlyoutSubItem MakeInstalledPluginsMenu(
       item.Items().Append(
         MakePluginTabItem(ctx, type, std::format(_("Add {}"), type.mName)));
     }
+    item.Items().Append(MenuFlyoutSeparator {});
+    item.Items().Append(
+      MakeItem(_("Permissions\u2026"), "\ue8d7", [ctx, plugin]() {
+        RunShowPluginPermissions(ctx, plugin);
+      }));
     if (IsOwnInstall(plugin)) {
-      item.Items().Append(MenuFlyoutSeparator {});
       item.Items().Append(
         MakeItem(_("Uninstall\u2026"), "\ue74d", [ctx, plugin]() {
           RunUninstallPlugin(ctx, plugin);

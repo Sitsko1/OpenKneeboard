@@ -257,6 +257,57 @@ task<void> RevokePluginApproval(KneeboardState* kneeboard, Plugin plugin) {
   kneeboard->GetPluginRuntime()->Reschedule();
 }
 
+PluginDescription DescribePlugin(
+  KneeboardState* kneeboard,
+  const Plugin& plugin) {
+  PluginDescription ret {
+    .mVersion = std::format(
+      _("Version {}"),
+      PluginDisplayText(plugin.mMetadata.mPluginReadableVersion)),
+    .mIsApproved = IsApproved(kneeboard, plugin),
+    .mHasApproval =
+      kneeboard->GetAppSettings().mPluginApprovals.contains(plugin.mID),
+  };
+  if (!plugin.mMetadata.mAuthor.empty()) {
+    ret.mVersion +=
+      std::format(_(" by {}"), PluginDisplayText(plugin.mMetadata.mAuthor));
+  }
+  ret.mPermissions = ret.mIsApproved ? _("This plugin can:")
+                                     : _("If you approve it, this plugin can:");
+  for (const auto& line: PermissionLines(plugin.mPermissions)) {
+    ret.mPermissions += "\n\u2022 " + line;
+  }
+  return ret;
+}
+
+task<void> ShowPluginPermissions(
+  XamlRoot xamlRoot,
+  audited_ptr<KneeboardState> kneeboard,
+  Plugin plugin) {
+  const auto description = DescribePlugin(kneeboard.get(), plugin);
+  auto text = description.mVersion + "\n\n";
+  if (plugin.HasComponent()) {
+    text += std::format(
+      "{}\n\n{}",
+      description.mIsApproved ? _("Approved") : _("Not approved yet"),
+      description.mPermissions);
+  } else {
+    text += _("It only has pages, so it doesn't need your approval.");
+  }
+  auto dialog = MakeDialog(
+    xamlRoot,
+    std::format(
+      _("Permissions of {}"), PluginDisplayText(plugin.mMetadata.mPluginName)),
+    text);
+  dialog.CloseButtonText(_(L"Close"));
+  if (description.mHasApproval) {
+    dialog.PrimaryButtonText(_(L"Revoke approval"));
+  }
+  if (co_await dialog.ShowAsync() == ContentDialogResult::Primary) {
+    co_await RevokePluginApproval(kneeboard.get(), plugin);
+  }
+}
+
 task<RemoveChoice> AskHowToRemove(
   XamlRoot xamlRoot,
   std::string title,
