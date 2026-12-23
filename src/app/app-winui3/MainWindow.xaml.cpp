@@ -55,7 +55,9 @@
 
 #include <winrt/Microsoft.UI.Windowing.h>
 #include <winrt/Microsoft.UI.Xaml.Automation.h>
+#include <winrt/Microsoft.UI.Xaml.Input.h>
 #include <winrt/Microsoft.UI.Xaml.Media.Animation.h>
+#include <winrt/Microsoft.UI.Xaml.Media.h>
 #include <winrt/Windows.ApplicationModel.Core.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.UI.Xaml.Interop.h>
@@ -622,7 +624,7 @@ OpenKneeboard::fire_and_forget MainWindow::UpdateProfileSwitcherVisibility() {
   MenuFlyoutItem settingsItem;
   settingsItem.Text(_(L"Edit profiles..."));
   settingsItem.Click([this](const auto&, const auto&) {
-    Frame().Navigate(xaml_typename<ProfilesPage>());
+    this->OpenPage(xaml_typename<ProfilesPage>());
   });
   uiProfiles.Append(settingsItem);
 }
@@ -778,7 +780,8 @@ void MainWindow::UpdateAppPage() {
     this->LeavePage(xaml_typename<AppsPage>());
     return;
   }
-  this->ForgetMissingPages();
+  // Also after going to the next app, which may be the one to go back to
+  const scope_exit forget([this]() { this->ForgetMissingPages(); });
 
   const auto current = GetCurrentApp(*mKneeboard->GetAppWindowView());
   if (!current || current->GetRuntimeID() == shown) {
@@ -799,9 +802,12 @@ void MainWindow::UpdateKneeboardPage() {
   const auto assign = content.try_as<OpenKneeboardApp::AssignAppsPage>();
   if (
     (page && get_self<KneeboardPage>(page)->IsGone())
-    || (layout && get_self<KneeboardLayoutPage>(layout)->IsGone())
-    || (assign && get_self<AssignAppsPage>(assign)->IsGone())) {
+    || (layout && get_self<KneeboardLayoutPage>(layout)->IsGone())) {
     this->LeavePage(xaml_typename<OpenKneeboardApp::KneeboardsPage>());
+    return;
+  }
+  if (assign && get_self<AssignAppsPage>(assign)->IsGone()) {
+    this->LeavePage(xaml_typename<AppsPage>());
     return;
   }
   this->ForgetMissingPages();
@@ -812,13 +818,6 @@ void MainWindow::LeavePage(
   Frame().Navigate(list);
   Frame().BackStack().RemoveAtEnd();
   this->ForgetMissingPages();
-  const auto backStack = Frame().BackStack();
-  if (
-    backStack.Size() > 0
-    && backStack.GetAt(backStack.Size() - 1).SourcePageType().Name
-      == list.Name) {
-    backStack.RemoveAtEnd();
-  }
 }
 
 void MainWindow::ForgetMissingPages() {
@@ -857,11 +856,28 @@ void MainWindow::ForgetMissingPages() {
     return kneeboard != winrt::guid {}
     && !std::ranges::contains(views, kneeboard, &ViewSettings::mGuid);
   };
+  const auto isSame = [](const IInspectable& a, const IInspectable& b) {
+    const auto isEqual = [&]<class T>(const T& none) {
+      return unbox_value_or<T>(a, none) == unbox_value_or<T>(b, none);
+    };
+    return isEqual(uint64_t {}) && isEqual(winrt::guid {})
+      && isEqual(hstring {});
+  };
   const auto backStack = Frame().BackStack();
+  auto nextPage = hstring {Frame().CurrentSourcePageType().Name};
+  auto nextParameter = mPageParameter;
   for (auto i = backStack.Size(); i-- > 0;) {
-    if (isMissing(backStack.GetAt(i))) {
+    const auto entry = backStack.GetAt(i);
+    const auto page = entry.SourcePageType().Name;
+    const auto parameter = entry.Parameter();
+    if (
+      isMissing(entry)
+      || (page == nextPage && isSame(parameter, nextParameter))) {
       backStack.RemoveAt(i);
+      continue;
     }
+    nextPage = page;
+    nextParameter = parameter;
   }
 }
 
@@ -897,6 +913,11 @@ void MainWindow::OnNavigationItemInvoked(
     ? xaml_typename<OpenKneeboardApp::KneeboardsPage>()
     : item == HelpNavItem() ? xaml_typename<HelpPage>()
                             : xaml_typename<HomePage>();
+  this->OpenPage(page);
+}
+
+void MainWindow::OpenPage(
+  const winrt::Windows::UI::Xaml::Interop::TypeName& page) {
   if (Frame().CurrentSourcePageType().Name != page.Name) {
     Frame().Navigate(page);
   }
@@ -906,6 +927,7 @@ void MainWindow::OnNavigated(
   const IInspectable&,
   const NavigationEventArgs& args) noexcept {
   const auto page = args.SourcePageType();
+  mPageParameter = args.Parameter();
   const auto navigation = Navigation();
   if (IsAnyOf<HomePage>(page)) {
     navigation.SelectedItem(HomeNavItem());
@@ -952,11 +974,11 @@ OpenKneeboard::fire_and_forget MainWindow::LaunchOpenKneeboardURI(
   using namespace SpecialURIs::Paths;
 
   if (path == SettingsInput) {
-    Frame().Navigate(xaml_typename<InputSettingsPage>());
+    this->OpenPage(xaml_typename<InputSettingsPage>());
     co_return;
   }
   if (path == SettingsTabs) {
-    Frame().Navigate(xaml_typename<AppsPage>());
+    this->OpenPage(xaml_typename<AppsPage>());
     co_return;
   }
 
@@ -1001,7 +1023,18 @@ void MainWindow::Show() {
 void MainWindow::FocusContent() {
   // `ShowWindow()` doesn't give the content the keyboard focus, as `Activate()`
   // does, so keys did nothing until something was clicked
-  if (const auto focus = GetFocus(); !focus || focus == mHwnd) {
+  if (const auto focus = GetFocus(); focus && focus != mHwnd) {
+    return;
+  }
+  const auto root = Navigation().XamlRoot();
+  if (
+    const auto element =
+      Input::FocusManager::GetFocusedElement(root).try_as<UIElement>()) {
+    // Such as the default button of a dialog that opened meanwhile
+    element.Focus(FocusState::Programmatic);
+    return;
+  }
+  if (Media::VisualTreeHelper::GetOpenPopupsForXamlRoot(root).Size() == 0) {
     HomeNavItem().Focus(FocusState::Programmatic);
   }
 }

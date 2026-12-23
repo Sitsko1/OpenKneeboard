@@ -71,6 +71,8 @@ struct MainWindow : MainWindowT<MainWindow>,
 
   void Show();
   void FocusContent();
+  /// Does nothing if it's already shown
+  void OpenPage(const winrt::Windows::UI::Xaml::Interop::TypeName&);
 
   // Used instead of a timer so there is always a positive amount
   // of time between iterations; this keeps the UI responsive, and
@@ -89,8 +91,10 @@ struct MainWindow : MainWindowT<MainWindow>,
   /// it usually was opened from.
   void LeavePage(const winrt::Windows::UI::Xaml::Interop::TypeName& list);
   /// Going back to the page of an app or kneeboard that's gone would show
-  /// nothing
+  /// nothing. Without them, the same page can be there twice in a row.
   void ForgetMissingPages();
+  /// What the shown page was opened with
+  IInspectable mPageParameter {nullptr};
   OpenKneeboard::fire_and_forget OnAPIEvent(APIEvent);
   OpenKneeboard::fire_and_forget OnLoaded();
   OpenKneeboard::fire_and_forget UpdateProfileSwitcherVisibility();
