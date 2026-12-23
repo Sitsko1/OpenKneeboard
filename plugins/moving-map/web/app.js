@@ -1,4 +1,4 @@
-import { tileUrl } from "./tile-url.js";
+import { TileLoading, isLocal, tileUrl } from "./tile-url.js";
 import { initUnits, distance, altitude } from "./units.js";
 
 const canvas = document.getElementById("map");
@@ -99,8 +99,14 @@ function drawScaleBar(scale) {
 
 // Tiles are a fixed zoom-10 approximate backdrop, not tied to the map scale.
 let tileKey = "";
+let tileTemplate = "";
+const tileLoading = new TileLoading(() => draw());
 
 function drawTiles(ship, template) {
+  if (template !== tileTemplate) {
+    tileTemplate = template;
+    tileLoading.stop();
+  }
   if (!template) {
     tileKey = "";
     tiles.replaceChildren();
@@ -113,6 +119,7 @@ function drawTiles(ship, template) {
   const key = `${template}|${Math.floor(fx)}|${Math.floor(fy)}`;
   const rebuild = key !== tileKey;
   tileKey = key;
+  const events = rebuild ? tileLoading.start() : null;
   if (rebuild) tiles.replaceChildren();
   let i = 0;
   for (let dx = -2; dx <= 2; dx++) {
@@ -120,6 +127,14 @@ function drawTiles(ship, template) {
       let img = tiles.children[i];
       if (!img) {
         img = document.createElement("img");
+        img.alt = "";
+        // Or a broken image would cover the grid
+        img.style.visibility = "hidden";
+        img.onload = () => {
+          img.style.visibility = "";
+          events.onload();
+        };
+        img.onerror = events.onerror;
         const url = tileUrl(template, TILE_ZOOM, Math.floor(fx) + dx, Math.floor(fy) + dy);
         if (url) img.src = url;
         tiles.append(img);
@@ -140,19 +155,23 @@ function draw() {
   let template = settings.tileUrl.trim();
   let problem = "";
   if (template && !tileUrl(template, TILE_ZOOM, 0, 0)) {
+    problem = isLocal(template)
+      ? "OpenKneeboard doesn't allow tile servers on this computer or your home network."
+      : "Check the tile server URL in this app's settings.";
     template = "";
-    problem = "Check the tile server URL in this app's settings.";
+  }
+  drawTiles(ship, ship ? template : "");
+  if (tileLoading.failed) {
+    problem = "Map tiles aren't loading. Check the tile server URL in this app's settings.";
   }
   // Only on a change, or screen readers would repeat it
   if (tileProblem.textContent !== problem) tileProblem.textContent = problem;
   if (!ship) {
     // Shows what the settings do, also without a mission
-    drawTiles(null, "");
     drawGrid({ x: 0, z: 0 }, scale, grid);
     drawScaleBar(scale);
     return;
   }
-  drawTiles(ship, template);
   drawGrid(ship, scale, grid);
   if (state.route) drawRoute(state.route, ship, scale);
   if (state.bullseye) drawBullseye(state.bullseye, ship, scale);

@@ -83,7 +83,7 @@ Example:
         {
           "ID": "tileUrl",
           "Name": "Tile server URL",
-          "Description": "{z}, {x} and {y} are filled in for each tile. Leave empty to show a plain grid.",
+          "Description": "An https: server on the internet. {z}, {x} and {y} are filled in. Leave empty for a plain grid.",
           "Type": "Text",
           "Default": ""
         },
@@ -471,7 +471,7 @@ Three sample plugins live in `plugins/`. Each is a Rust back end with an HTML fr
 
 | Sample | Source | Shows |
 |---|---|---|
-| Moving Map | `plugins/moving-map/` | Own ship, route and bullseye on a canvas, from `SelfData`, `Route` and `Bullseye`. Has [settings](#settings) for the tile server, zoom and grid, and needs no storage of its own. Tiles are only loaded over `https:`, or over `http:` from `localhost` or a private address. The built-in browser currently blocks plugin pages from reaching local addresses, so tiles from a local server don't show yet. The tile backdrop is approximate: a fixed zoom of 10 that doesn't follow the scale. |
+| Moving Map | `plugins/moving-map/` | Own ship, route and bullseye on a canvas, from `SelfData`, `Route` and `Bullseye`. Has [settings](#settings) for the tile server, zoom and grid, and needs no storage of its own. Tiles are only loaded over `https:` from the internet: OpenKneeboard's browser doesn't let plugin pages reach this computer or the home network, and such a request never ends. The tile backdrop is approximate: a fixed zoom of 10 that doesn't follow the scale. |
 | Fuel Ladder | `plugins/fuel-ladder/` | Planned fuel per waypoint against the actual total, from `FuelState` and `Route`. Keeps its plan through tab switches. A plan isn't tied to an aircraft. |
 | Flight Log | `plugins/flight-log/` | Records each sortie's track and lists the sorties. A back-end restart in the middle of a mission starts a new sortie. |
 
