@@ -98,6 +98,20 @@ void KneeboardPage::OnSizeChanged(
     false);
 }
 
+void KneeboardPage::OnPositionSizeChanged(
+  const IInspectable& sender,
+  const SizeChangedEventArgs& args) {
+  if (args.NewSize().Width == args.PreviousSize().Width) {
+    return;
+  }
+  // Three columns, or two if that would cut off the text
+  constexpr double MinFieldWidth = 122;
+  const auto width = args.NewSize().Width;
+  const auto grid = sender.as<Grid>();
+  const auto third = (width - (2 * grid.ColumnSpacing())) / 3;
+  ArrangeInColumns(grid, width, std::max(MinFieldWidth, third - 1));
+}
+
 bool KneeboardPage::IsGone() const {
   return mKneeboard->GetProfileSettings().mActiveProfile != mProfile
     || !std::ranges::contains(
@@ -615,8 +629,19 @@ void KneeboardPage::OnRemoveAppClick(
       mRowToFocus = i;
     }
   }
-  this->Change([id = mID, app = tab->GetPersistentID()](Kneeboards& k) {
+  this->Change([weak = get_weak(),
+                id = mID,
+                app = tab->GetPersistentID(),
+                title = tab->GetTitle()](Kneeboards& k) {
     TakeAppOff(k, id, app);
+    if (const auto self = weak.get(); self && !self->mHasLeft) {
+      Announce(
+        self->TitleText(),
+        std::format(
+          _("{} removed from {}. Ctrl+Z brings it back."),
+          title,
+          FindView(k, id)->mName));
+    }
   });
 }
 

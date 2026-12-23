@@ -57,6 +57,9 @@ struct KneeboardPage : KneeboardPageT<KneeboardPage>,
   void OnDeleteClick(const IInspectable&, const IInspectable&);
   void OnAssignAppsClick(const IInspectable&, const IInspectable&);
 
+  void OnPositionSizeChanged(
+    const IInspectable&,
+    const Microsoft::UI::Xaml::SizeChangedEventArgs&);
   void OnWhileFlyingClick(const IInspectable&, const IInspectable&);
   void OnUndoClick(const IInspectable&, const IInspectable&);
   void OnPageKeyDown(

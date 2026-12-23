@@ -153,7 +153,10 @@ void AppsPage::Refresh() {
   }
 
   AppUIData::UpdateRows(List(), mItems, rows);
-  List().Visibility(VisibleIf(!rows.empty()));
+  for (const UIElement& it: {
+         UIElement {List()}, UIElement {HintText()}, UIElement {Buttons()}}) {
+    it.Visibility(VisibleIf(!rows.empty()));
+  }
   NoApps().Visibility(VisibleIf(rows.empty()));
 }
 

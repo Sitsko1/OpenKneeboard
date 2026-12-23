@@ -229,6 +229,7 @@
               </StackPanel>
             </StackPanel>
             <HyperlinkButton
+              Margin="-12,0,0,0"
               Content="Set the buttons for use while flying"
               Click="OnWhileFlyingClick"/>
           </StackPanel>
@@ -248,7 +249,8 @@
                   RowDefinitions="Auto,Auto,Auto"
                   ColumnDefinitions="*,*,*"
                   RowSpacing="12"
-                  ColumnSpacing="12">
+                  ColumnSpacing="12"
+                  SizeChanged="OnPositionSizeChanged">
                   <NumberBox
                     x:Name="SideBox"
                     Grid.Row="0"

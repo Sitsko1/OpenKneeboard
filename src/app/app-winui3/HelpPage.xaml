@@ -25,7 +25,7 @@
         BorderThickness="1">
         <HyperlinkButton
           NavigateUri="https://github.com/Sitsko1/OpenKneeboard/blob/master/docs/quick-start.md">
-          Quick-start guide
+          Quick Start guide
         </HyperlinkButton>
         <HyperlinkButton
           NavigateUri="https://github.com/Sitsko1/OpenKneeboard/tree/master/docs">

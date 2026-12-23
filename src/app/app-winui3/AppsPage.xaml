@@ -173,6 +173,7 @@
           AutomationProperties.HeadingLevel="Level1"
           Text="Apps"/>
         <TextBlock
+          x:Name="HintText"
           Style="{StaticResource BodyTextBlockStyle}"
           Foreground="{ThemeResource TextFillColorSecondaryBrush}">
           Everything a kneeboard can show. Select an app to read it or change its

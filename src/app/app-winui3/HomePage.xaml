@@ -55,7 +55,7 @@
             Style="{StaticResource AccentButtonStyle}"
             Click="OnStartClick"/>
           <HyperlinkButton
-            Content="Quick-start guide"
+            Content="Quick Start guide"
             NavigateUri="https://github.com/Sitsko1/OpenKneeboard/blob/master/docs/quick-start.md"/>
         </StackPanel>
       </StackPanel>
