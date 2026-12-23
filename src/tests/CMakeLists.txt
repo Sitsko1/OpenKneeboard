@@ -48,6 +48,7 @@ add_executable(
   KneeboardLayout_test.cpp
   KneeboardText_test.cpp
   KneeboardsUndo_test.cpp
+  MouseEmulation_test.cpp
   OpenXRLayerRegistry_test.cpp
   SpirvBlobs_test.cpp
   TabBase_test.cpp
@@ -59,6 +60,7 @@ add_executable(
   ../app/app-common/KneeboardLayout.cpp
   ../app/app-common/KneeboardText.cpp
   ../app/app-common/KneeboardsUndo.cpp
+  ../app/app-common/MouseEmulation.cpp
   ../app/app-common/NewInstallation.cpp
   ../app/app-common/Plugin.cpp
   ../app/app-common/PluginApproval.cpp

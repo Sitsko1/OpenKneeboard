@@ -241,6 +241,20 @@ void ChromiumPageSource::Client::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
 void ChromiumPageSource::Client::OnDevToolsAgentDetached(
   CefRefPtr<CefBrowser>) {}
 
+CefRefPtr<CefContextMenuHandler>
+ChromiumPageSource::Client::GetContextMenuHandler() {
+  return this;
+}
+
+void ChromiumPageSource::Client::OnBeforeContextMenu(
+  CefRefPtr<CefBrowser>,
+  CefRefPtr<CefFrame>,
+  CefRefPtr<CefContextMenuParams>,
+  CefRefPtr<CefMenuModel> model) {
+  // It would open as a window on the desktop, not on the kneeboard
+  model->Clear();
+}
+
 CefRefPtr<CefLifeSpanHandler> ChromiumPageSource::Client::GetLifeSpanHandler() {
   return this;
 }
@@ -534,75 +548,49 @@ void ChromiumPageSource::Client::PostCursorEvent(const CursorEvent& ev) {
     return;
   }
 
-  const scope_exit updateCursorEvent {[this, &ev]() {
-    mLastCursorEventAt = std::chrono::steady_clock::now();
-    mLastCursorEvent = ev;
-  }};
+  mLastCursorEventAt = std::chrono::steady_clock::now();
 
-  const auto epsilon = std::numeric_limits<decltype(ev.mX)>::epsilon();
-  if (ev.mX < epsilon || ev.mY < epsilon) {
-    if (!mIsHovered) {
-      return;
+  for (const auto& it: mMouse.Next(ev)) {
+    using Button = MouseEmulation::Button;
+    using enum MouseEmulation::Event::Kind;
+
+    // XButton1 and XButton2 are not currently supported by CEF
+    CefMouseEvent cme;
+    cme.x = it.mX;
+    cme.y = it.mY;
+    if (it.mHeld & std::to_underlying(Button::Left)) {
+      cme.modifiers |= EVENTFLAG_LEFT_MOUSE_BUTTON;
     }
-    mIsHovered = false;
-    host->SendMouseMoveEvent({}, /* mouseLeave = */ true);
-    return;
-  }
+    if (it.mHeld & std::to_underlying(Button::Right)) {
+      cme.modifiers |= EVENTFLAG_RIGHT_MOUSE_BUTTON;
+    }
+    if (it.mHeld & std::to_underlying(Button::Middle)) {
+      cme.modifiers |= EVENTFLAG_MIDDLE_MOUSE_BUTTON;
+    }
 
-  mIsHovered = true;
-  CefMouseEvent cme;
-  cme.x = static_cast<int>(std::lround(ev.mX));
-  cme.y = static_cast<int>(std::lround(ev.mY));
-
-  if (ev.HavePrimaryButton()) {
-    cme.modifiers |= EVENTFLAG_LEFT_MOUSE_BUTTON;
-  }
-  if (ev.HaveSecondaryButton()) {
-    cme.modifiers |= EVENTFLAG_RIGHT_MOUSE_BUTTON;
-  }
-  using Mask = CursorEvent::MouseButtonsMask;
-  if (ev.HaveMouseData(Mask::Middle)) {
-    cme.modifiers |= EVENTFLAG_MIDDLE_MOUSE_BUTTON;
-  }
-
-  // XButton1 and XButton2 are not currently supported by CEF
-
-  if ((ev.mButtons == mLastCursorEvent.mButtons) && !ev.mWheelDeltaY) {
-    host->SendMouseMoveEvent(cme, /* mouseLeave = */ false);
-    return;
-  }
-
-  const auto leftDown =
-    ev.HavePrimaryButton() && !mLastCursorEvent.HavePrimaryButton();
-  const auto leftUp =
-    mLastCursorEvent.HavePrimaryButton() && !ev.HavePrimaryButton();
-  const auto rightDown =
-    ev.HaveSecondaryButton() && !mLastCursorEvent.HaveSecondaryButton();
-  const auto rightUp =
-    mLastCursorEvent.HaveSecondaryButton() && !ev.HaveSecondaryButton();
-  const auto middleDown = ev.HaveMouseData(Mask::Middle)
-    && !mLastCursorEvent.HaveMouseData(Mask::Middle);
-  const auto middleUp = mLastCursorEvent.HaveMouseData(Mask::Middle)
-    && !ev.HaveMouseData(Mask::Middle);
-
-  using enum cef_mouse_button_type_t;
-  if (leftDown || leftUp) {
-    host->SendMouseClickEvent(cme, MBT_LEFT, leftUp, 1);
-  }
-  if (rightDown || rightUp) {
-    host->SendMouseClickEvent(cme, MBT_RIGHT, rightUp, 1);
-  }
-  if (middleDown || middleUp) {
-    host->SendMouseClickEvent(cme, MBT_MIDDLE, middleUp, 1);
-  }
-
-  if (ev.mWheelDeltaY) {
-    // TODO: scale by SPI_GETWHEELSCROLLLINES
-    static constexpr int64_t PixelsPerNotch = 40;
-    const auto deltaY =
-      (ev.mWheelDeltaY * PixelsPerNotch) / CursorEvent::MouseWheelDelta;
-    host->SendMouseWheelEvent(
-      cme, /* deltaX = */ 0, /* deltaY = */ static_cast<int>(deltaY));
+    switch (it.mKind) {
+      case Move:
+      case Leave:
+        host->SendMouseMoveEvent(cme, /* mouseLeave = */ it.mKind == Leave);
+        break;
+      case Down:
+      case Up: {
+        const auto button = it.mButton == Button::Left ? MBT_LEFT
+          : it.mButton == Button::Right                ? MBT_RIGHT
+                                                       : MBT_MIDDLE;
+        host->SendMouseClickEvent(cme, button, it.mKind == Up, 1);
+        break;
+      }
+      case Wheel: {
+        // TODO: scale by SPI_GETWHEELSCROLLLINES
+        static constexpr int64_t PixelsPerNotch = 40;
+        const auto deltaY =
+          (it.mWheelDeltaY * PixelsPerNotch) / CursorEvent::MouseWheelDelta;
+        host->SendMouseWheelEvent(
+          cme, /* deltaX = */ 0, /* deltaY = */ static_cast<int>(deltaY));
+        break;
+      }
+    }
   }
 }
 
