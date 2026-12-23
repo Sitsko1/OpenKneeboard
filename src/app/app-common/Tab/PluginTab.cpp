@@ -286,6 +286,10 @@ PageIndex PluginTab::GetPageCount() const {
 
 task<void>
 PluginTab::RenderPage(RenderContext ctx, PageID page, PixelRect rect) {
+  if (mState != State::OK) {
+    // The message is black, and what's behind it can be dark
+    ctx.d2d()->FillRectangle(rect, mDXResources->mWhiteBrush.get());
+  }
   switch (mState) {
     case State::OK:
       co_await PageSourceWithDelegates::RenderPage(ctx, page, rect);
