@@ -22,7 +22,7 @@
           Margin="0,4"
           Padding="16,12">
           <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="24"/>
+            <ColumnDefinition Width="36"/>
             <ColumnDefinition Width="*"/>
             <ColumnDefinition x:Name="KneeboardsColumn" Width="*"/>
             <ColumnDefinition x:Name="ButtonColumn" Width="176"/>
@@ -62,10 +62,11 @@
               </VisualState>
             </VisualStateGroup>
           </VisualStateManager.VisualStateGroups>
-          <FontIcon
-            Grid.Column="0"
-            FontSize="20"
-            Glyph="{x:Bind Glyph, Mode=OneWay}"/>
+          <Border Grid.Column="0" Style="{StaticResource AppIconTileStyle}">
+            <FontIcon
+              Style="{StaticResource AppIconStyle}"
+              Glyph="{x:Bind Glyph, Mode=OneWay}"/>
+          </Border>
           <StackPanel
             Grid.Column="1"
             VerticalAlignment="Center">
@@ -243,6 +244,17 @@
       Margin="0,96"
       Spacing="16"
       Visibility="Collapsed">
+      <Border
+        HorizontalAlignment="Center"
+        Width="72"
+        Height="72"
+        CornerRadius="12"
+        Style="{StaticResource AppIconTileStyle}">
+        <FontIcon
+          Style="{StaticResource AppIconStyle}"
+          FontSize="36"
+          Glyph="&#xF8E1;"/>
+      </Border>
       <TextBlock
         HorizontalAlignment="Center"
         Style="{StaticResource SubtitleTextBlockStyle}"

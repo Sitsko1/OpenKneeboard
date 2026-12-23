@@ -13,7 +13,7 @@
 #include "AssignAppsPage.xaml.h"
 #include "Globals.h"
 #include "KneeboardPage.xaml.h"
-#include "KneeboardThumbnail.h"
+#include "CockpitDrawing.h"
 #include "KneeboardsPage.xaml.h"
 #include "PluginActions.h"
 
@@ -197,6 +197,10 @@ void KneeboardLayoutPage::OnSizeChanged(
   };
   stackButtons(Buttons());
   stackButtons(CardButtons());
+  // Three buttons with icons are wider than the narrowest window
+  CardButtons().Orientation(
+    args.NewSize().Width < 440 ? Orientation::Vertical
+                               : Orientation::Horizontal);
 
   Drawings().Orientation(
     isStacked ? Orientation::Vertical : Orientation::Horizontal);
@@ -251,6 +255,8 @@ KneeboardLayoutPage::Shape KneeboardLayoutPage::MakeShape(
   ret.mTarget.StrokeThickness(12);
   ret.mTarget.StrokeLineJoin(Media::PenLineJoin::Round);
   ret.mPolygon = {};
+  const Canvas page;
+  ret.mPage.emplace(page);
   ret.mName = {};
   ret.mLabel = {};
   ret.mLabel.Child(ret.mName);
@@ -259,6 +265,7 @@ KneeboardLayoutPage::Shape KneeboardLayoutPage::MakeShape(
   Canvas content;
   content.Children().Append(ret.mTarget);
   content.Children().Append(ret.mPolygon);
+  content.Children().Append(page);
   content.Children().Append(ret.mLabel);
 
   ret.mControl = {};
@@ -867,20 +874,31 @@ void KneeboardLayoutPage::RedrawAbove(
       corners);
   }
 
+  if (mDrawnAbove != std::tuple {mAbove.mScale, mAbove.mCenterX, mAbove.mCenterY}) {
+    mDrawnAbove = {mAbove.mScale, mAbove.mCenterX, mAbove.mCenterY};
+    DrawCockpitFromAbove(AboveBackdrop(), mAbove);
+  }
+
   const auto diameter = static_cast<double>(mAbove.mScale);
   HalfMeter().Width(diameter);
   HalfMeter().Height(diameter);
   Canvas::SetLeft(HalfMeter(), mAbove.mCenterX - (diameter / 2));
   Canvas::SetTop(HalfMeter(), mAbove.mCenterY - (diameter / 2));
-  const auto centerText = [&](const TextBlock& text, const double top) {
-    text.Measure({1000, 1000});
-    Canvas::SetLeft(text, mAbove.mCenterX - (text.DesiredSize().Width / 2));
-    Canvas::SetTop(text, top);
-  };
-  centerText(HalfMeterText(), mAbove.mCenterY - (diameter / 2) - 20);
-  Canvas::SetLeft(Head(), mAbove.mCenterX - (Head().Width() / 2));
-  Canvas::SetTop(Head(), mAbove.mCenterY - (Head().Height() / 2));
-  centerText(HeadText(), mAbove.mCenterY + 20);
+  // Inside the ring, on the right, where kneeboards rarely are
+  HalfMeterText().Measure({1000, 1000});
+  Canvas::SetLeft(
+    HalfMeterText(),
+    mAbove.mCenterX + (diameter * 0.48) - HalfMeterText().DesiredSize().Width);
+  Canvas::SetTop(HalfMeterText(), mAbove.mCenterY - (diameter * 0.17));
+  // Below the drawn shoulders, if there's room
+  HeadText().Measure({1000, 1000});
+  const auto headText = HeadText().DesiredSize();
+  Canvas::SetLeft(HeadText(), mAbove.mCenterX - (headText.Width / 2));
+  Canvas::SetTop(
+    HeadText(),
+    std::min(
+      mAbove.mCenterY + (0.16 * diameter),
+      AboveCanvas().ActualHeight() - headText.Height - 4));
 
   auto next = corners.begin();
   for (std::size_t i = 0; i < views.size(); ++i) {
@@ -928,6 +946,7 @@ void KneeboardLayoutPage::PlaceShape(
   control.Height(bottom - top + (2 * margin));
   shape.mTarget.Points(ToPoints(relative));
   shape.mPolygon.Points(ToPoints(relative));
+  shape.mPage->Place(std::span<const Point, 4> {relative});
 
   const auto isSelected = view.mGuid == mSelected;
   const auto style = [this](const wchar_t* key) {

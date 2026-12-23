@@ -162,33 +162,37 @@
               AutomationProperties.Name="From above"
               TabFocusNavigation="Once"
               SizeChanged="OnCanvasSizeChanged">
+              <Canvas x:Name="AboveBackdrop" IsHitTestVisible="False"/>
               <Ellipse
                 x:Name="HalfMeter"
                 IsHitTestVisible="False"
-                Stroke="{ThemeResource TextFillColorDisabledBrush}"
+                Stroke="{ThemeResource TextFillColorSecondaryBrush}"
                 StrokeDashArray="4,4"/>
-              <TextBlock
+              <Border
                 x:Name="HalfMeterText"
                 IsHitTestVisible="False"
-                Style="{StaticResource SecondaryTextStyle}"
-                Text="0.5 m"/>
-              <Ellipse
-                x:Name="Head"
-                Width="28"
-                Height="34"
-                IsHitTestVisible="False"
-                Style="{StaticResource SeatShapeStyle}"/>
-              <TextBlock
+                Style="{StaticResource LabelStyle}">
+                <TextBlock
+                  Style="{StaticResource SecondaryTextStyle}"
+                  Text="0.5 m"/>
+              </Border>
+              <Border
                 x:Name="HeadText"
                 IsHitTestVisible="False"
-                Style="{StaticResource SecondaryTextStyle}"
-                Text="You"/>
-              <TextBlock
-                Canvas.Left="12"
+                Style="{StaticResource LabelStyle}">
+                <TextBlock
+                  Style="{StaticResource SecondaryTextStyle}"
+                  Text="You"/>
+              </Border>
+              <Border
+                Canvas.Left="8"
                 Canvas.Top="8"
                 IsHitTestVisible="False"
-                Style="{StaticResource SecondaryTextStyle}"
-                Text="From above"/>
+                Style="{StaticResource LabelStyle}">
+                <TextBlock
+                  Style="{StaticResource SecondaryTextStyle}"
+                  Text="From above"/>
+              </Border>
             </Canvas>
           </Border>
         </StackPanel>
@@ -242,7 +246,7 @@
                 AutomationProperties.Name="Assign apps"
                 Click="OnAssignAppsClick">
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                  <FontIcon FontSize="16" Glyph="&#xE8FD;"/>
+                  <FontIcon FontSize="16" Glyph="&#xF8E2;"/>
                   <TextBlock Text="Assign apps"/>
                 </StackPanel>
               </Button>

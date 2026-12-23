@@ -43,6 +43,7 @@ namespace {
 constexpr double MinCardWidth = 320;
 constexpr std::size_t MaxAppsOnCard = 5;
 constexpr winrt::Windows::Foundation::Size PictureSize {120, 79};
+constexpr winrt::Windows::Foundation::Size EmptyPictureSize {320, 210};
 
 // Not in the page: it's another one after leaving and coming back. Only used in
 // the UI thread.
@@ -117,6 +118,9 @@ void KneeboardsPage::Refresh() {
             : std::format(_("{} have no apps yet."), JoinNames(empty))));
   SubtitleText().Visibility(VisibleIf(!cards.empty()));
   NoKneeboards().Visibility(VisibleIf(cards.empty()));
+  if (cards.empty() && !EmptyPicture().Child()) {
+    EmptyPicture().Child(CreateKneeboardThumbnail({}, {}, EmptyPictureSize));
+  }
   WhileFlying().Visibility(VisibleIf(!cards.empty()));
   Buttons().Visibility(VisibleIf(!cards.empty()));
   const auto isFull = views.size() >= MaxViewCount;

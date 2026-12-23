@@ -276,7 +276,7 @@ task<void> WindowCaptureTab::DisposeAsync() noexcept {
 
 std::string WindowCaptureTab::GetStaticGlyph() {
   // TVMonitor
-  return {"\ue7f4"};
+  return {"\uF8EE"};
 }
 
 task<void> WindowCaptureTab::Reload() {

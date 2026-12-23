@@ -77,7 +77,7 @@ void DCSBriefingTab::SetTextSize(const std::optional<float> size) {
 
 std::string DCSBriefingTab::GetGlyph() const { return GetStaticGlyph(); }
 
-std::string DCSBriefingTab::GetStaticGlyph() { return "\uE95D"; }
+std::string DCSBriefingTab::GetStaticGlyph() { return "\uF8F1"; }
 
 task<void> DCSBriefingTab::Reload() noexcept {
   const scope_exit emitEvents([this]() {

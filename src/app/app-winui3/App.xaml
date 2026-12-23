@@ -9,6 +9,69 @@
         <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
         <ResourceDictionary>
           <ResourceDictionary.ThemeDictionaries>
+            <!-- For CockpitDrawing.cpp -->
+            <ResourceDictionary x:Key="Light">
+              <LinearGradientBrush x:Key="SeatOutsideBrush" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Offset="0" Color="#BBD6E6"/>
+                <GradientStop Offset="1" Color="#DCEBF3"/>
+              </LinearGradientBrush>
+              <SolidColorBrush x:Key="SeatFrameBrush" Color="#6D7B84"/>
+              <SolidColorBrush x:Key="SeatWallBrush" Color="#B9C5CC"/>
+              <SolidColorBrush x:Key="SeatFloorBrush" Color="#A3B0B8"/>
+              <SolidColorBrush x:Key="SeatConsoleBrush" Color="#D3DCE1"/>
+              <SolidColorBrush x:Key="SeatPanelBrush" Color="#C4CFD5"/>
+              <SolidColorBrush x:Key="SeatHoodBrush" Color="#7F8D96"/>
+              <SolidColorBrush x:Key="SeatBezelBrush" Color="#5E6B74"/>
+              <SolidColorBrush x:Key="SeatScreenBrush" Color="#E3F1EE"/>
+              <SolidColorBrush x:Key="SeatGlowBrush" Color="#3C8F7E"/>
+              <SolidColorBrush x:Key="SeatInsetBrush" Color="#BECAD0"/>
+              <SolidColorBrush x:Key="SeatKnobBrush" Color="#87959E"/>
+              <LinearGradientBrush x:Key="SeatLegBrush" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Offset="0" Color="#94A5B0"/>
+                <GradientStop Offset="1" Color="#A9B8C1"/>
+              </LinearGradientBrush>
+              <SolidColorBrush x:Key="SeatCushionBrush" Color="#ABB8C0"/>
+              <SolidColorBrush x:Key="SeatStickBrush" Color="#5F6E78"/>
+              <SolidColorBrush x:Key="SeatLineBrush" Color="#8C9BA4"/>
+              <SolidColorBrush x:Key="SeatPilotBrush" Color="#8A9AA5"/>
+              <SolidColorBrush x:Key="SeatHelmetBrush" Color="#EDF1F3"/>
+              <SolidColorBrush x:Key="SeatVisorBrush" Color="#5E6B74"/>
+              <SolidColorBrush x:Key="PageBrush" Color="#FFFFFF"/>
+              <SolidColorBrush x:Key="PageTitleBrush" Color="#5E6C75"/>
+              <SolidColorBrush x:Key="PageLineBrush" Color="#B4BFC6"/>
+              <SolidColorBrush x:Key="PageClipBrush" Color="#7B8992"/>
+            </ResourceDictionary>
+            <ResourceDictionary x:Key="Dark">
+              <LinearGradientBrush x:Key="SeatOutsideBrush" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Offset="0" Color="#5A7182"/>
+                <GradientStop Offset="1" Color="#8AA0AE"/>
+              </LinearGradientBrush>
+              <SolidColorBrush x:Key="SeatFrameBrush" Color="#101416"/>
+              <SolidColorBrush x:Key="SeatWallBrush" Color="#171C20"/>
+              <SolidColorBrush x:Key="SeatFloorBrush" Color="#0E1214"/>
+              <SolidColorBrush x:Key="SeatConsoleBrush" Color="#2A3339"/>
+              <SolidColorBrush x:Key="SeatPanelBrush" Color="#232B30"/>
+              <SolidColorBrush x:Key="SeatHoodBrush" Color="#13181B"/>
+              <SolidColorBrush x:Key="SeatBezelBrush" Color="#0C1012"/>
+              <SolidColorBrush x:Key="SeatScreenBrush" Color="#0F2A2A"/>
+              <SolidColorBrush x:Key="SeatGlowBrush" Color="#4FB3A0"/>
+              <SolidColorBrush x:Key="SeatInsetBrush" Color="#1B2226"/>
+              <SolidColorBrush x:Key="SeatKnobBrush" Color="#59666F"/>
+              <LinearGradientBrush x:Key="SeatLegBrush" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Offset="0" Color="#33404A"/>
+                <GradientStop Offset="1" Color="#4A5964"/>
+              </LinearGradientBrush>
+              <SolidColorBrush x:Key="SeatCushionBrush" Color="#1A2024"/>
+              <SolidColorBrush x:Key="SeatStickBrush" Color="#6B7982"/>
+              <SolidColorBrush x:Key="SeatLineBrush" Color="#46545D"/>
+              <SolidColorBrush x:Key="SeatPilotBrush" Color="#3C4953"/>
+              <SolidColorBrush x:Key="SeatHelmetBrush" Color="#7F8D96"/>
+              <SolidColorBrush x:Key="SeatVisorBrush" Color="#0C1012"/>
+              <SolidColorBrush x:Key="PageBrush" Color="#EEF1F2"/>
+              <SolidColorBrush x:Key="PageTitleBrush" Color="#5E6C75"/>
+              <SolidColorBrush x:Key="PageLineBrush" Color="#A9B5BC"/>
+              <SolidColorBrush x:Key="PageClipBrush" Color="#8D99A1"/>
+            </ResourceDictionary>
             <!-- In high contrast, WinUI has fixed colors for these: dark grays
                  and red, whatever the user's colors are -->
             <ResourceDictionary x:Key="HighContrast">
@@ -26,24 +89,186 @@
               <SolidColorBrush x:Key="ListViewItemSelectionIndicatorBrush" Color="{ThemeResource SystemColorHighlightColor}"/>
               <SolidColorBrush x:Key="ListViewItemSelectionIndicatorPointerOverBrush" Color="{ThemeResource SystemColorHighlightColor}"/>
               <SolidColorBrush x:Key="ListViewItemSelectionIndicatorPressedBrush" Color="{ThemeResource SystemColorHighlightColor}"/>
+              <!-- An outline drawing. Only the kneeboards stand out. -->
+              <SolidColorBrush x:Key="SeatOutsideBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+              <SolidColorBrush x:Key="SeatFrameBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+              <SolidColorBrush x:Key="SeatWallBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+              <SolidColorBrush x:Key="SeatFloorBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+              <SolidColorBrush x:Key="SeatConsoleBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+              <SolidColorBrush x:Key="SeatPanelBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+              <SolidColorBrush x:Key="SeatHoodBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+              <SolidColorBrush x:Key="SeatBezelBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+              <SolidColorBrush x:Key="SeatScreenBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+              <SolidColorBrush x:Key="SeatGlowBrush" Color="{ThemeResource SystemColorGrayTextColor}"/>
+              <SolidColorBrush x:Key="SeatInsetBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+              <SolidColorBrush x:Key="SeatKnobBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+              <SolidColorBrush x:Key="SeatLegBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+              <SolidColorBrush x:Key="SeatCushionBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+              <SolidColorBrush x:Key="SeatStickBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+              <SolidColorBrush x:Key="SeatLineBrush" Color="{ThemeResource SystemColorGrayTextColor}"/>
+              <SolidColorBrush x:Key="SeatPilotBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+              <SolidColorBrush x:Key="SeatHelmetBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+              <SolidColorBrush x:Key="SeatVisorBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+              <SolidColorBrush x:Key="PageBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+              <SolidColorBrush x:Key="PageTitleBrush" Color="{ThemeResource SystemColorWindowTextColor}"/>
+              <SolidColorBrush x:Key="PageLineBrush" Color="{ThemeResource SystemColorGrayTextColor}"/>
+              <SolidColorBrush x:Key="PageClipBrush" Color="{ThemeResource SystemColorWindowTextColor}"/>
             </ResourceDictionary>
           </ResourceDictionary.ThemeDictionaries>
         </ResourceDictionary>
       </ResourceDictionary.MergedDictionaries>
+      <!-- Ours, made by assets/icons/build-font.py, then those of Windows -->
+      <FontFamily x:Key="AppSymbolFontFamily">ms-appx:///OpenKneeboardIcons.ttf#OpenKneeboard Icons,Segoe Fluent Icons,Segoe MDL2 Assets</FontFamily>
+      <!-- For every icon that doesn't have another font or style, except in a
+           DataTemplate: those need the font too -->
+      <Style TargetType="FontIcon">
+        <Setter Property="FontFamily" Value="{StaticResource AppSymbolFontFamily}"/>
+      </Style>
+      <!-- Around the icon of an app -->
+      <Style x:Key="AppIconTileStyle" TargetType="Border">
+        <Setter Property="Width" Value="36"/>
+        <Setter Property="Height" Value="36"/>
+        <Setter Property="CornerRadius" Value="6"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="Background" Value="{ThemeResource ControlFillColorDefaultBrush}"/>
+        <Setter Property="BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}"/>
+      </Style>
+      <Style x:Key="AppIconStyle" TargetType="FontIcon">
+        <Setter Property="FontFamily" Value="{StaticResource AppSymbolFontFamily}"/>
+        <Setter Property="FontSize" Value="20"/>
+        <Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+      </Style>
       <SolidColorBrush x:Key="WindowCaptionBackground" Color="Transparent" />
       <SolidColorBrush x:Key="WindowCaptionBackgroundDisabled" Color="Transparent" />
-      <!-- For KneeboardThumbnail.cpp and KneeboardLayoutPage. The accent button's
+      <!-- For CockpitDrawing.cpp, KneeboardThumbnail.cpp and KneeboardLayoutPage. The accent button's
            brushes, unlike the accent brush itself, stand out in high contrast. -->
       <Style x:Key="KneeboardDrawingStyle" TargetType="Canvas">
-        <Setter Property="Background" Value="{ThemeResource SolidBackgroundFillColorBaseBrush}"/>
+        <Setter Property="Background" Value="{ThemeResource SeatFloorBrush}"/>
       </Style>
       <Style x:Key="SeatShapeStyle" TargetType="Shape">
-        <Setter Property="Fill" Value="{ThemeResource ControlFillColorDefaultBrush}"/>
-        <Setter Property="Stroke" Value="{ThemeResource TextFillColorDisabledBrush}"/>
+        <Setter Property="Stroke" Value="{ThemeResource SeatLineBrush}"/>
         <Setter Property="StrokeLineJoin" Value="Round"/>
       </Style>
+      <Style
+        x:Key="SeatOutsideStyle"
+        TargetType="Shape"
+        BasedOn="{StaticResource SeatShapeStyle}">
+        <Setter Property="Fill" Value="{ThemeResource SeatOutsideBrush}"/>
+      </Style>
+      <Style
+        x:Key="SeatFrameStyle"
+        TargetType="Shape"
+        BasedOn="{StaticResource SeatShapeStyle}">
+        <Setter Property="Fill" Value="{ThemeResource SeatFrameBrush}"/>
+      </Style>
+      <Style
+        x:Key="SeatWallStyle"
+        TargetType="Shape"
+        BasedOn="{StaticResource SeatShapeStyle}">
+        <Setter Property="Fill" Value="{ThemeResource SeatWallBrush}"/>
+      </Style>
+      <Style
+        x:Key="SeatFloorStyle"
+        TargetType="Shape"
+        BasedOn="{StaticResource SeatShapeStyle}">
+        <Setter Property="Fill" Value="{ThemeResource SeatFloorBrush}"/>
+      </Style>
+      <Style
+        x:Key="SeatConsoleStyle"
+        TargetType="Shape"
+        BasedOn="{StaticResource SeatShapeStyle}">
+        <Setter Property="Fill" Value="{ThemeResource SeatConsoleBrush}"/>
+      </Style>
+      <Style
+        x:Key="SeatPanelStyle"
+        TargetType="Shape"
+        BasedOn="{StaticResource SeatShapeStyle}">
+        <Setter Property="Fill" Value="{ThemeResource SeatPanelBrush}"/>
+      </Style>
+      <Style
+        x:Key="SeatHoodStyle"
+        TargetType="Shape"
+        BasedOn="{StaticResource SeatShapeStyle}">
+        <Setter Property="Fill" Value="{ThemeResource SeatHoodBrush}"/>
+      </Style>
+      <Style
+        x:Key="SeatBezelStyle"
+        TargetType="Shape"
+        BasedOn="{StaticResource SeatShapeStyle}">
+        <Setter Property="Fill" Value="{ThemeResource SeatBezelBrush}"/>
+      </Style>
+      <Style
+        x:Key="SeatScreenStyle"
+        TargetType="Shape"
+        BasedOn="{StaticResource SeatShapeStyle}">
+        <Setter Property="Fill" Value="{ThemeResource SeatScreenBrush}"/>
+      </Style>
+      <Style
+        x:Key="SeatInsetStyle"
+        TargetType="Shape"
+        BasedOn="{StaticResource SeatShapeStyle}">
+        <Setter Property="Fill" Value="{ThemeResource SeatInsetBrush}"/>
+      </Style>
+      <Style
+        x:Key="SeatKnobStyle"
+        TargetType="Shape"
+        BasedOn="{StaticResource SeatShapeStyle}">
+        <Setter Property="Fill" Value="{ThemeResource SeatKnobBrush}"/>
+      </Style>
+      <Style
+        x:Key="SeatLegStyle"
+        TargetType="Shape"
+        BasedOn="{StaticResource SeatShapeStyle}">
+        <Setter Property="Fill" Value="{ThemeResource SeatLegBrush}"/>
+      </Style>
+      <Style
+        x:Key="SeatCushionStyle"
+        TargetType="Shape"
+        BasedOn="{StaticResource SeatShapeStyle}">
+        <Setter Property="Fill" Value="{ThemeResource SeatCushionBrush}"/>
+      </Style>
+      <Style
+        x:Key="SeatStickStyle"
+        TargetType="Shape"
+        BasedOn="{StaticResource SeatShapeStyle}">
+        <Setter Property="Fill" Value="{ThemeResource SeatStickBrush}"/>
+      </Style>
+      <Style
+        x:Key="SeatPilotStyle"
+        TargetType="Shape"
+        BasedOn="{StaticResource SeatShapeStyle}">
+        <Setter Property="Fill" Value="{ThemeResource SeatPilotBrush}"/>
+      </Style>
+      <Style
+        x:Key="SeatHelmetStyle"
+        TargetType="Shape"
+        BasedOn="{StaticResource SeatShapeStyle}">
+        <Setter Property="Fill" Value="{ThemeResource SeatHelmetBrush}"/>
+      </Style>
+      <Style
+        x:Key="SeatVisorStyle"
+        TargetType="Shape"
+        BasedOn="{StaticResource SeatShapeStyle}">
+        <Setter Property="Fill" Value="{ThemeResource SeatVisorBrush}"/>
+      </Style>
+      <Style x:Key="SeatGlowStyle" TargetType="Shape">
+        <Setter Property="Stroke" Value="{ThemeResource SeatGlowBrush}"/>
+        <Setter Property="StrokeLineJoin" Value="Round"/>
+      </Style>
+      <Style x:Key="SeatGlowFillStyle" TargetType="Shape">
+        <Setter Property="Fill" Value="{ThemeResource SeatGlowBrush}"/>
+      </Style>
+      <Style x:Key="PageTitleStyle" TargetType="Shape">
+        <Setter Property="Fill" Value="{ThemeResource PageTitleBrush}"/>
+      </Style>
+      <Style x:Key="PageLineStyle" TargetType="Shape">
+        <Setter Property="Fill" Value="{ThemeResource PageLineBrush}"/>
+      </Style>
+      <Style x:Key="PageClipStyle" TargetType="Shape">
+        <Setter Property="Fill" Value="{ThemeResource PageClipBrush}"/>
+      </Style>
       <Style x:Key="KneeboardShapeStyle" TargetType="Shape">
-        <Setter Property="Fill" Value="{ThemeResource ControlSolidFillColorDefaultBrush}"/>
+        <Setter Property="Fill" Value="{ThemeResource PageBrush}"/>
         <Setter Property="Stroke" Value="{ThemeResource TextFillColorPrimaryBrush}"/>
         <Setter Property="StrokeThickness" Value="1.5"/>
         <Setter Property="StrokeLineJoin" Value="Round"/>

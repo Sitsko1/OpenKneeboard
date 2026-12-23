@@ -119,7 +119,7 @@ std::optional<std::string> DCSRadioLogTab::GetPersistentIDForPage(
 
 std::string DCSRadioLogTab::GetGlyph() const { return GetStaticGlyph(); }
 
-std::string DCSRadioLogTab::GetStaticGlyph() { return "\uF12E"; }
+std::string DCSRadioLogTab::GetStaticGlyph() { return "\uF8F3"; }
 
 PageIndex DCSRadioLogTab::GetPageCount() const {
   const auto count = mPageSource->GetPageCount();

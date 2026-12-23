@@ -19,6 +19,7 @@ ok_add_executable(
   AssignAppsPage.idl AssignAppsPage.xaml AssignAppsPage.xaml.cpp AssignAppsPage.xaml.h
   CheckDCSHooks.cpp CheckDCSHooks.h
   CheckForUpdates.cpp CheckForUpdates.h
+  CockpitDrawing.cpp CockpitDrawing.h
   DisplaySettingsPage.idl DisplaySettingsPage.xaml DisplaySettingsPage.xaml.cpp DisplaySettingsPage.xaml.h
   ExecutableIconFactory.cpp ExecutableIconFactory.h
   FilePicker.cpp FilePicker.h
@@ -104,6 +105,15 @@ target_include_directories(
   PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}"
 )
+
+# App.xaml refers to it as `ms-appx:///`: next to the executable
+set(ICON_FONT "${CMAKE_SOURCE_DIR}/assets/icons/OpenKneeboardIcons.ttf")
+add_custom_command(
+  OUTPUT "${BUILD_OUT_BINDIR}/OpenKneeboardIcons.ttf"
+  COMMAND "${CMAKE_COMMAND}" -E copy "${ICON_FONT}" "${BUILD_OUT_BINDIR}/OpenKneeboardIcons.ttf"
+  DEPENDS "${ICON_FONT}"
+)
+target_sources(OpenKneeboard-App-WinUI3 PRIVATE "${BUILD_OUT_BINDIR}/OpenKneeboardIcons.ttf")
 
 set(BUILD_TIME_MARKER_FILE "${CMAKE_CURRENT_BINARY_DIR}/openkneeboard-build-time-marker.hpp")
 add_custom_command(

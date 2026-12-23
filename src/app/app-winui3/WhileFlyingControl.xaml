@@ -13,7 +13,7 @@
       Text="While flying"/>
     <Grid
       RowDefinitions="Auto,Auto,Auto"
-      ColumnDefinitions="96,*,Auto"
+      ColumnDefinitions="128,*,Auto"
       RowSpacing="8"
       ColumnSpacing="12"
       Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
@@ -21,10 +21,14 @@
       BorderThickness="1"
       CornerRadius="4"
       Padding="16,12">
-      <TextBlock
+      <StackPanel
         Grid.Row="0"
         VerticalAlignment="Center"
-        Text="Recenter"/>
+        Orientation="Horizontal"
+        Spacing="12">
+        <FontIcon FontSize="16" Glyph="&#xF8E4;"/>
+        <TextBlock Text="Recenter"/>
+      </StackPanel>
       <TextBlock
         x:Name="RecenterBinding"
         Grid.Row="0"
@@ -53,10 +57,14 @@
         Grid.Column="2"
         HorizontalAlignment="Stretch"
         Click="OnButtonClick"/>
-      <TextBlock
+      <StackPanel
         Grid.Row="1"
         VerticalAlignment="Center"
-        Text="Next app"/>
+        Orientation="Horizontal"
+        Spacing="12">
+        <FontIcon FontSize="16" Glyph="&#xF8E5;"/>
+        <TextBlock Text="Next app"/>
+      </StackPanel>
       <TextBlock
         x:Name="NextAppBinding"
         Grid.Row="1"
@@ -85,10 +93,14 @@
         Grid.Column="2"
         HorizontalAlignment="Stretch"
         Click="OnButtonClick"/>
-      <TextBlock
+      <StackPanel
         Grid.Row="2"
         VerticalAlignment="Center"
-        Text="Previous app"/>
+        Orientation="Horizontal"
+        Spacing="12">
+        <FontIcon FontSize="16" Glyph="&#xF8E6;"/>
+        <TextBlock Text="Previous app"/>
+      </StackPanel>
       <TextBlock
         x:Name="PreviousAppBinding"
         Grid.Row="2"

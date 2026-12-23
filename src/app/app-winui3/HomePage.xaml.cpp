@@ -12,6 +12,7 @@
 
 #include "AssignAppsPage.xaml.h"
 #include "Globals.h"
+#include "CockpitDrawing.h"
 #include "KneeboardControls.h"
 #include "KneeboardThumbnail.h"
 #include "PluginActions.h"
@@ -147,14 +148,18 @@ void HomePage::RefreshApps() {
     }
     FontIcon icon;
     icon.Glyph(to_hstring(GetAppGlyph(tab)));
-    icon.FontSize(28);
+    icon.Style(GetAppStyle(L"AppIconStyle"));
+    Border tile;
+    tile.Style(GetAppStyle(L"AppIconTileStyle"));
+    tile.HorizontalAlignment(HorizontalAlignment::Center);
+    tile.Child(icon);
     TextBlock text;
     text.Text(to_hstring(name));
     text.HorizontalAlignment(HorizontalAlignment::Center);
     text.TextTrimming(TextTrimming::CharacterEllipsis);
     StackPanel cell;
     cell.Spacing(8);
-    cell.Children().Append(icon);
+    cell.Children().Append(tile);
     cell.Children().Append(text);
     Grid::SetColumn(cell, static_cast<int32_t>(i % 3));
     Grid::SetRow(cell, static_cast<int32_t>(i / 3));

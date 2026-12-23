@@ -86,7 +86,7 @@
           AutomationProperties.Name="Assign apps"
           Click="OnAssignAppsClick">
           <StackPanel Orientation="Horizontal" Spacing="8">
-            <FontIcon FontSize="16" Glyph="&#xE8FD;"/>
+            <FontIcon FontSize="16" Glyph="&#xF8E2;"/>
             <TextBlock Text="Assign apps"/>
           </StackPanel>
         </Button>
@@ -94,7 +94,7 @@
           AutomationProperties.Name="Edit layout"
           Click="OnEditLayoutClick">
           <StackPanel Orientation="Horizontal" Spacing="8">
-            <FontIcon FontSize="16" Glyph="&#xE70F;"/>
+            <FontIcon FontSize="16" Glyph="&#xF8E3;"/>
             <TextBlock Text="Edit layout"/>
           </StackPanel>
         </Button>
@@ -135,8 +135,12 @@
         <StackPanel
           x:Name="NoKneeboards"
           HorizontalAlignment="Center"
-          Margin="0,96"
+          Margin="0,48"
           Spacing="16">
+          <Border
+            x:Name="EmptyPicture"
+            HorizontalAlignment="Center"
+            CornerRadius="6"/>
           <TextBlock
             HorizontalAlignment="Center"
             Style="{StaticResource SubtitleTextBlockStyle}"

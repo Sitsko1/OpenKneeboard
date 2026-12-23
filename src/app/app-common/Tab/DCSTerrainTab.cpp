@@ -34,7 +34,7 @@ DCSTerrainTab::~DCSTerrainTab() { this->RemoveAllEventListeners(); }
 
 std::string DCSTerrainTab::GetGlyph() const { return GetStaticGlyph(); }
 
-std::string DCSTerrainTab::GetStaticGlyph() { return "\uE909"; }
+std::string DCSTerrainTab::GetStaticGlyph() { return "\uF8F2"; }
 
 std::string DCSTerrainTab::GetDebugInformation() const {
   return mDebugInformation;

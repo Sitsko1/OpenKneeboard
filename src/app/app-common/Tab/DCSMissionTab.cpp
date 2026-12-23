@@ -35,7 +35,7 @@ DCSMissionTab::~DCSMissionTab() { this->RemoveAllEventListeners(); }
 
 std::string DCSMissionTab::GetGlyph() const { return GetStaticGlyph(); }
 
-std::string DCSMissionTab::GetStaticGlyph() { return "\uF0E3"; }
+std::string DCSMissionTab::GetStaticGlyph() { return "\uF8F0"; }
 
 task<void> DCSMissionTab::Reload() {
   if (mMission.empty()) {
