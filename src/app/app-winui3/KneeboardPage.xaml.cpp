@@ -91,6 +91,10 @@ void KneeboardPage::OnSizeChanged(
   // Not an AdaptiveTrigger: that's the width of the window
   VisualStateManager::GoToState(
     *this, args.NewSize().Width < 900 ? L"Stacked" : L"Wide", false);
+  VisualStateManager::GoToState(
+    *this,
+    args.NewSize().Width < 500 ? L"TwoRowsOfButtons" : L"OneRowOfButtons",
+    false);
 }
 
 bool KneeboardPage::IsGone() const {

@@ -55,6 +55,8 @@ constexpr double MaxColumnsInView = 3;
 constexpr double PartOfNextColumn = 0.25;
 /// Below this, the buttons go below the title
 constexpr double StackedWidth = 600;
+// Below this there's no room for the lists, so the page scrolls instead
+constexpr double MinPageHeight = 440;
 constexpr winrt::Windows::Foundation::Size PictureSize {64, 42};
 
 /// How close to the edge a drag scrolls the kneeboards, and how far
@@ -125,6 +127,7 @@ void AssignAppsPage::Arrange() {
   if (width <= 0) {
     return;
   }
+  Root().Height(std::max(this->ActualHeight(), MinPageHeight));
   // Not an AdaptiveTrigger: that's the width of the window
   const auto isStacked = width < StackedWidth;
   Grid::SetRow(Buttons(), isStacked ? 1 : 0);
