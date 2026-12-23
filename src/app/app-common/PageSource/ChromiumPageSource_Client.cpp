@@ -115,7 +115,13 @@ void SendAPIEvent(
   if (!frame) {
     return;
   }
-  auto message = CefProcessMessage::Create("okbEvent/apiEvent");
+  // The page can have gone to another site, which mustn't get the plugin's
+  // data. Only the renderer knows which document gets the message, so it checks
+  // that.
+  const auto isForPlugin =
+    name == "appSettingsChanged" || name.starts_with("pluginBackend");
+  auto message = CefProcessMessage::Create(
+    isForPlugin ? "okbPluginEvent/apiEvent" : "okbEvent/apiEvent");
   auto args = message->GetArgumentList();
   args->SetString(0, CefString(name.data(), name.size()));
   args->SetString(
@@ -397,6 +403,18 @@ bool ChromiumPageSource::Client::OnProcessMessageReceived(
   if (name == "okbjs/" #X) { \
     this->OnJSAsyncRequest<&Client::X>(frame, process, message); \
     return true; \
+  }
+  if (name == "okbjs/GetAppSettings" || name == "okbjs/SendToPluginBackend") {
+    const auto args = message->GetArgumentList();
+    const auto pageSource = mPageSource.lock();
+    if (pageSource && pageSource->mKind == Kind::Plugin && !args->GetBool(2)) {
+      this->SendJSAsyncResult(
+        frame,
+        process,
+        args->GetInt(0),
+        jsapi_error("This page is not the plugin's own"));
+      return true;
+    }
   }
   IMPLEMENT_JS_API(EnableExperimentalFeatures)
   IMPLEMENT_JS_API(GetPages)

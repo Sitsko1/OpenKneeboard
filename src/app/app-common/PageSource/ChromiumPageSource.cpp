@@ -118,6 +118,9 @@ CefRefPtr<ChromiumPageSource::Client> ChromiumPageSource::CreateClient(
   extraData->SetBool("IntegrateWithSimHub", mSettings.mIntegrateWithSimHub);
   extraData->SetBool(
     "ExposeOpenKneeboardAPIs", mSettings.mExposeOpenKneeboardAPIs);
+  if (mKind == Kind::Plugin) {
+    extraData->SetString("PluginURL", mSettings.mURI);
+  }
 
   CefBrowserHost::CreateBrowser(
     info, client, mSettings.mURI, settings, extraData, nullptr);

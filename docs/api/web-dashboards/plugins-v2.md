@@ -164,6 +164,7 @@ settings ??= initial; // { "tileUrl": "", "zoom": "50", "grid": "10000" }
 - `GetAppSettings()` resolves to every setting the tab type declares, by ID, including those with their default value. It always returns the current values. Without `Settings` it's an empty object. In a page that isn't a plugin app it rejects with "This page is not a plugin app".
 - `appSettingsChanged` is sent to every open page of that app after a change, with the same object as its `detail`. Apps of the same plugin don't get each other's changes. The page isn't reloaded.
 - Pages can't change settings.
+- Only your own page can use this; see [Your own page](#your-own-page).
 - Back ends don't get them. If yours needs a value, send it in a message from the page.
 
 Treat text values as untrusted: the user can type anything. Show them with `textContent`, not `innerHTML`, and check a URL with `new URL()` before you use it. The moving map sample does that in `plugins/moving-map/web/tile-url.js`.
@@ -338,6 +339,12 @@ OpenKneeboard.addEventListener("pluginBackendStopped", (ev) => {
 - `pluginBackendStarted` is sent when the start is queued. A plugin that fails to start sends it, then `pluginBackendStopped` with reason `fault`. A new or reloaded page gets it again if the back end is already running, and may get it twice if the back end starts at that moment.
 - Messages go only to pages of the same plugin.
 - A plugin without `UITab`, or without a component, has no `SendToPluginBackend`.
+
+### Your own page
+
+Settings and the back end are only for pages with the same origin (scheme, host and port) as the `URI` of your tab type. If your page goes to another site, or embeds one, that site gets neither: `GetAppSettings()` and `SendToPluginBackend()` reject with "This page is not the plugin's own", and `appSettingsChanged` and the `pluginBackend...` events aren't sent to it. They work again when your page is back; read the settings again on `pageshow`, as the browser may bring the page back without reloading it.
+
+`plugin://` pages of one plugin all have the same origin. If your `URI` is an `http:` or `https:` address that redirects to another origin, use the address where it ends up.
 
 ## DCS events
 
