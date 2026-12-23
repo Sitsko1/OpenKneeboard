@@ -213,6 +213,9 @@ Two linked drawings: the view from the pilot's seat, and the view from above.
 Every control in today's `VRViewSettingsControl` and `IndependentVRViewSettingsControl` has a
 place here. The plan includes a checklist that maps each one.
 
+**Names:** adding a kneeboard asks for its name, with the first free "Kneeboard N" filled in. A
+kneeboard can be renamed on its own page and on the layout page, where it can be undone.
+
 ### 5.7 Assign apps (03 to 05, 24, 25, 27, 28, 31, 53, 54)
 - The list of apps on one side, one column per kneeboard on the other. Drag an app onto a
   column; dropping between two apps sets the order. Dragging from the list adds; dragging

@@ -15,6 +15,7 @@
 #include "KneeboardPage.xaml.h"
 #include "KneeboardThumbnail.h"
 #include "KneeboardsPage.xaml.h"
+#include "PluginActions.h"
 
 #include <OpenKneeboard/KneeboardState.hpp>
 #include <OpenKneeboard/KneeboardText.hpp>
@@ -1214,10 +1215,26 @@ void KneeboardLayoutPage::Undo() {
   });
 }
 
-void KneeboardLayoutPage::OnAddClick(const IInspectable&, const IInspectable&) {
+OpenKneeboard::fire_and_forget KneeboardLayoutPage::OnAddClick(
+  IInspectable,
+  IInspectable) {
+  const auto self = get_strong();
   mFields.SaveEditedText();
-  this->Change([weak = get_weak()](Kneeboards& k) {
-    const auto id = AddKneeboard(k);
+  // The page can be gone by the time the dialog closes
+  const auto xamlRoot = this->XamlRoot();
+  const auto name = co_await AskKneeboardName(
+    xamlRoot,
+    GetNewKneeboardName(mKneeboard->GetKneeboards().mViews),
+    /* isNew = */ true);
+  if (name.empty()) {
+    co_return;
+  }
+  if (this->IsGone()) {
+    co_await ShowSomethingChanged(xamlRoot, _("Nothing was added"));
+    co_return;
+  }
+  this->Change([weak = get_weak(), name](Kneeboards& k) {
+    const auto id = AddKneeboard(k, name);
     if (!id) {
       return winrt::guid {};
     }
@@ -1228,6 +1245,34 @@ void KneeboardLayoutPage::OnAddClick(const IInspectable&, const IInspectable&) {
       self->Announce(std::format(_("{} added"), FindView(k, *id)->mName));
     }
     return *id;
+  });
+}
+
+OpenKneeboard::fire_and_forget KneeboardLayoutPage::OnRenameClick(
+  IInspectable,
+  IInspectable) {
+  const auto self = get_strong();
+  const auto id = mSelected;
+  const auto view = FindView(mShown, id);
+  if (!view) {
+    co_return;
+  }
+  // The page can be gone by the time the dialog closes
+  const auto xamlRoot = this->XamlRoot();
+  const auto name =
+    co_await AskKneeboardName(xamlRoot, view->mName, /* isNew = */ false);
+  if (name.empty()) {
+    co_return;
+  }
+  if (this->IsGone() || !FindView(mShown, id)) {
+    co_await ShowSomethingChanged(xamlRoot, _("Nothing was renamed"));
+    co_return;
+  }
+  this->Change([id, name](Kneeboards& k) {
+    if (const auto it = FindView(k, id)) {
+      it->mName = name;
+    }
+    return id;
   });
 }
 

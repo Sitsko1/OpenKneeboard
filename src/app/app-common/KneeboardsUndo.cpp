@@ -115,6 +115,7 @@ std::optional<KneeboardsUndo::Entry> KneeboardsUndo::Undo(
     DeleteKneeboard(k, entry.mID);
   } else if (
     const auto view = FindView(k, entry.mID); view != k.mViews.mViews.end()) {
+    view->mName = old->mName;
     view->mVR = old->mVR;
     for (const auto& id: entry.mAppLists) {
       RestoreAppList(k, entry.mBefore, id, available);

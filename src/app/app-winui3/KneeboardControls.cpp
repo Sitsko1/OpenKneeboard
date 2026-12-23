@@ -9,6 +9,8 @@
 #include "KneeboardControls.h"
 // clang-format on
 
+#include "RenameTabDialog.xaml.h"
+
 #include <OpenKneeboard/KneeboardLayout.hpp>
 #include <OpenKneeboard/KneeboardState.hpp>
 #include <OpenKneeboard/KneeboardText.hpp>
@@ -112,6 +114,26 @@ ViewSettings* FindView(Kneeboards& k, const winrt::guid& id) {
   auto& views = k.mViews.mViews;
   const auto it = std::ranges::find(views, id, &ViewSettings::mGuid);
   return it == views.end() ? nullptr : &*it;
+}
+
+task<std::string> AskKneeboardName(
+  const XamlRoot xamlRoot,
+  const std::string name,
+  const bool isNew) {
+  OpenKneeboardApp::RenameTabDialog dialog;
+  dialog.XamlRoot(xamlRoot);
+  dialog.TabTitle(to_hstring(name));
+  if (isNew) {
+    dialog.Title(box_value(_(L"Add kneeboard")));
+    dialog.Prompt(_(L"What would you like to call this kneeboard?"));
+    dialog.PrimaryButtonText(_(L"Add"));
+  } else {
+    dialog.Prompt(_(L"What would you like to rename this kneeboard to?"));
+  }
+  if (co_await dialog.ShowAsync() != ContentDialogResult::Primary) {
+    co_return {};
+  }
+  co_return to_string(dialog.TabTitle());
 }
 
 Guids GetAvailableApps(KneeboardState* const kneeboard) {

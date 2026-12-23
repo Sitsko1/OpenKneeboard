@@ -769,16 +769,30 @@ void AssignAppsPage::Undo() {
   });
 }
 
-void AssignAppsPage::OnAddKneeboardClick(
-  const IInspectable&,
-  const IInspectable&) {
-  this->Enqueue([weak = get_weak()](Kneeboards& k) {
+OpenKneeboard::fire_and_forget AssignAppsPage::OnAddKneeboardClick(
+  IInspectable,
+  IInspectable) {
+  const auto self = get_strong();
+  // The page can be gone by the time the dialog closes
+  const auto xamlRoot = this->XamlRoot();
+  const auto name = co_await AskKneeboardName(
+    xamlRoot,
+    GetNewKneeboardName(mKneeboard->GetKneeboards().mViews),
+    /* isNew = */ true);
+  if (name.empty()) {
+    co_return;
+  }
+  if (this->IsGone()) {
+    co_await ShowSomethingChanged(xamlRoot, _("Nothing was added"));
+    co_return;
+  }
+  this->Enqueue([weak = get_weak(), name](Kneeboards& k) {
     // A second click, before the button was gone
     if (!k.mViews.mViews.empty()) {
       return;
     }
     const auto before = k;
-    const auto id = AddKneeboard(k);
+    const auto id = AddKneeboard(k, name);
     const auto self = weak.get();
     if (!(id && self) || self->mHasLeft) {
       return;

@@ -58,7 +58,9 @@ struct AssignAppsPage : AssignAppsPageT<AssignAppsPage>,
 
   void OnUndoClick(const IInspectable&, const IInspectable&);
   void OnDoneClick(const IInspectable&, const IInspectable&);
-  void OnAddKneeboardClick(const IInspectable&, const IInspectable&);
+  OpenKneeboard::fire_and_forget OnAddKneeboardClick(
+    IInspectable,
+    IInspectable);
   void OnRemoveClick(const IInspectable&, const IInspectable&);
 
   void OnAppListLoaded(const IInspectable&, const IInspectable&);

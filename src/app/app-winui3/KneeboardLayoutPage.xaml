@@ -207,13 +207,26 @@
             ColumnSpacing="12"
             RowSpacing="12">
             <StackPanel Spacing="4">
-              <ComboBox
-                x:Name="KneeboardList"
-                MinWidth="200"
-                MaxWidth="400"
-                AutomationProperties.Name="Selected kneeboard"
-                SelectionChanged="OnKneeboardChosen"
-                DropDownClosed="OnDropDownClosed"/>
+              <Grid
+                HorizontalAlignment="Left"
+                ColumnDefinitions="*,Auto"
+                ColumnSpacing="8">
+                <ComboBox
+                  x:Name="KneeboardList"
+                  MinWidth="200"
+                  MaxWidth="400"
+                  AutomationProperties.Name="Selected kneeboard"
+                  SelectionChanged="OnKneeboardChosen"
+                  DropDownClosed="OnDropDownClosed"/>
+                <Button
+                  Grid.Column="1"
+                  VerticalAlignment="Stretch"
+                  AutomationProperties.Name="Rename this kneeboard"
+                  ToolTipService.ToolTip="Rename"
+                  Click="OnRenameClick">
+                  <FontIcon FontSize="16" Glyph="&#xE8AC;"/>
+                </Button>
+              </Grid>
               <TextBlock
                 x:Name="DistanceText"
                 Style="{StaticResource SecondaryTextStyle}"/>

@@ -423,14 +423,8 @@ OpenKneeboard::fire_and_forget KneeboardPage::OnRenameClick(
   const auto self = get_strong();
   // The page can be gone by the time the dialog closes
   const auto xamlRoot = this->XamlRoot();
-  OpenKneeboardApp::RenameTabDialog dialog;
-  dialog.XamlRoot(xamlRoot);
-  dialog.TabTitle(TitleText().Text());
-  dialog.Prompt(_(L"What would you like to rename this kneeboard to?"));
-  if (co_await dialog.ShowAsync() != ContentDialogResult::Primary) {
-    co_return;
-  }
-  const auto name = to_string(dialog.TabTitle());
+  const auto name = co_await AskKneeboardName(
+    xamlRoot, to_string(TitleText().Text()), /* isNew = */ false);
   if (name.empty()) {
     co_return;
   }

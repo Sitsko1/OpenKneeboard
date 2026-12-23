@@ -111,6 +111,13 @@ TEST(KneeboardsUndo, StepsBackThroughEveryKindOfChange) {
   EXPECT_FALSE(p.mUndo.CanUndo());
 }
 
+TEST(KneeboardsUndo, NameGoesBack) {
+  Page p;
+  p.Apps(K1, [](Kneeboards& k) { Find(k, K1).mName = "Left knee"; });
+  EXPECT_TRUE(p.Undo());
+  EXPECT_EQ(p.mK, Start());
+}
+
 TEST(KneeboardsUndo, DeletedSourceGetsItsMirrorBack) {
   Page p;
   p.Delete(K1);

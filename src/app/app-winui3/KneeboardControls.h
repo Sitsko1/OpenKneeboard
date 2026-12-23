@@ -12,6 +12,8 @@
 
 #include <OpenKneeboard/KneeboardApps.hpp>
 
+#include <OpenKneeboard/task.hpp>
+
 #include <winrt/Windows.System.h>
 
 #include <functional>
@@ -34,6 +36,11 @@ Microsoft::UI::Xaml::Visibility VisibleIf(bool);
 OpenKneeboard::ViewSettings* FindView(
   OpenKneeboard::Kneeboards&,
   const winrt::guid&);
+
+/// Asks for the name of a new kneeboard, or a new name for one. Empty if it was
+/// canceled. The page can be gone afterward.
+OpenKneeboard::task<std::string>
+AskKneeboardName(Microsoft::UI::Xaml::XamlRoot, std::string name, bool isNew);
 
 /// The apps of the active profile, in order
 OpenKneeboard::Guids GetAvailableApps(OpenKneeboard::KneeboardState*);

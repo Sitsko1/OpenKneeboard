@@ -489,7 +489,17 @@ std::optional<VRPose> ResolvePose(
   });
 }
 
-std::optional<winrt::guid> AddKneeboard(Kneeboards& k) {
+std::string GetNewKneeboardName(const ViewsSettings& settings) {
+  std::string name;
+  for (int i = 1; name.empty()
+       || std::ranges::contains(settings.mViews, name, &ViewSettings::mName);
+       ++i) {
+    name = std::format(_("Kneeboard {}"), i);
+  }
+  return name;
+}
+
+std::optional<winrt::guid> AddKneeboard(Kneeboards& k, std::string name) {
   auto& views = k.mViews.mViews;
   if (views.size() >= MaxViewCount) {
     return std::nullopt;
@@ -508,15 +518,8 @@ std::optional<winrt::guid> AddKneeboard(Kneeboards& k) {
   const auto slots = GetNewKneeboardSlots();
   const auto pose = *std::ranges::find_if(slots, isFree);
 
-  std::string name;
-  for (int i = 1;
-       name.empty() || std::ranges::contains(views, name, &ViewSettings::mName);
-       ++i) {
-    name = std::format(_("Kneeboard {}"), i);
-  }
-
   const ViewSettings view {
-    .mName = name,
+    .mName = name.empty() ? GetNewKneeboardName(k.mViews) : std::move(name),
     .mVR = ViewVRSettings::Independent({.mPose = pose}),
   };
   views.push_back(view);

@@ -260,15 +260,31 @@ void KneeboardsPage::OnAssignAppsClick(
   AssignAppsPage::Open(Frame());
 }
 
-void KneeboardsPage::OnAddClick(const IInspectable&, const IInspectable&) {
+OpenKneeboard::fire_and_forget KneeboardsPage::OnAddClick(
+  IInspectable,
+  IInspectable) {
+  const auto self = get_strong();
+  const auto profile = mKneeboard->GetProfileSettings().mActiveProfile;
+  // The page can be gone by the time the dialog closes
+  const auto xamlRoot = this->XamlRoot();
+  const auto name = co_await AskKneeboardName(
+    xamlRoot,
+    GetNewKneeboardName(mKneeboard->GetKneeboards().mViews),
+    /* isNew = */ true);
+  if (name.empty()) {
+    co_return;
+  }
+  if (mKneeboard->GetProfileSettings().mActiveProfile != profile) {
+    co_await ShowSomethingChanged(xamlRoot, _("Nothing was added"));
+    co_return;
+  }
   mKneeboard->ChangeKneeboards(
-    mKneeboard->GetProfileSettings().mActiveProfile,
-    [weak = get_weak()](Kneeboards& k) {
+    profile, [weak = get_weak(), name](Kneeboards& k) {
       // A second click, before the button was gone
       if (!k.mViews.mViews.empty()) {
         return;
       }
-      const auto id = AddKneeboard(k);
+      const auto id = AddKneeboard(k, name);
       if (const auto self = weak.get(); self && id) {
         self->mCardToFocus = *id;
       }

@@ -56,7 +56,7 @@ struct KneeboardsPage : KneeboardsPageT<KneeboardsPage>,
     const Microsoft::UI::Xaml::SizeChangedEventArgs&);
   void OnEditLayoutClick(const IInspectable&, const IInspectable&);
   void OnAssignAppsClick(const IInspectable&, const IInspectable&);
-  void OnAddClick(const IInspectable&, const IInspectable&);
+  OpenKneeboard::fire_and_forget OnAddClick(IInspectable, IInspectable);
   void OnUndoClick(const IInspectable&, const IInspectable&);
   void OnUndoBarClosed(const IInspectable&, const IInspectable&);
 

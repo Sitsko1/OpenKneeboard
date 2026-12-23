@@ -15,12 +15,14 @@ The Kneeboards page shows them all:
 ## Adding a kneeboard
 
 1. Open Kneeboards -> Edit layout
-2. Click "Add kneeboard"
+2. Click "Add kneeboard", and give it a name if you like
 3. Drag it into place, or use the numbers below the drawing for its position and size
 
 ![The layout page](../screenshots/kneeboard-layout.png)
 
 The drawing is a guide: your cockpit can be different. Check the position in the headset, and recenter first.
+
+To rename a kneeboard, select it on this page and click the button next to its name, or click "Rename" on its own page.
 
 ## Choosing the apps
 

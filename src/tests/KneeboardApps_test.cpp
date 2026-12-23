@@ -381,6 +381,13 @@ TEST(KneeboardApps, AddUsesTheFirstFreeName) {
   EXPECT_EQ(k.mViews.mViews.back().mName, "Kneeboard 1");
 }
 
+TEST(KneeboardApps, AddWithAName) {
+  auto k = With({});
+  AddKneeboard(k, "Left knee");
+  EXPECT_EQ(k.mViews.mViews.back().mName, "Left knee");
+  EXPECT_EQ(GetNewKneeboardName(k.mViews), "Kneeboard 1");
+}
+
 TEST(KneeboardApps, AddAvoidsAMirror) {
   auto k = With({Kneeboard(K1), Mirror(K2, K1)});
   ASSERT_TRUE(AddKneeboard(k));

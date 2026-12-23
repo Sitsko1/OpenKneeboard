@@ -197,8 +197,12 @@ std::optional<VRPose> ResolvePose(
   const ViewSettings&,
   const std::vector<ViewSettings>&);
 
-/// Cycle off, no apps, first free "Kneeboard N". nullopt at MaxViewCount.
-std::optional<winrt::guid> AddKneeboard(Kneeboards&);
+/// First free "Kneeboard N"
+std::string GetNewKneeboardName(const ViewsSettings&);
+
+/// Cycle off, no apps. Without a name, it's `GetNewKneeboardName`. nullopt at
+/// MaxViewCount.
+std::optional<winrt::guid> AddKneeboard(Kneeboards&, std::string name = {});
 
 /// Kneeboards mirroring it, directly or through another, keep the position they
 /// had.

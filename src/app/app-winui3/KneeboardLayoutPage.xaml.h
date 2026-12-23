@@ -64,7 +64,8 @@ struct KneeboardLayoutPage : KneeboardLayoutPageT<KneeboardLayoutPage>,
     const Microsoft::UI::Xaml::Input::KeyRoutedEventArgs&);
 
   void OnUndoClick(const IInspectable&, const IInspectable&);
-  void OnAddClick(const IInspectable&, const IInspectable&);
+  OpenKneeboard::fire_and_forget OnAddClick(IInspectable, IInspectable);
+  OpenKneeboard::fire_and_forget OnRenameClick(IInspectable, IInspectable);
   void OnDoneClick(const IInspectable&, const IInspectable&);
   void OnKneeboardChosen(const IInspectable&, const IInspectable&);
   void OnDropDownClosed(const IInspectable&, const IInspectable&);
