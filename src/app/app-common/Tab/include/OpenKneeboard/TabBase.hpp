@@ -10,12 +10,19 @@
 
 #include <OpenKneeboard/Bookmark.hpp>
 
+#include <shims/nlohmann/json_fwd.hpp>
+
 #include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 namespace OpenKneeboard {
+
+/// Skips entries that can't be used. Saved as an array of
+/// `{"PersistentID": "...", "Title": "..."}`.
+std::vector<ITab::PersistentBookmark> ParseSavedBookmarks(
+  const nlohmann::json&);
 
 class TabBase : public virtual ITab, public virtual EventReceiver {
  public:

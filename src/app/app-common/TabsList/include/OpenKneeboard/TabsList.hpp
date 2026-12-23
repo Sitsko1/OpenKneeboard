@@ -54,6 +54,8 @@ class TabsList final : private EventReceiver {
   audited_ptr<DXResources> mDXR;
   KneeboardState* mKneeboard;
   std::vector<std::shared_ptr<ITab>> mTabs;
+  /// As they were in the settings, so that saving doesn't lose them
+  std::vector<nlohmann::json> mUnloadableTabs;
   std::vector<EventHandlerToken> mTabEvents;
 
   [[nodiscard]]

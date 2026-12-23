@@ -137,6 +137,7 @@ ok_add_library(
   RunSubprocessAsync.cpp
   RunnerThread.cpp
   Settings.cpp
+  SettingsFile.cpp
   Tab/BrowserTab.cpp
   Tab/DCSAircraftTab.cpp
   Tab/DCSBriefingTab.cpp

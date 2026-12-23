@@ -16,7 +16,8 @@
 #include <OpenKneeboard/VRSettings.hpp>
 #include <OpenKneeboard/ViewsSettings.hpp>
 
-#include <filesystem>
+#include <set>
+#include <string>
 
 namespace OpenKneeboard {
 
@@ -41,6 +42,10 @@ struct Settings final {
 #define IT(cpptype, name) cpptype m##name {};
   OPENKNEEBOARD_SETTINGS_SECTIONS
 #undef IT
+
+  /// Sections whose file couldn't be read, including the default profile's.
+  /// They have default values that must not be saved over the real ones.
+  std::set<std::string> mUnreadable;
 
   static Settings Load(winrt::guid defaultProfile, winrt::guid activeProfile);
   void Save(winrt::guid defaultProfile, winrt::guid activeProfile) const;

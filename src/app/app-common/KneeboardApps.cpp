@@ -413,6 +413,32 @@ void DropMissingApps(Kneeboards& k, const Guids& available) {
   }
 }
 
+void DropDeletedApps(Kneeboards& k, const nlohmann::json& savedTabs) {
+  if (!savedTabs.is_array()) {
+    return;
+  }
+  const auto& removed = k.mApps.mRemovedApps;
+  if (std::ranges::contains(savedTabs, winrt::guid {}, &GetSavedAppID)) {
+    // It could be any of the missing ones
+    return;
+  }
+  const auto isDeleted = [&](const winrt::guid& id) {
+    return !(
+      std::ranges::contains(savedTabs, id, &GetSavedAppID)
+      || std::ranges::contains(removed, id, &GetSavedAppID));
+  };
+  for (auto& list: k.mApps.mKneeboards) {
+    if (std::erase_if(list.mApps, isDeleted) && list.mApps.empty()) {
+      list.mCycleAllApps = true;
+    }
+  }
+  for (auto& view: k.mViews.mViews) {
+    if (isDeleted(view.mDefaultTabID)) {
+      view.mDefaultTabID = {};
+    }
+  }
+}
+
 std::optional<uint8_t> ClampActiveKneeboard(
   const uint8_t current,
   const std::size_t count) {

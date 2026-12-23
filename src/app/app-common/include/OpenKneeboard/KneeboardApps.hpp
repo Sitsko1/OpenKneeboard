@@ -171,6 +171,12 @@ std::optional<nlohmann::json> TakeRemovedApp(
 /// kneeboard isn't blank.
 void DropMissingApps(Kneeboards&, const Guids& available);
 
+/// After loading a profile, whose apps may have been changed in the profile it
+/// follows: drops IDs that are neither in the saved apps nor in mRemovedApps.
+/// An app that fails to load is still in `savedTabs`, so it keeps its places. A
+/// list that this leaves empty turns cycle on.
+void DropDeletedApps(Kneeboards&, const nlohmann::json& savedTabs);
+
 std::optional<uint8_t> ClampActiveKneeboard(uint8_t current, std::size_t count);
 
 /// The settings of the kneeboard it shows, with the pose mirrored as needed.

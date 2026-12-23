@@ -44,6 +44,7 @@ add_executable(
   PluginSettings_test.cpp
   VRSettings_test.cpp
   ViewsSettings_test.cpp
+  SettingsFile_test.cpp
   KneeboardApps_test.cpp
   KneeboardLayout_test.cpp
   KneeboardText_test.cpp
@@ -71,6 +72,7 @@ add_executable(
   ../app/app-common/PluginSchedule.cpp
   ../app/app-common/PluginSettings.cpp
   ../app/app-common/ProcessShutdownBlock.cpp
+  ../app/app-common/SettingsFile.cpp
   ../app/app-common/PageSource/IPageSource.cpp
   ../app/app-common/Tab/TabBase.cpp
   ../app/app-common/UnitsSettings.cpp

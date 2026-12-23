@@ -9,6 +9,7 @@
 #include <OpenKneeboard/DCSRadioLogTab.hpp>
 #include <OpenKneeboard/DCSTerrainTab.hpp>
 #include <OpenKneeboard/Filesystem.hpp>
+#include <OpenKneeboard/KneeboardApps.hpp>
 #include <OpenKneeboard/KneeboardState.hpp>
 #include <OpenKneeboard/PluginTab.hpp>
 #include <OpenKneeboard/RuntimeFiles.hpp>
@@ -23,7 +24,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <fstream>
 #include <vector>
 
 namespace OpenKneeboard {
@@ -53,24 +53,6 @@ static std::tuple<std::string, nlohmann::json> MigrateTab(
   }
 
   return {type, settings};
-}
-
-static void RestoreSavedBookmarks(ITab& tab, const nlohmann::json& bmArray) {
-  if (!bmArray.is_array()) {
-    return;
-  }
-
-  std::vector<ITab::PersistentBookmark> restored;
-  for (const auto& entry: bmArray) {
-    if (!entry.contains("PersistentID") || !entry.contains("Title")) {
-      continue;
-    }
-    const auto title = entry.at("Title").get<std::string>();
-    const auto persistentId = entry.at("PersistentID").get<std::string>();
-    restored.emplace_back(persistentId, title);
-  }
-
-  tab.SetPersistentBookmarks(std::move(restored));
 }
 
 static nlohmann::json SerializeTabBookmarks(const ITab& tab) {
@@ -103,11 +85,8 @@ task<std::shared_ptr<ITab>> TabsList::LoadTabFromJSON(
 
   const auto [type, settings] = MigrateTab(rawType, rawSettings);
 
-  winrt::guid persistentID {};
-  if (tab.contains("ID")) {
-    persistentID = winrt::guid {tab.at("ID").get<std::string>()};
-    // else handled by TabBase
-  }
+  // Null if it's missing or not a GUID; handled by TabBase
+  const auto persistentID = GetSavedAppID(tab);
 
   std::shared_ptr<ITab> result;
   try {
@@ -146,13 +125,14 @@ task<std::shared_ptr<ITab>> TabsList::LoadTabFromJSON(
   }
 
   if (tab.contains("Bookmarks")) {
-    RestoreSavedBookmarks(*result, tab.at("Bookmarks"));
+    result->SetPersistentBookmarks(ParseSavedBookmarks(tab.at("Bookmarks")));
   }
 
   co_return result;
 }
 
 task<void> TabsList::LoadSettings(nlohmann::json config) {
+  mUnloadableTabs.clear();
   if (config.is_null()) {
     co_await LoadDefaultSettings();
     co_return;
@@ -165,10 +145,19 @@ task<void> TabsList::LoadSettings(nlohmann::json config) {
   }
 
   decltype(mTabs) tabs;
-  for (auto&& it: awaitables) {
-    auto tab = co_await std::move(it);
+  for (std::size_t i = 0; i < awaitables.size(); ++i) {
+    std::shared_ptr<ITab> tab;
+    try {
+      tab = co_await std::move(awaitables.at(i));
+    } catch (const std::exception& e) {
+      dprint.Warning("Skipping an app: {}", e.what());
+    } catch (const winrt::hresult_error& e) {
+      dprint.Warning("Skipping an app: {}", winrt::to_string(e.message()));
+    }
     if (tab) {
       tabs.push_back(std::move(tab));
+    } else {
+      mUnloadableTabs.push_back(jsonTabs.at(i));
     }
   }
 
@@ -206,6 +195,7 @@ nlohmann::json TabsList::GetSettings() const {
       ret.push_back(std::move(savedTab));
     }
   }
+  ret.append_range(mUnloadableTabs);
   return ret;
 }
 

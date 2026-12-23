@@ -136,6 +136,47 @@ TEST(KneeboardApps, DropMissingApps) {
   EXPECT_EQ(k.mViews.mViews[1].mDefaultTabID, A);
 }
 
+TEST(KneeboardApps, DropDeletedApps) {
+  // X was removed for good, B was removed but is kept
+  const auto before = [] {
+    auto k = With(
+      {Kneeboard(K1), Kneeboard(K2)},
+      {{K1, false, {X, A, B}}, {K2, false, {X}}, {C, false, {B}}});
+    k.mApps.mRemovedApps = {Tab(B)};
+    k.mViews.mViews[0].mDefaultTabID = X;
+    k.mViews.mViews[1].mDefaultTabID = B;
+    return k;
+  }();
+
+  auto k = before;
+  DropDeletedApps(k, nlohmann::json::array({Tab(A)}));
+  EXPECT_EQ(List(k, K1), (Guids {A, B}));
+  EXPECT_FALSE(GetAppList(k.mApps, K1).mCycleAllApps);
+  // Or it would show "No apps"
+  EXPECT_EQ(List(k, K2), Guids {});
+  EXPECT_TRUE(GetAppList(k.mApps, K2).mCycleAllApps);
+  // Nothing was deleted from this one
+  EXPECT_EQ(List(k, C), (Guids {B}));
+  EXPECT_FALSE(GetAppList(k.mApps, C).mCycleAllApps);
+  EXPECT_EQ(k.mViews.mViews[0].mDefaultTabID, winrt::guid {});
+  EXPECT_EQ(k.mViews.mViews[1].mDefaultTabID, B);
+
+  // An app that can't be loaded isn't a deleted one
+  auto broken = Tab(X);
+  broken["Type"] = "FromANewerVersion";
+  k = before;
+  DropDeletedApps(k, nlohmann::json::array({Tab(A), broken}));
+  EXPECT_EQ(k, before);
+  // The apps aren't known
+  DropDeletedApps(k, nullptr);
+  EXPECT_EQ(k, before);
+  // Which app was this?
+  auto damaged = Tab(X);
+  damaged["ID"] = "nonsense";
+  DropDeletedApps(k, nlohmann::json::array({Tab(A), damaged}));
+  EXPECT_EQ(k, before);
+}
+
 TEST(KneeboardApps, PlaceApp) {
   auto k = With({Kneeboard(K1), Kneeboard(K2)}, {{K1, false, {A, B}}});
   // Insert

@@ -40,6 +40,10 @@ struct ProfileSettings final {
   /// Migrated from an old version in this app launch; not saved in JSON
   bool mMigrated {false};
 
+  /// These are defaults that must not be saved over the real profiles; not
+  /// saved in JSON
+  bool mIsUnreadable {false};
+
   std::vector<Profile> GetSortedProfiles() const;
   Profile GetActiveProfile() const;
 

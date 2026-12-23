@@ -6,6 +6,8 @@
 // OpenKneeboard repository.
 #include <OpenKneeboard/TabBase.hpp>
 
+#include <shims/nlohmann/json.hpp>
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -373,4 +375,40 @@ TEST(TabBase, ARemovedBookmarkDoesNotComeBack) {
   tab.evContentChangedEvent.Emit();
   EXPECT_EQ(tab.Shown(), Texts {});
   EXPECT_EQ(tab.Saved(), Texts {});
+}
+
+TEST(TabBase, OneDamagedBookmarkDoesNotLoseTheOthers) {
+  const auto bookmarks = ParseSavedBookmarks(nlohmann::json::parse(R"([
+    {"PersistentID": "a", "Title": 5},
+    {"PersistentID": "b", "Title": "good"},
+    {"PersistentID": null, "Title": "x"},
+    {"Title": "x"},
+    "text",
+    7
+  ])"));
+  ASSERT_EQ(bookmarks.size(), 1);
+  EXPECT_EQ(bookmarks.front().mPersistentID, "b");
+  EXPECT_EQ(bookmarks.front().mTitle, "good");
+  EXPECT_TRUE(ParseSavedBookmarks("text").empty());
+}
+
+TEST(TabBase, BookmarksOfADocumentWithoutPagesYetAreKept) {
+  FakeTab tab;
+  // A folder with two PDFs: neither has pages yet
+  tab.SetPersistentBookmarks({{"one:1", "x"}, {"two:2", "y"}});
+  const Texts saved {"one:1=x", "two:2=y"};
+  tab.SetPages({"one:1", "one:2"});
+  EXPECT_EQ(tab.Shown(), (Texts {"0=x"}));
+  EXPECT_EQ(tab.Saved(), saved);
+
+  // The second one finishes, then reloads while the first one does, too
+  tab.SetPages({"one:1", "one:2", "two:1", "two:2"});
+  EXPECT_EQ(tab.Shown(), (Texts {"0=x", "3=y"}));
+  tab.SetPages({"one:1", "one:2"});
+  tab.SetPages({"one:1", "one:2"});
+  EXPECT_EQ(tab.Shown(), (Texts {"0=x"}));
+  EXPECT_EQ(tab.Saved(), saved);
+  tab.SetPages({"one:1", "one:2", "two:1", "two:2"});
+  EXPECT_EQ(tab.Shown(), (Texts {"0=x", "3=y"}));
+  EXPECT_EQ(tab.Saved(), saved);
 }

@@ -7,6 +7,10 @@
 #include <OpenKneeboard/Events.hpp>
 #include <OpenKneeboard/TabBase.hpp>
 
+#include <OpenKneeboard/dprint.hpp>
+
+#include <shims/nlohmann/json.hpp>
+
 #include <algorithm>
 #include <unordered_set>
 
@@ -23,6 +27,29 @@ static winrt::guid EnsureNonNullGuid(const winrt::guid& guid) {
 // Only used if the page does not have a 'real' persistent ID
 static constexpr std::string_view FirstPageFallbackBookmarkPersistentId {
   "___OKB_FIRST_PAGE___"};
+
+std::vector<ITab::PersistentBookmark> ParseSavedBookmarks(
+  const nlohmann::json& saved) {
+  std::vector<ITab::PersistentBookmark> ret;
+  if (!saved.is_array()) {
+    return ret;
+  }
+  const auto isText = [](const nlohmann::json& entry, const char* key) {
+    return entry.is_object() && entry.contains(key)
+      && entry.at(key).is_string();
+  };
+  for (const auto& entry: saved) {
+    if (!(isText(entry, "PersistentID") && isText(entry, "Title"))) {
+      dprint.Warning("Skipping a damaged bookmark");
+      continue;
+    }
+    ret.push_back({
+      entry.at("PersistentID").get<std::string>(),
+      entry.at("Title").get<std::string>(),
+    });
+  }
+  return ret;
+}
 
 TabBase::TabBase(const winrt::guid& persistentID, std::string_view title)
   : mPersistentID(EnsureNonNullGuid(persistentID)),
