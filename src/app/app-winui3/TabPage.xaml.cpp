@@ -42,6 +42,7 @@
 
 #include <microsoft.ui.xaml.media.dxinterop.h>
 
+#include <algorithm>
 #include <mutex>
 #include <ranges>
 #include <source_location>
@@ -172,9 +173,9 @@ void TabPage::InitializePointerSource() {
     ips.PointerPressed(onPointerEvent);
     ips.PointerReleased(onPointerEvent);
     ips.PointerWheelChanged(onPointerEvent);
-    ips.PointerExited([weak](const auto&, const auto&) {
+    ips.PointerExited([weak](const auto&, const PointerEventArgs& args) {
       if (auto self = weak.get()) {
-        self->EnqueueCursorEvent(OutsidePage);
+        self->EnqueuePointerPoint(args.CurrentPoint(), /* hasExited = */ true);
       }
     });
   });
@@ -780,7 +781,7 @@ void TabPage::FlushCursorEvents() {
   mHaveCursorEvents = false;
 }
 
-void TabPage::EnqueuePointerPoint(const PointerPoint& pp) {
+void TabPage::EnqueuePointerPoint(const PointerPoint& pp, bool hasExited) {
   if (!mKneeboardView) {
     return;
   }
@@ -798,13 +799,6 @@ void TabPage::EnqueuePointerPoint(const PointerPoint& pp) {
   y -= metrics.mRenderRect.Top();
   x /= metrics.mRenderSize.Width();
   y /= metrics.mRenderSize.Height();
-
-  if (x < 0 || x > 1 || y < 0 || y > 1) {
-    this->EnqueueCursorEvent(OutsidePage);
-    return;
-  }
-
-  const auto canvasPoint = mKneeboardView->GetCursorCanvasPoint({x, y});
 
   const auto ppp = pp.Properties();
   uint32_t buttons = 0;
@@ -824,7 +818,27 @@ void TabPage::EnqueuePointerPoint(const PointerPoint& pp) {
   if (ppp.IsXButton2Pressed()) {
     buttons |= std::to_underlying(ButtonsMask::XButton2);
   }
+  if (hasExited && pp.PointerDeviceType() == PointerDeviceType::Touch) {
+    // Nothing more is known about this finger; the next one is a new press
+    buttons = 0;
+  }
 
+  const auto isOutside = hasExited || x < 0 || x > 1 || y < 0 || y > 1;
+  const auto wasPressed = std::exchange(mIsPressed, buttons != 0);
+  if (isOutside) {
+    // First, so that a release isn't a click at the edge
+    this->EnqueueCursorEvent(OutsidePage);
+    if (buttons || !wasPressed) {
+      return;
+    }
+    // Released out here. Without an event that says so, the page would ignore
+    // the next press. It has to be on the page to get there, but not on the
+    // edge, where rounding could put it outside.
+    x = std::clamp(x, 0.001f, 0.999f);
+    y = std::clamp(y, 0.001f, 0.999f);
+  }
+
+  const auto canvasPoint = mKneeboardView->GetCursorCanvasPoint({x, y});
   this->EnqueueCursorEvent(
     CursorEvent {
       .mSource = CursorSource::WindowPointer,
@@ -835,6 +849,9 @@ void TabPage::EnqueuePointerPoint(const PointerPoint& pp) {
       .mButtons = buttons,
       .mWheelDeltaY = felly::numeric_cast<int16_t>(ppp.MouseWheelDelta()),
     });
+  if (isOutside) {
+    this->EnqueueCursorEvent(OutsidePage);
+  }
 }
 
 void TabPage::EnqueueCursorEvent(const CursorEvent& ev) {

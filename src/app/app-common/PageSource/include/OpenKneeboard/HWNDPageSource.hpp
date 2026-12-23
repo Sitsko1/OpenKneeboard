@@ -11,6 +11,7 @@
 #include <OpenKneeboard/Events.hpp>
 #include <OpenKneeboard/IPageSource.hpp>
 #include <OpenKneeboard/IPageSourceWithCursorEvents.hpp>
+#include <OpenKneeboard/MouseEmulation.hpp>
 #include <OpenKneeboard/WGCRenderer.hpp>
 #include <OpenKneeboard/WindowCaptureControl.hpp>
 
@@ -121,7 +122,9 @@ class HWNDPageSource final : public WGCRenderer,
   };
   std::unordered_map<HWND, HookHandles> mHooks;
 
-  CursorEvent mLastCursorEvent {};
+  MouseEmulation mMouseEmulation;
+  // On the page, in native content pixels
+  POINT mLastCursorPoint {};
   mutable size_t mRecreations = 0;
 
   FLOAT mSDRWhiteLevelInNits = D2D1_SCENE_REFERRED_SDR_WHITE_LEVEL;

@@ -97,7 +97,9 @@ struct TabPage : TabPageT<TabPage>, EventReceiver {
   std::mutex mCursorEventsMutex;
   std::queue<CursorEvent> mCursorEvents;
   bool mHaveCursorEvents {false};
-  void EnqueuePointerPoint(const PointerPoint&);
+  // Only used by the input thread
+  bool mIsPressed {false};
+  void EnqueuePointerPoint(const PointerPoint&, bool hasExited = false);
   void EnqueueCursorEvent(const CursorEvent&);
   void FlushCursorEvents();
 

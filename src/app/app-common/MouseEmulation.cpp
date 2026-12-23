@@ -30,9 +30,8 @@ std::vector<MouseEmulation::Event> MouseEmulation::Next(const CursorEvent& ev) {
   }
 
   // Away from the page, the event usually doesn't say which buttons are down.
-  // ponytail: so a finger that slid off the page and was lifted there loses its
-  // next tap, as it doesn't hover first. The UI layers would have to pass the
-  // buttons on to avoid that.
+  // A finger doesn't hover before its next tap, so `TabPage` sends an event
+  // without buttons when it's lifted out there.
   if (ev.mTouchState != CursorTouchState::NotNearSurface) {
     mIgnored &= held;
   }
