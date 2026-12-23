@@ -109,7 +109,8 @@ task<Guids> RestoreApps(
 task<bool> DeleteRemovedApp(
   winrt::Microsoft::UI::Xaml::XamlRoot,
   audited_ptr<KneeboardState>,
-  winrt::guid app);
+  winrt::guid app,
+  winrt::guid profile);
 
 enum class AppProblem {
   None,

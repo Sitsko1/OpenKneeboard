@@ -585,7 +585,12 @@ task<Guids> RestoreApps(
 task<bool> DeleteRemovedApp(
   XamlRoot xamlRoot,
   audited_ptr<KneeboardState> kneeboard,
-  const winrt::guid app) {
+  const winrt::guid app,
+  const winrt::guid profile) {
+  if (GetActiveProfile(kneeboard.get()) != profile) {
+    co_await ShowSomethingChanged(xamlRoot);
+    co_return false;
+  }
   auto kneeboards = kneeboard->GetKneeboards();
   const auto removed = TakeRemovedApp(kneeboards, app);
   if (!removed) {
@@ -597,7 +602,6 @@ task<bool> DeleteRemovedApp(
       GetIDs(kneeboard->GetTabsList()->GetTabs()), app);
   };
   const auto keepPlaces = isInProfile();
-  const auto profile = GetActiveProfile(kneeboard.get());
   auto dialog = MakeDialog(
     xamlRoot,
     std::format(_("Delete the settings of {}?"), GetSavedAppTitle(*removed)),

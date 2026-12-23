@@ -41,7 +41,23 @@ struct AddAppContext {
   std::function<XamlRoot()> mGetXamlRoot;
   audited_ptr<KneeboardState> mKneeboard;
   std::function<task<void>(std::vector<std::shared_ptr<ITab>>)> mAddTabs;
+  /// The one the menu was opened in
+  winrt::guid mProfile {};
 };
+
+/// A bound button can switch profile while the menu, a file picker or a dialog
+/// is open. Returns false if it did, and the apps weren't added.
+task<bool> AddTabs(AddAppContext ctx, std::vector<std::shared_ptr<ITab>> tabs) {
+  if (ctx.mKneeboard->GetProfileSettings().mActiveProfile == ctx.mProfile) {
+    co_await ctx.mAddTabs(tabs);
+    co_return true;
+  }
+  for (const auto& tab: tabs) {
+    co_await DiscardApp(tab);
+  }
+  co_await ShowSomethingChanged(ctx.mGetXamlRoot(), _("Nothing was added"));
+  co_return false;
+}
 
 MenuFlyoutItem MakeItem(
   std::string_view text,
@@ -87,8 +103,9 @@ fire_and_forget CreatePluginTab(AddAppContext ctx, Plugin::TabType type) {
     random_guid(),
     type.mName,
     PluginTab::Settings {.mPluginTabTypeID = type.mID});
-  co_await ctx.mAddTabs({tab});
-  co_await OfferToAssignPluginApps(ctx.mKneeboard, {tab->GetPersistentID()});
+  if (co_await AddTabs(ctx, {tab})) {
+    co_await OfferToAssignPluginApps(ctx.mKneeboard, {tab->GetPersistentID()});
+  }
 }
 
 template <class T>
@@ -114,7 +131,7 @@ fire_and_forget CreateFileTab(
       co_await detail::make_shared<T>(
         ctx.mKneeboard->GetDXResources(), ctx.mKneeboard.get(), path));
   }
-  co_await ctx.mAddTabs(newTabs);
+  co_await AddTabs(ctx, newTabs);
 }
 
 fire_and_forget CreateFolderTab(AddAppContext ctx) {
@@ -122,8 +139,10 @@ fire_and_forget CreateFolderTab(AddAppContext ctx) {
   if (!folder) {
     co_return;
   }
-  co_await ctx.mAddTabs({co_await FolderTab::Create(
-    ctx.mKneeboard->GetDXResources(), ctx.mKneeboard.get(), *folder)});
+  co_await AddTabs(
+    ctx,
+    {co_await FolderTab::Create(
+      ctx.mKneeboard->GetDXResources(), ctx.mKneeboard.get(), *folder)});
 }
 
 /// With a scheme, and nullopt if a web dashboard can't show it.
@@ -188,12 +207,14 @@ fire_and_forget CreateBrowserTab(AddAppContext ctx) {
 
   BrowserTab::Settings settings;
   settings.mURI = *uri;
-  co_await ctx.mAddTabs({co_await BrowserTab::Create(
-    ctx.mKneeboard->GetDXResources(),
-    ctx.mKneeboard.get(),
-    random_guid(),
-    {},
-    settings)});
+  co_await AddTabs(
+    ctx,
+    {co_await BrowserTab::Create(
+      ctx.mKneeboard->GetDXResources(),
+      ctx.mKneeboard.get(),
+      random_guid(),
+      {},
+      settings)});
 }
 
 fire_and_forget CreateWindowCaptureTab(AddAppContext ctx) {
@@ -254,8 +275,10 @@ fire_and_forget CreateWindowCaptureTab(AddAppContext ctx) {
       std::regex_constants::format_sed);
   }
 
-  co_await ctx.mAddTabs({WindowCaptureTab::Create(
-    ctx.mKneeboard->GetDXResources(), ctx.mKneeboard.get(), matchSpec)});
+  co_await AddTabs(
+    ctx,
+    {WindowCaptureTab::Create(
+      ctx.mKneeboard->GetDXResources(), ctx.mKneeboard.get(), matchSpec)});
 }
 
 // If inline, MSVC errors that the constraints are not met, even though it's
@@ -310,7 +333,7 @@ fire_and_forget CreateTab(AddAppContext ctx, TabType tabType) {
         KneeboardState*>) { \
       auto tab = co_await make_tab_without_making_msvc_sad<type##Tab>( \
         ctx.mKneeboard->GetDXResources(), ctx.mKneeboard.get()); \
-      co_await ctx.mAddTabs({std::static_pointer_cast<ITab>(tab)}); \
+      co_await AddTabs(ctx, {std::static_pointer_cast<ITab>(tab)}); \
       co_return; \
     } else { \
       throw std::logic_error( \
@@ -345,13 +368,13 @@ fire_and_forget RunShowPluginPermissions(AddAppContext ctx, Plugin plugin) {
   co_await ShowPluginPermissions(ctx.mGetXamlRoot(), ctx.mKneeboard, plugin);
 }
 
-fire_and_forget
-RunRestoreApp(AddAppContext ctx, winrt::guid app, winrt::guid profile) {
-  co_await RestoreApps(ctx.mGetXamlRoot(), ctx.mKneeboard, {app}, profile);
+fire_and_forget RunRestoreApp(AddAppContext ctx, winrt::guid app) {
+  co_await RestoreApps(ctx.mGetXamlRoot(), ctx.mKneeboard, {app}, ctx.mProfile);
 }
 
 fire_and_forget RunDeleteRemovedApp(AddAppContext ctx, winrt::guid app) {
-  co_await DeleteRemovedApp(ctx.mGetXamlRoot(), ctx.mKneeboard, app);
+  co_await DeleteRemovedApp(
+    ctx.mGetXamlRoot(), ctx.mKneeboard, app, ctx.mProfile);
 }
 
 MenuFlyoutSubItem MakeInstalledPluginsMenu(
@@ -388,8 +411,6 @@ MenuFlyoutSubItem MakeRemovedAppsMenu(
   const std::vector<nlohmann::json>& apps) {
   MenuFlyoutSubItem ret;
   ret.Text(_(L"Removed apps"));
-  // A bound button can switch profile while the menu is open
-  const auto profile = ctx.mKneeboard->GetProfileSettings().mActiveProfile;
   for (const auto& app: apps) {
     const auto id = GetSavedAppID(app);
     if (id == winrt::guid {}) {
@@ -397,9 +418,8 @@ MenuFlyoutSubItem MakeRemovedAppsMenu(
     }
     MenuFlyoutSubItem item;
     item.Text(winrt::to_hstring(GetSavedAppTitle(app)));
-    item.Items().Append(MakeItem(_("Restore"), "\ue7a7", [ctx, id, profile]() {
-      RunRestoreApp(ctx, id, profile);
-    }));
+    item.Items().Append(MakeItem(
+      _("Restore"), "\ue7a7", [ctx, id]() { RunRestoreApp(ctx, id); }));
     item.Items().Append(
       MakeItem(_("Delete settings\u2026"), "\ue74d", [ctx, id]() {
         RunDeleteRemovedApp(ctx, id);
@@ -412,7 +432,10 @@ MenuFlyoutSubItem MakeRemovedAppsMenu(
 void FillItems(
   const winrt::Windows::Foundation::Collections::IVector<MenuFlyoutItemBase>&
     items,
-  const AddAppContext& ctx) {
+  AddAppContext ctx) {
+  ctx.mProfile = ctx.mKneeboard->GetProfileSettings().mActiveProfile;
+  // The page can be gone by the time there's something to say
+  ctx.mGetXamlRoot = [root = ctx.mGetXamlRoot()]() { return root; };
   items.Clear();
 #define IT(label, name) \
   items.Append(MakeItem(label, name##Tab::GetStaticGlyph(), [ctx]() { \
