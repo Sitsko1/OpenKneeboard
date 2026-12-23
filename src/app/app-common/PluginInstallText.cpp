@@ -215,6 +215,18 @@ bool IsHiddenOrControl(char32_t c) {
 
 }// namespace
 
+std::optional<size_t> CountUTF8Characters(std::string_view in) {
+  size_t ret = 0;
+  for (; !in.empty(); ++ret) {
+    const auto [cp, len] = DecodeUTF8(in);
+    if (!cp) {
+      return std::nullopt;
+    }
+    in.remove_prefix(len);
+  }
+  return ret;
+}
+
 std::string PluginDisplayText(std::string_view in) {
   constexpr size_t maxChars = 100;
   std::string ret;

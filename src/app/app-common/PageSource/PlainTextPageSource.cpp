@@ -322,16 +322,7 @@ PlainTextPageSource::PlainTextPageSource(
     mPlaceholderText(placeholderText) {
   mFontSize = kbs->GetTextSettings().mFontSize;
 
-  auto dwf = mDXR->mDWriteFactory;
-  dwf->CreateTextFormat(
-    FixedWidthContentFont,
-    nullptr,
-    DWRITE_FONT_WEIGHT_NORMAL,
-    DWRITE_FONT_STYLE_NORMAL,
-    DWRITE_FONT_STRETCH_NORMAL,
-    mFontSize,
-    L"",
-    mTextFormat.put());
+  this->CreateTextFormat();
 
   UpdateLayoutLimits();
 
@@ -364,40 +355,54 @@ void PlainTextPageSource::UpdateLayoutLimits() {
 
 PlainTextPageSource::~PlainTextPageSource() { this->RemoveAllEventListeners(); }
 
-void PlainTextPageSource::OnSettingsChanged() {
-  auto newFontSize = mKneeboard->GetTextSettings().mFontSize;
+void PlainTextPageSource::OnSettingsChanged() { this->ApplyFontSize(); }
 
-  if (newFontSize == mFontSize) {
-    return;
-  }
+void PlainTextPageSource::SetTextSize(const std::optional<float> size) {
+  mOwnFontSize = size;
+  this->ApplyFontSize();
+}
 
-  mFontSize = newFontSize;
-
-  auto dwf = mDXR->mDWriteFactory;
-
+void PlainTextPageSource::CreateTextFormat() {
   mTextFormat = nullptr;
-
-  dwf->CreateTextFormat(
+  mDXR->mDWriteFactory->CreateTextFormat(
     FixedWidthContentFont,
     nullptr,
     DWRITE_FONT_WEIGHT_NORMAL,
     DWRITE_FONT_STYLE_NORMAL,
     DWRITE_FONT_STRETCH_NORMAL,
-    newFontSize,
+    mFontSize,
     L"",
     mTextFormat.put());
+}
 
+void PlainTextPageSource::ApplyFontSize() {
+  std::unique_lock lock(mMutex);
+  const auto newFontSize =
+    mOwnFontSize.value_or(mKneeboard->GetTextSettings().mFontSize);
+  if (newFontSize == mFontSize) {
+    return;
+  }
+  mFontSize = newFontSize;
+
+  this->CreateTextFormat();
   UpdateLayoutLimits();
 
-  // With a font/size change, may no longer correlate
-  mPageIDs.clear();
-  mPages.clear();
   // Lay out all the text again; otherwise `UpdateLayout()` sees unchanged
   // content and leaves no pages.
+  mPages.clear();
   mLastLayoutContent.clear();
   mFirstModifiedOffset = std::size_t {0};
 
-  UpdateLayout();
+  {
+    mReflowing = true;
+    const scope_exit reflowed {[this] { mReflowing = false; }};
+    UpdateLayout();
+  }
+
+  if (mPages.empty()) {
+    // The placeholder changed size
+    evContentChangedEvent.Emit();
+  }
 }
 
 PageIndex PlainTextPageSource::GetPageCount() const {
@@ -408,8 +413,12 @@ PageIndex PlainTextPageSource::GetPageCount() const {
 }
 
 std::vector<PageID> PlainTextPageSource::GetPageIDs() const {
-  mPageIDs.resize(GetPageCount());
-  return mPageIDs;
+  // There can be more IDs than pages, for when a smaller size brings them back
+  const auto count = GetPageCount();
+  if (mPageIDs.size() < count) {
+    mPageIDs.resize(count);
+  }
+  return {mPageIDs.begin(), mPageIDs.begin() + count};
 }
 
 std::optional<PreferredSize> PlainTextPageSource::GetPreferredSize(PageID) {
@@ -422,7 +431,7 @@ std::optional<PreferredSize> PlainTextPageSource::GetPreferredSize(PageID) {
 std::optional<PageIndex> PlainTextPageSource::FindPageIndex(
   PageID pageID) const {
   auto it = std::ranges::find(mPageIDs, pageID);
-  if (it == mPageIDs.end()) {
+  if (it == mPageIDs.end() || it - mPageIDs.begin() >= GetPageCount()) {
     return {};
   }
   return {static_cast<PageIndex>(it - mPageIDs.begin())};
@@ -572,6 +581,10 @@ void PlainTextPageSource::ClearText() {
     }
     mPages.clear();
     mPageIDs.clear();
+    // Otherwise it's back with the next message or another text size
+    mContent.clear();
+    mLastLayoutContent.clear();
+    mFirstModifiedOffset = {};
   }
   this->evContentChangedEvent.Emit();
 }
@@ -700,8 +713,8 @@ void PlainTextPageSource::UpdateLayout() {
     std::ranges::find_if(mPages, [firstModifiedOffset](const auto& page) {
       return page.mSource.mOffset + page.mSource.mLength > firstModifiedOffset;
     });
+  // Page IDs stay with their page numbers, so that bookmarks do, too
   mPages.erase(firstDifferingPage, mPages.end());
-  mPageIDs.resize(mPages.size());
   if (firstModifiedOffset == mContent.size()) {
     return;
   }
@@ -723,7 +736,8 @@ void PlainTextPageSource::UpdateLayout() {
   ///// 3. Add to pages /////
   bool haveNewPage = false;
   const auto emitNewPage = scope_exit([&, this] {
-    if (haveNewPage) {
+    // Views must not jump to the last page because of another text size
+    if (haveNewPage && !mReflowing) {
       evPageAppendedEvent.Emit(SuggestedPageAppendAction::SwitchToNewPage);
     }
   });

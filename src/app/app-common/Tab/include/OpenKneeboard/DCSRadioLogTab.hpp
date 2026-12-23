@@ -10,6 +10,7 @@
 #include "ITabWithSettings.hpp"
 #include "TabBase.hpp"
 
+#include <OpenKneeboard/IHasTextSize.hpp>
 #include <OpenKneeboard/PageSourceWithDelegates.hpp>
 
 #include <OpenKneeboard/audited_ptr.hpp>
@@ -25,9 +26,10 @@ class PlainTextPageSource;
 class DCSRadioLogTab final : public TabBase,
                              public DCSTab,
                              public PageSourceWithDelegates,
-                             public ITabWithSettings {
+                             public ITabWithSettings,
+                             public IHasTextSize {
  public:
-  // Indices must match TabsSettingsPage.xaml
+  // Indices must match AppPage.xaml
   enum class MissionStartBehavior : uint8_t {
     DrawHorizontalLine = 0,
     ClearHistory = 1,
@@ -52,6 +54,9 @@ class DCSRadioLogTab final : public TabBase,
   virtual task<void> Reload() override;
 
   virtual nlohmann::json GetSettings() const override;
+
+  std::optional<float> GetTextSize() const override;
+  void SetTextSize(std::optional<float>) override;
 
   MissionStartBehavior GetMissionStartBehavior() const;
   void SetMissionStartBehavior(MissionStartBehavior);
@@ -80,6 +85,7 @@ class DCSRadioLogTab final : public TabBase,
   MissionStartBehavior mMissionStartBehavior {
     MissionStartBehavior::DrawHorizontalLine};
   bool mShowTimestamps = false;
+  std::optional<float> mTextSize;
 
   void LoadSettings(const nlohmann::json&);
 };

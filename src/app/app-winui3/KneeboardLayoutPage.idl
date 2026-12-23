@@ -1,0 +1,10 @@
+namespace OpenKneeboardApp
+{
+    // Its navigation parameter is optional: the ID of the kneeboard to select,
+    // as a Guid
+    [default_interface]
+    runtimeclass KneeboardLayoutPage: Microsoft.UI.Xaml.Controls.Page
+    {
+        KneeboardLayoutPage();
+    }
+}

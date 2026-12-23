@@ -72,6 +72,8 @@ class ImageFilePageSource final
     std::filesystem::path mPath;
     winrt::com_ptr<ID2D1Bitmap> mBitmap;
     std::shared_ptr<FilesystemWatcher> mWatcher;
+    /// Not a page for now, but still watched
+    bool mMissing {false};
   };
 
   void OnFileModified(const std::filesystem::path&);

@@ -36,6 +36,12 @@ class TabsList final : private EventReceiver {
   task<void> SetTabs(std::vector<std::shared_ptr<ITab>> tabs);
 
   nlohmann::json GetSettings() const;
+  /// The app's entry in `GetSettings()`. Null if its type can't be saved.
+  nlohmann::json GetTabSettings(const std::shared_ptr<ITab>&) const;
+  /// Creates an app from an entry in `GetSettings()`, without adding it. Null
+  /// or an exception if it can't be loaded.
+  [[nodiscard]]
+  task<std::shared_ptr<ITab>> LoadTabFromJSON(nlohmann::json tab);
   [[nodiscard]]
   task<void> LoadSettings(nlohmann::json);
 
@@ -48,9 +54,9 @@ class TabsList final : private EventReceiver {
   audited_ptr<DXResources> mDXR;
   KneeboardState* mKneeboard;
   std::vector<std::shared_ptr<ITab>> mTabs;
+  /// As they were in the settings, so that saving doesn't lose them
+  std::vector<nlohmann::json> mUnloadableTabs;
   std::vector<EventHandlerToken> mTabEvents;
-
-  task<std::shared_ptr<ITab>> LoadTabFromJSON(nlohmann::json tab);
 
   [[nodiscard]]
   task<void> LoadDefaultSettings();

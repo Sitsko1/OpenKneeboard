@@ -1,13 +1,10 @@
 namespace OpenKneeboardApp
 {
     [default_interface]
-    runtimeclass MainWindow : Microsoft.UI.Xaml.Window,
-                              Microsoft.UI.Xaml.Data.INotifyPropertyChanged
+    runtimeclass MainWindow : Microsoft.UI.Xaml.Window
     {
         MainWindow();
         
         Microsoft.UI.Xaml.Controls.Frame Frame { get; };
-
-        Windows.Foundation.Collections.IVector<IInspectable> NavigationItems { get; };
     }
 }

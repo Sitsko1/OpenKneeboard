@@ -115,7 +115,13 @@ void SendAPIEvent(
   if (!frame) {
     return;
   }
-  auto message = CefProcessMessage::Create("okbEvent/apiEvent");
+  // The page can have gone to another site, which mustn't get the plugin's
+  // data. Only the renderer knows which document gets the message, so it checks
+  // that.
+  const auto isForPlugin =
+    name == "appSettingsChanged" || name.starts_with("pluginBackend");
+  auto message = CefProcessMessage::Create(
+    isForPlugin ? "okbPluginEvent/apiEvent" : "okbEvent/apiEvent");
   auto args = message->GetArgumentList();
   args->SetString(0, CefString(name.data(), name.size()));
   args->SetString(
@@ -240,6 +246,23 @@ void ChromiumPageSource::Client::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
 
 void ChromiumPageSource::Client::OnDevToolsAgentDetached(
   CefRefPtr<CefBrowser>) {}
+
+CefRefPtr<CefContextMenuHandler>
+ChromiumPageSource::Client::GetContextMenuHandler() {
+  return this;
+}
+
+void ChromiumPageSource::Client::OnBeforeContextMenu(
+  CefRefPtr<CefBrowser> browser,
+  CefRefPtr<CefFrame>,
+  CefRefPtr<CefContextMenuParams>,
+  CefRefPtr<CefMenuModel> model) {
+  // It would open as a window on the desktop, not on the kneeboard. The
+  // developer tools are a window on the desktop.
+  if (browser->GetHost()->IsWindowRenderingDisabled()) {
+    model->Clear();
+  }
+}
 
 CefRefPtr<CefLifeSpanHandler> ChromiumPageSource::Client::GetLifeSpanHandler() {
   return this;
@@ -367,7 +390,7 @@ bool ChromiumPageSource::Client::OnProcessMessageReceived(
         if (
           const auto runtime = weak.lock();
           runtime && runtime->IsBackendRunning(pluginID)) {
-          SendAPIEvent(
+          OpenKneeboard::SendAPIEvent(
             browser, "pluginBackendStarted", nlohmann::json::object());
         }
       }(mUIThread, mPluginRuntime, mPluginID, browser);
@@ -384,6 +407,21 @@ bool ChromiumPageSource::Client::OnProcessMessageReceived(
     this->OnJSAsyncRequest<&Client::X>(frame, process, message); \
     return true; \
   }
+  if (name == "okbjs/GetAppSettings" || name == "okbjs/SendToPluginBackend") {
+    const auto args = message->GetArgumentList();
+    // The page source can be gone; the plugin's back end isn't
+    const auto pageSource = mPageSource.lock();
+    const auto isPlugin =
+      !mPluginID.empty() || (pageSource && pageSource->mKind == Kind::Plugin);
+    if (isPlugin && !args->GetBool(2)) {
+      this->SendJSAsyncResult(
+        frame,
+        process,
+        args->GetInt(0),
+        jsapi_error("This page is not the plugin's own"));
+      return true;
+    }
+  }
   IMPLEMENT_JS_API(EnableExperimentalFeatures)
   IMPLEMENT_JS_API(GetPages)
   IMPLEMENT_JS_API(OpenDeveloperToolsWindow)
@@ -394,6 +432,7 @@ bool ChromiumPageSource::Client::OnProcessMessageReceived(
   IMPLEMENT_JS_API(SetPreferredPixelSize)
   IMPLEMENT_JS_API(GetGraphicsTabletInfo)
   IMPLEMENT_JS_API(GetUnits)
+  IMPLEMENT_JS_API(GetAppSettings)
   IMPLEMENT_JS_API(SendToPluginBackend)
 #undef IMPLEMENT_JS_API
 
@@ -506,7 +545,7 @@ void ChromiumPageSource::Client::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
         {
           .mSendEvent =
             [browser](std::string_view name, const nlohmann::json& detail) {
-              SendAPIEvent(browser, name, detail);
+              OpenKneeboard::SendAPIEvent(browser, name, detail);
             },
         });
     }(mUIThread, mPluginRuntime, mPluginID, browser);
@@ -533,75 +572,49 @@ void ChromiumPageSource::Client::PostCursorEvent(const CursorEvent& ev) {
     return;
   }
 
-  const scope_exit updateCursorEvent {[this, &ev]() {
-    mLastCursorEventAt = std::chrono::steady_clock::now();
-    mLastCursorEvent = ev;
-  }};
+  mLastCursorEventAt = std::chrono::steady_clock::now();
 
-  const auto epsilon = std::numeric_limits<decltype(ev.mX)>::epsilon();
-  if (ev.mX < epsilon || ev.mY < epsilon) {
-    if (!mIsHovered) {
-      return;
+  for (const auto& it: mMouse.Next(ev)) {
+    using Button = MouseEmulation::Button;
+    using enum MouseEmulation::Event::Kind;
+
+    // XButton1 and XButton2 are not currently supported by CEF
+    CefMouseEvent cme;
+    cme.x = it.mX;
+    cme.y = it.mY;
+    if (it.mHeld & std::to_underlying(Button::Left)) {
+      cme.modifiers |= EVENTFLAG_LEFT_MOUSE_BUTTON;
     }
-    mIsHovered = false;
-    host->SendMouseMoveEvent({}, /* mouseLeave = */ true);
-    return;
-  }
+    if (it.mHeld & std::to_underlying(Button::Right)) {
+      cme.modifiers |= EVENTFLAG_RIGHT_MOUSE_BUTTON;
+    }
+    if (it.mHeld & std::to_underlying(Button::Middle)) {
+      cme.modifiers |= EVENTFLAG_MIDDLE_MOUSE_BUTTON;
+    }
 
-  mIsHovered = true;
-  CefMouseEvent cme;
-  cme.x = static_cast<int>(std::lround(ev.mX));
-  cme.y = static_cast<int>(std::lround(ev.mY));
-
-  if (ev.HavePrimaryButton()) {
-    cme.modifiers |= EVENTFLAG_LEFT_MOUSE_BUTTON;
-  }
-  if (ev.HaveSecondaryButton()) {
-    cme.modifiers |= EVENTFLAG_RIGHT_MOUSE_BUTTON;
-  }
-  using Mask = CursorEvent::MouseButtonsMask;
-  if (ev.HaveMouseData(Mask::Middle)) {
-    cme.modifiers |= EVENTFLAG_MIDDLE_MOUSE_BUTTON;
-  }
-
-  // XButton1 and XButton2 are not currently supported by CEF
-
-  if ((ev.mButtons == mLastCursorEvent.mButtons) && !ev.mWheelDeltaY) {
-    host->SendMouseMoveEvent(cme, /* mouseLeave = */ false);
-    return;
-  }
-
-  const auto leftDown =
-    ev.HavePrimaryButton() && !mLastCursorEvent.HavePrimaryButton();
-  const auto leftUp = mLastCursorEvent.HavePrimaryButton()
-    && !mLastCursorEvent.HavePrimaryButton();
-  const auto rightDown =
-    ev.HaveSecondaryButton() && !mLastCursorEvent.HaveSecondaryButton();
-  const auto rightUp = mLastCursorEvent.HaveSecondaryButton()
-    && !mLastCursorEvent.HaveSecondaryButton();
-  const auto middleDown = ev.HaveMouseData(Mask::Middle)
-    && !mLastCursorEvent.HaveMouseData(Mask::Middle);
-  const auto middleUp = mLastCursorEvent.HaveMouseData(Mask::Middle)
-    && !mLastCursorEvent.HaveMouseData(Mask::Middle);
-
-  using enum cef_mouse_button_type_t;
-  if (leftDown || leftUp) {
-    host->SendMouseClickEvent(cme, MBT_LEFT, leftUp, 1);
-  }
-  if (rightDown || rightUp) {
-    host->SendMouseClickEvent(cme, MBT_RIGHT, rightUp, 1);
-  }
-  if (middleDown || middleUp) {
-    host->SendMouseClickEvent(cme, MBT_MIDDLE, middleUp, 1);
-  }
-
-  if (ev.mWheelDeltaY) {
-    // TODO: scale by SPI_GETWHEELSCROLLLINES
-    static constexpr int64_t PixelsPerNotch = 40;
-    const auto deltaY =
-      (ev.mWheelDeltaY * PixelsPerNotch) / CursorEvent::MouseWheelDelta;
-    host->SendMouseWheelEvent(
-      cme, /* deltaX = */ 0, /* deltaY = */ static_cast<int>(deltaY));
+    switch (it.mKind) {
+      case Move:
+      case Leave:
+        host->SendMouseMoveEvent(cme, /* mouseLeave = */ it.mKind == Leave);
+        break;
+      case Down:
+      case Up: {
+        const auto button = it.mButton == Button::Left ? MBT_LEFT
+          : it.mButton == Button::Right                ? MBT_RIGHT
+                                                       : MBT_MIDDLE;
+        host->SendMouseClickEvent(cme, button, it.mKind == Up, 1);
+        break;
+      }
+      case Wheel: {
+        // TODO: scale by SPI_GETWHEELSCROLLLINES
+        static constexpr int64_t PixelsPerNotch = 40;
+        const auto deltaY =
+          (it.mWheelDeltaY * PixelsPerNotch) / CursorEvent::MouseWheelDelta;
+        host->SendMouseWheelEvent(
+          cme, /* deltaX = */ 0, /* deltaY = */ static_cast<int>(deltaY));
+        break;
+      }
+    }
   }
 }
 
@@ -960,9 +973,11 @@ void ChromiumPageSource::Client::PostCustomAction(
   mBrowser->GetMainFrame()->SendProcessMessage(PID_RENDERER, message);
 }
 
-void ChromiumPageSource::Client::SendUnitsChanged(const nlohmann::json& units) {
+void ChromiumPageSource::Client::SendAPIEvent(
+  const std::string_view name,
+  const nlohmann::json& detail) {
   if (mBrowser) {
-    SendAPIEvent(mBrowser, "unitsChanged", units);
+    OpenKneeboard::SendAPIEvent(mBrowser, name, detail);
   }
 }
 
@@ -973,6 +988,18 @@ task<JSAPIResult> ChromiumPageSource::Client::GetUnits() {
   }
   // Always the current settings, never the init data: pages survive reloads.
   co_return ToJSAPI(pageSource->mKneeboard->GetAppSettings().mUnits);
+}
+
+task<JSAPIResult> ChromiumPageSource::Client::GetAppSettings() {
+  auto pageSource = mPageSource.lock();
+  if (!pageSource) {
+    co_return jsapi_error("Tab no longer exists");
+  }
+  if (pageSource->mKind != Kind::Plugin) {
+    co_return jsapi_error("This page is not a plugin app");
+  }
+  std::shared_lock lock(pageSource->mStateMutex);
+  co_return pageSource->mSettings.mAppSettings;
 }
 
 task<JSAPIResult> ChromiumPageSource::Client::GetGraphicsTabletInfo() {

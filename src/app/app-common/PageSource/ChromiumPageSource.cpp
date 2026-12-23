@@ -118,6 +118,9 @@ CefRefPtr<ChromiumPageSource::Client> ChromiumPageSource::CreateClient(
   extraData->SetBool("IntegrateWithSimHub", mSettings.mIntegrateWithSimHub);
   extraData->SetBool(
     "ExposeOpenKneeboardAPIs", mSettings.mExposeOpenKneeboardAPIs);
+  if (mKind == Kind::Plugin) {
+    extraData->SetString("PluginURL", mSettings.mURI);
+  }
 
   CefBrowserHost::CreateBrowser(
     info, client, mSettings.mURI, settings, extraData, nullptr);
@@ -296,24 +299,43 @@ void ChromiumPageSource::Init() {
   // std::shared_ptr before we use shared_from_this
   mState = ScrollableState {this->CreateClient()};
 
-  AddEventListener(
-    mKneeboard->evUnitsChangedEvent,
-    [](auto self) { self->OnUnitsChanged(); } | bind_refs_front(this));
+  AddEventListener(mKneeboard->evUnitsChangedEvent, [](auto self) {
+    self->OnUnitsChanged();
+  } | bind_refs_front(this));
 }
 
 void ChromiumPageSource::OnUnitsChanged() {
-  const auto units = ToJSAPI(mKneeboard->GetAppSettings().mUnits);
+  this->SendAPIEventToAll(
+    "unitsChanged", ToJSAPI(mKneeboard->GetAppSettings().mUnits));
+}
+
+void ChromiumPageSource::SetAppSettings(nlohmann::json settings) {
+  {
+    std::unique_lock lock(mStateMutex);
+    if (settings == mSettings.mAppSettings) {
+      return;
+    }
+    mSettings.mAppSettings = settings;
+  }
+  // Only now: a browser that's still starting doesn't get the event, and asks
+  // for the new ones later.
+  this->SendAPIEventToAll("appSettingsChanged", settings);
+}
+
+void ChromiumPageSource::SendAPIEventToAll(
+  const std::string_view name,
+  const nlohmann::json& detail) {
   std::shared_lock lock(mStateMutex);
   if (auto state = get_if<ScrollableState>(&mState)) {
-    state->mClient->SendUnitsChanged(units);
+    state->mClient->SendAPIEvent(name, detail);
     return;
   }
   if (auto state = get_if<PageBasedState>(&mState)) {
     // The primary client is also in mClients once it has been assigned a view
-    state->mPrimaryClient->SendUnitsChanged(units);
+    state->mPrimaryClient->SendAPIEvent(name, detail);
     for (auto& [id, client]: state->mClients) {
       if (client != state->mPrimaryClient) {
-        client->SendUnitsChanged(units);
+        client->SendAPIEvent(name, detail);
       }
     }
   }

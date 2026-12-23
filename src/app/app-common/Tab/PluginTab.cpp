@@ -10,6 +10,7 @@
 #include <OpenKneeboard/IHasDisposeAsync.hpp>
 #include <OpenKneeboard/KneeboardState.hpp>
 #include <OpenKneeboard/PluginRuntime.hpp>
+#include <OpenKneeboard/PluginSettings.hpp>
 #include <OpenKneeboard/PluginStore.hpp>
 #include <OpenKneeboard/PluginTab.hpp>
 
@@ -84,10 +85,16 @@ task<void> PluginTab::Reload() {
 }
 
 task<void> PluginTab::Load() {
+  // Everything has to be from the same version of the plugin, so if another
+  // load starts during a wait, this one leaves the rest to it.
+  const auto load = ++mLoadCount;
   const auto disposable =
     std::dynamic_pointer_cast<IHasDisposeAsync>(mDelegate);
   if (disposable) {
     co_await disposable->DisposeAsync();
+    if (load != mLoadCount) {
+      co_return;
+    }
   }
 
   mState = State::Uninit;
@@ -95,8 +102,8 @@ task<void> PluginTab::Load() {
   mTabType = std::nullopt;
   mPluginID.clear();
   mStoppedReason.clear();
-  co_await this->SetDelegates({});
 
+  // Before anything is awaited: meanwhile, settings would be ignored
   Plugin plugin {};
   for (auto&& it: mKneeboard->GetPluginStore()->GetPlugins()) {
     for (auto&& tabType: it.mTabTypes) {
@@ -106,6 +113,10 @@ task<void> PluginTab::Load() {
         break;
       }
     }
+  }
+  co_await this->SetDelegates({});
+  if (load != mLoadCount) {
+    co_return;
   }
 
   if (!mTabType) {
@@ -152,10 +163,20 @@ task<void> PluginTab::Load() {
       if (plugin.HasComponent() && plugin.mPermissions.mUITab) {
         settings.mPluginID = plugin.mID;
       }
+      settings.mAppSettings = this->GetAppSettings();
 
-      mDelegate = co_await ChromiumPageSource::Create(
+      const auto delegate = co_await ChromiumPageSource::Create(
         mDXResources, mKneeboard, WebPageSourceKind::Plugin, settings);
+      if (load != mLoadCount) {
+        co_return;
+      }
+      mDelegate = delegate;
+      // They can have changed during the wait
+      delegate->SetAppSettings(this->GetAppSettings());
       co_await this->SetDelegates({mDelegate});
+      if (load != mLoadCount) {
+        co_return;
+      }
       mState = State::OK;
       if (plugin.HasComponent()) {
         mPluginID = plugin.mID;
@@ -204,6 +225,32 @@ std::string PluginTab::GetPluginTabTypeID() const noexcept {
   return mSettings.mPluginTabTypeID;
 }
 
+std::vector<Plugin::TabType::Setting> PluginTab::GetDeclaredAppSettings()
+  const {
+  return mTabType ? mTabType->mSettings
+                  : std::vector<Plugin::TabType::Setting> {};
+}
+
+nlohmann::json PluginTab::GetAppSettings() const {
+  if (!mTabType) {
+    return nlohmann::json::object();
+  }
+  return ResolvePluginSettings(*mTabType, mSettings.mAppSettings);
+}
+
+void PluginTab::SetAppSetting(std::string_view id, nlohmann::json value) {
+  if (
+    mTabType
+    && SetPluginSetting(*mTabType, mSettings.mAppSettings, id, value)) {
+    if (
+      const auto page =
+        std::dynamic_pointer_cast<ChromiumPageSource>(mDelegate)) {
+      page->SetAppSettings(this->GetAppSettings());
+    }
+    evSettingsChangedEvent.Emit();
+  }
+}
+
 void PluginTab::OnPluginStatusChanged() {
   if (
     mState == State::Uninit || mState == State::PluginNotFound
@@ -239,6 +286,10 @@ PageIndex PluginTab::GetPageCount() const {
 
 task<void>
 PluginTab::RenderPage(RenderContext ctx, PageID page, PixelRect rect) {
+  if (mState != State::OK) {
+    // The message is black, and what's behind it can be dark
+    ctx.d2d()->FillRectangle(rect, mDXResources->mWhiteBrush.get());
+  }
   switch (mState) {
     case State::OK:
       co_await PageSourceWithDelegates::RenderPage(ctx, page, rect);
@@ -268,6 +319,9 @@ PluginTab::RenderPage(RenderContext ctx, PageID page, PixelRect rect) {
   std::unreachable();
 }
 
-OPENKNEEBOARD_DEFINE_SPARSE_JSON(PluginTab::Settings, mPluginTabTypeID);
+OPENKNEEBOARD_DEFINE_SPARSE_JSON(
+  PluginTab::Settings,
+  mPluginTabTypeID,
+  mAppSettings);
 
 }// namespace OpenKneeboard

@@ -8,15 +8,14 @@ parent: Features
 
 Profiles can override almost any setting, except for OpenXR support; among others, this includes:
 - bindings
-- games
-- tabs
-- position
+- apps
+- kneeboards, with their apps and positions
 
 Profiles are frequently used to:
 
 - save different positions for different aircraft in the same game
-- show different tabs for different aircraft
-- show different tabs for single player vs multiplayer, or when flying with different virtual squadrons
+- show different apps for different aircraft
+- show different apps for single player vs multiplayer, or when flying with different virtual squadrons
 - use entirely different configurations for different games
 - use entirely different configurations for VR vs non-VR
 - use different settings for day and night missions
@@ -27,7 +26,7 @@ Enable support for multiple profiles in OpenKneeboard Settings -> Advanced.
 
 ## Adding or deleting profiles
 
-Click on the profile switcher in the top left of the OpenKneeboard window, then click 'edit profiles'.
+Click on the profile switcher in the top left of the OpenKneeboard window, then click 'Edit profiles'.
 
 Renaming is not currently supported.
 

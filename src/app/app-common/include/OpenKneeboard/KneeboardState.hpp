@@ -12,6 +12,7 @@
 #include <OpenKneeboard/DXResources.hpp>
 #include <OpenKneeboard/Events.hpp>
 #include <OpenKneeboard/IHasDisposeAsync.hpp>
+#include <OpenKneeboard/KneeboardApps.hpp>
 #include <OpenKneeboard/KneeboardView.hpp>
 #include <OpenKneeboard/ProfileSettings.hpp>
 #include <OpenKneeboard/RunnerThread.hpp>
@@ -27,10 +28,13 @@
 
 #include <winrt/Windows.Foundation.h>
 
+#include <array>
+#include <map>
 #include <memory>
 #include <queue>
 #include <shared_mutex>
 #include <thread>
+#include <unordered_set>
 #include <vector>
 
 namespace OpenKneeboard {
@@ -87,6 +91,12 @@ class KneeboardState final
 
   std::shared_ptr<KneeboardView> GetAppWindowView() const;
   std::vector<std::shared_ptr<KneeboardView>> GetAllViewsInFixedOrder() const;
+  /// Also turns to the page the app window has open for it, unless that's the
+  /// app's contents, or its page was never opened: that would only go to the
+  /// first page. Does nothing if the app isn't on that kneeboard.
+  void ShowOnKneeboard(const winrt::guid& kneeboard, ITab::RuntimeID);
+  /// The app's own page in the app window
+  void NotifyAppPageOpened(ITab::RuntimeID);
   std::vector<ViewRenderInfo> GetViewRenderInfo() const;
 
   Event<> evFrameTimerPreEvent;
@@ -131,6 +141,29 @@ class KneeboardState final
   task<void> Reset##name##Settings();
   OPENKNEEBOARD_SETTINGS_SECTIONS
 #undef IT
+  /// `ResetVRSettings()` also resets what's on other pages
+  task<void> RestoreVRPageDefaults();
+
+  /// The kneeboards and their app lists, for changes that touch both
+  Kneeboards GetKneeboards() const;
+  /// Applies and saves both parts together
+  task<void> SetKneeboards(const Kneeboards&);
+  /// Changes and saves them as soon as that can't block the UI thread: a frame
+  /// or a profile that's loading can hold the lock.
+  ///
+  /// Changes nothing if another profile is active by then. `done` is called
+  /// either way.
+  void ChangeKneeboards(
+    const winrt::guid& profile,
+    std::function<void(Kneeboards&)> change,
+    std::function<void()> done = {});
+  /// Does what's left of `ChangeKneeboards` right away, for when the event
+  /// queue isn't flushed anymore. Not while a profile is loading.
+  task<void> FinishKneeboardChanges();
+
+  /// The apps a kneeboard's saved list resolves to, in order
+  std::vector<std::shared_ptr<ITab>> GetTabsForKneeboard(
+    const winrt::guid&) const;
 
   void SaveSettings();
 
@@ -139,6 +172,9 @@ class KneeboardState final
   bool IsRepaintNeeded() const;
   void SetRepaintNeeded();
   void Repainted();
+
+  /// Since OpenKneeboard started
+  bool HaveRecentered() const { return mHaveRecentered; }
 
   /** Implement `Lockable`; use `std::unique_lock`.
    *
@@ -189,6 +225,19 @@ class KneeboardState final
 
   std::shared_ptr<KneeboardView> mAppWindowView;
   bool mAppWindowIsForeground {false};
+  std::unordered_set<ITab::RuntimeID> mAppPagesOpened;
+  // Not `mRecenterCount`: loading a profile resets that
+  bool mHaveRecentered {false};
+
+  /// What a view was last given. `mSettings` can't tell what a change changed:
+  /// it already has the new values.
+  struct AppliedApps {
+    std::vector<ITab::RuntimeID> mApps;
+    winrt::guid mDefaultApp;
+  };
+  std::map<winrt::guid, AppliedApps> mAppliedApps;
+  /// Set while 'swap first two views' is in effect
+  std::optional<std::array<std::shared_ptr<KneeboardView>, 2>> mSwappedViews;
 
   PixelSize mLastNonVRPixelSize {};
 
@@ -212,6 +261,15 @@ class KneeboardState final
   std::queue<std::function<task<void>()>> mOrderedEventQueue;
   bool mFlushingQueue = false;
   winrt::handle mQueueFlushedEvent;
+
+  struct KneeboardChange {
+    winrt::guid mProfile;
+    std::function<void(Kneeboards&)> mChange;
+    std::function<void()> mDone;
+  };
+  /// Each has an event in `mOrderedEventQueue`, in the same order
+  std::queue<KneeboardChange> mKneeboardChanges;
+  task<void> ApplyNextKneeboardChange();
 
   bool mSaveSettingsEnabled = true;
 
@@ -237,7 +295,10 @@ class KneeboardState final
   void StartOpenVRThread();
   void StartTabletInput();
 
+  /// The view a 'set tab' request is for
+  std::shared_ptr<KneeboardView> GetTargetView(const BaseSetTabEvent&) const;
   void SetCurrentTab(
+    const std::shared_ptr<KneeboardView>& view,
     const std::shared_ptr<ITab>& tab,
     const BaseSetTabEvent& metadata);
 
@@ -248,6 +309,8 @@ class KneeboardState final
   [[nodiscard]] task<void> SwitchProfile(Direction);
 
   void InitializeViews();
+  /// Gives each view its apps. Views whose apps didn't change are left alone.
+  void ApplyAppsToViews();
 };
 
 }// namespace OpenKneeboard

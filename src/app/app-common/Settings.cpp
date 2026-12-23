@@ -5,8 +5,10 @@
 // This program is open source; see the LICENSE file in the root of the
 // OpenKneeboard repository.
 #include <OpenKneeboard/Filesystem.hpp>
+#include <OpenKneeboard/NewInstallation.hpp>
 #include <OpenKneeboard/ProfileSettings.hpp>
 #include <OpenKneeboard/Settings.hpp>
+#include <OpenKneeboard/SettingsFile.hpp>
 
 #include <OpenKneeboard/json/VRSettings.hpp>
 
@@ -19,31 +21,39 @@
 #include <chrono>
 #include <filesystem>
 #include <format>
-#include <fstream>
+#include <stdexcept>
 
 namespace OpenKneeboard {
 
 template <class T>
-static void MaybeSetFromJSON(T& out, const std::filesystem::path& path) {
+[[nodiscard]]
+static SettingsFileState MaybeSetFromJSON(
+  T& out,
+  const std::filesystem::path& path) {
   const auto fullPath =
     path.is_absolute() ? path : Filesystem::GetSettingsDirectory() / path;
-  if (!std::filesystem::exists(fullPath)) {
-    return;
-  }
-
-  try {
-    std::ifstream f(fullPath.c_str());
-    nlohmann::json json;
-    f >> json;
+  return LoadSettingsFile(fullPath, [&](const nlohmann::json& json) {
     if constexpr (std::same_as<T, nlohmann::json>) {
+      // Only used for `mTabs`
+      if (!(json.is_array() || json.is_null())) {
+        throw std::invalid_argument("not a list");
+      }
       out = json;
     } else {
-      OpenKneeboard::from_json(json, out);
+      // Or a damaged file could be half applied
+      auto value = out;
+      OpenKneeboard::from_json(json, value);
+      out = std::move(value);
     }
-  } catch (const nlohmann::json::exception& e) {
-    dprint(
-      "Error reading JSON from file '{}': {}", fullPath.string(), e.what());
-    OPENKNEEBOARD_BREAK;
+  });
+}
+
+/// Doesn't throw: a locked file mustn't end the app
+static void RemoveSettingsFile(const std::filesystem::path& path) {
+  std::error_code ec;
+  std::filesystem::remove(path, ec);
+  if (ec) {
+    dprint.Warning("Couldn't remove '{}': {}", to_utf8(path), ec.message());
   }
 }
 
@@ -58,31 +68,25 @@ static void MaybeSaveJSON(
   nlohmann::json j;
   // If a profile already modified a setting, keep that setting even if it
   // matches the parent now
-  if (std::filesystem::exists(fullPath)) {
-    std::ifstream f(fullPath);
-    try {
-      f >> j;
-    } catch (const nlohmann::json::exception& e) {
-      dprint(
-        "Error reading JSON from file '{}': {}", fullPath.string(), e.what());
-    }
-  }
-
-  const auto parentPath = fullPath.parent_path();
-  if (!std::filesystem::exists(parentPath)) {
-    std::filesystem::create_directories(parentPath);
+  if (
+    LoadSettingsFile(
+      fullPath,
+      [&j](const nlohmann::json& existing) {
+        if (existing.is_object()) {
+          j = existing;
+        }
+      })
+    == SettingsFileState::Unreadable) {
+    return;
   }
 
   to_json_with_default(j, parentValue, value);
   if (j.is_object() && j.size() > 0) {
-    std::ofstream f(fullPath);
-    f << std::setw(2) << j << std::endl;
+    SaveSettingsFile(fullPath, j);
     return;
   }
 
-  if (std::filesystem::exists(fullPath)) {
-    std::filesystem::remove(fullPath);
-  }
+  RemoveSettingsFile(fullPath);
 }
 
 /** Used for GamesList and TabsList, where we don't want to merge configs -
@@ -95,18 +99,35 @@ void MaybeSaveJSON<nlohmann::json>(
   const auto fullPath =
     path.is_absolute() ? path : Filesystem::GetSettingsDirectory() / path;
 
-  if (value == parentValue && std::filesystem::exists(fullPath)) {
-    std::filesystem::remove(fullPath);
+  if (value == parentValue) {
+    // Does nothing if the profile already inherits it
+    RemoveSettingsFile(fullPath);
     return;
   }
 
-  const auto parentPath = fullPath.parent_path();
-  if (!std::filesystem::exists(parentPath)) {
-    std::filesystem::create_directories(parentPath);
+  SaveSettingsFile(fullPath, value);
+}
+
+/** Whole, as the lists only make sense with the apps they were made for: a
+ * profile that follows its parent's apps follows its lists, too. */
+static void SaveKneeboardApps(
+  const Settings& parent,
+  const Settings& settings,
+  const bool isDefaultProfile,
+  const std::filesystem::path& fullPath) {
+  if (!ShouldSaveKneeboardApps(
+        isDefaultProfile,
+        settings.mKneeboardApps,
+        parent.mKneeboardApps,
+        settings.mTabs,
+        parent.mTabs)) {
+    RemoveSettingsFile(fullPath);
+    return;
   }
 
-  std::ofstream f(fullPath);
-  f << std::setw(2) << value << std::endl;
+  auto j = nlohmann::json::object();
+  to_json(j, settings.mKneeboardApps);
+  SaveSettingsFile(fullPath, j);
 }
 
 void Settings::Save(
@@ -127,12 +148,38 @@ void Settings::Save(
   const auto profileDir = std::filesystem::path {"Profiles"}
     / ProfileSettings::Profile::GetDirectoryName(activeProfile);
 
+  const auto canSave = [&](const std::string& section) {
+    if (
+      mUnreadable.contains(section)
+      || parentSettings.mUnreadable.contains(section)) {
+      dprint.Warning("Not saving {}: its file couldn't be read", section);
+      return false;
+    }
+    return true;
+  };
+
+  // Before the apps: a profile with its own apps but without this file would
+  // lose its lists if saving was interrupted
+  if (canSave("KneeboardApps")) {
+    SaveKneeboardApps(
+      parentSettings,
+      *this,
+      activeProfile == defaultProfile,
+      Filesystem::GetSettingsDirectory() / profileDir / "KneeboardApps.json");
+  }
+
 #define IT(cpptype, x) \
-  MaybeSaveJSON(parentSettings.m##x, this->m##x, profileDir / #x ".json");
+  if constexpr (!std::same_as<cpptype, KneeboardAppsSettings>) { \
+    if (canSave(#x)) { \
+      MaybeSaveJSON(parentSettings.m##x, this->m##x, profileDir / #x ".json"); \
+    } \
+  }
   OPENKNEEBOARD_PER_PROFILE_SETTINGS_SECTIONS
 #undef IT
 #define IT(cpptype, x) \
-  MaybeSaveJSON(parentSettings.m##x, this->m##x, #x ".json");
+  if (canSave(#x)) { \
+    MaybeSaveJSON(parentSettings.m##x, this->m##x, #x ".json"); \
+  }
   OPENKNEEBOARD_GLOBAL_SETTINGS_SECTIONS
 #undef IT
 }
@@ -168,10 +215,8 @@ OPENKNEEBOARD_DEFINE_SPARSE_JSON(
     } else { \
       m##name = Settings::Load(defaultProfile, defaultProfile).m##name; \
     } \
-    const auto path = Filesystem::GetSettingsDirectory() / path_suffix; \
-    if (std::filesystem::exists(path)) { \
-      std::filesystem::remove(path); \
-    } \
+    RemoveSettingsFile(Filesystem::GetSettingsDirectory() / path_suffix); \
+    mUnreadable.erase(#name); \
   }
 #define IT(cpptype, name) \
   RESET_IT( \
@@ -207,7 +252,11 @@ static void MigrateToProfiles(
   }
 
   dprint("Migrating from legacy Settings.json");
-  MaybeSetFromJSON(settings, legacySettingsFile);
+  if (
+    MaybeSetFromJSON(settings, legacySettingsFile)
+    == SettingsFileState::Unreadable) {
+    return;
+  }
   std::filesystem::remove(legacySettingsFile);
   settings.Save(defaultProfile, defaultProfile);
 }
@@ -252,6 +301,12 @@ Settings Settings::Load(
   std::optional<Settings> parentSettings;
   Settings settings;
 
+  if (
+    activeProfile == defaultProfile
+    && IsNewInstallation(Filesystem::GetSettingsDirectory())) {
+    settings.mViews.mViews.clear();
+  }
+
   MigrateToProfiles(settings, defaultProfile, activeProfile);
 
   if (activeProfile != defaultProfile) {
@@ -266,12 +321,51 @@ Settings Settings::Load(
   const auto profileDir = Filesystem::GetSettingsDirectory() / "Profiles"
     / ProfileSettings::Profile::GetDirectoryName(activeProfile);
 
-#define IT(cpptype, x) MaybeSetFromJSON(settings.m##x, profileDir / #x ".json");
+  bool haveTabs = true;
+  const auto load = [&](
+                      const std::string_view section,
+                      auto& out,
+                      const std::filesystem::path& path) {
+    using enum SettingsFileState;
+    const auto state = MaybeSetFromJSON(out, path);
+    if (state == Unreadable) {
+      settings.mUnreadable.emplace(section);
+    }
+    if (section == "Tabs" && (state == Unreadable || state == Damaged)) {
+      haveTabs = false;
+    }
+    if (section == "Tabs" && state == Damaged) {
+      // The next start drops the lost apps from the lists, which a repaired
+      // file would need
+      KeepSettingsFileCopy(profileDir / "KneeboardApps.json");
+    }
+  };
+
+#define IT(cpptype, x) load(#x, settings.m##x, profileDir / #x ".json");
   OPENKNEEBOARD_PER_PROFILE_SETTINGS_SECTIONS
 #undef IT
-#define IT(cpptype, x) MaybeSetFromJSON(settings.m##x, #x ".json");
+#define IT(cpptype, x) load(#x, settings.m##x, #x ".json");
   OPENKNEEBOARD_GLOBAL_SETTINGS_SECTIONS
 #undef IT
+
+  // The parent's lists must not show through: it could hide this profile's apps
+  const auto kneeboardApps = profileDir / "KneeboardApps.json";
+  if (
+    parentSettings
+    && !ShouldInheritKneeboardApps(
+      std::filesystem::exists(kneeboardApps),
+      settings.mTabs,
+      parentSettings->mTabs)) {
+    settings.mKneeboardApps = {};
+    load("KneeboardApps", settings.mKneeboardApps, kneeboardApps);
+  }
+  if (settings.mUnreadable.contains("Tabs")) {
+    // Its lists would be changed to fit the default apps
+    settings.mUnreadable.insert("KneeboardApps");
+  }
+  if (haveTabs) {
+    DropDeletedApps(settings.mKneeboardApps, settings.mTabs);
+  }
 
   if (
     parentSettings
@@ -285,10 +379,13 @@ Settings Settings::Load(
   const auto perProfileAppSettings = profileDir / "App.json";
   if (std::filesystem::exists(perProfileAppSettings)) {
     if (!std::filesystem::exists(profileDir / "UI.json")) {
-      MaybeSetFromJSON(settings.mUI, perProfileAppSettings);
+      load("UI", settings.mUI, perProfileAppSettings);
     }
-    MaybeSetFromJSON(settings.mApp, perProfileAppSettings);
-    std::filesystem::remove(perProfileAppSettings);
+    if (
+      MaybeSetFromJSON(settings.mApp, perProfileAppSettings)
+      != SettingsFileState::Unreadable) {
+      std::filesystem::remove(perProfileAppSettings);
+    }
   }
 
   return settings;

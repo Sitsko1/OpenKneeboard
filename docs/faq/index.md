@@ -79,11 +79,11 @@ The header and footer can be disabled in Settings -> Display.
 
 If you want things in the same place every time but they're inconsistent, recenter; **it works best to bind the same button combination for recentering OpenKneeboard and in-game**.
 
-If you want to quickly switch between intentionally different positions (for example, if you use OpenKneeboard with multiple games or multiple aircraft), enable profiles in advanced settings, and create a different profile for each position that you want.
+If you want to quickly switch between intentionally different positions (for example, if you use OpenKneeboard with multiple games or multiple aircraft), enable profiles in Settings -> Advanced, and create a different profile for each position that you want.
 
 ## How do I make landscape documents larger, like Chuck's Guides?
 
-Open Settings -> VR -> Size, then increase "kneeboard width limit"; you may want to set it to a very high value (e.g. 10 meters), in which case the size will still be limited by the vertical height and aspect ratio.
+Open the kneeboard's page from Kneeboards, then increase "Max width"; you may want to set it to a very high value (e.g. 10 meters), in which case the size will still be limited by the vertical height and aspect ratio.
 
 The downside of increasing this limit is that the kneeboard is likely to interfere with the cockpit and controls.
 
@@ -163,16 +163,6 @@ On v1.8 and below, OpenKneeboard's settings are in the 'OpenKneeboard' subfolder
 On v1.9 and above, OpenKneeboard's settings are in `%LOCALAPPDATA%\OpenKneeboard\Settings`.
 
 *OpenKneeboard's settings files are for its' own use only*; no help is available for modifying them, and you should not create or use any tools that modify them. OpenKneeboard makes no attempt to handle settings files that have been altered by anything other than OpenKneeboard itself. Any issues will be assumed to be your fault, and you are on your own for fixing them.
-
-## Why do I need to add something that isn't a game to the games list?
-
-You don't; anything or anyone telling you that you need to is giving you bad advice.
-
-Adding things that aren't games to the games list has *never* been necessary or beneficial, and it has often caused performance problems.
-
-## Why won't OpenKneeboard let me add some app to the games list?
-
-Because it's not a game - [you don't need to add it, and adding it would be harmful](#why-do-i-need-to-add-something-that-isnt-a-game-to-the-games-list).
 
 ## How do I remove OpenKneeboard?
 

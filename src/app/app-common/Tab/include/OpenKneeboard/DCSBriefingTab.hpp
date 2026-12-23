@@ -10,6 +10,8 @@
 #include "TabBase.hpp"
 
 #include <OpenKneeboard/DCSEvents.hpp>
+#include <OpenKneeboard/IHasTextSize.hpp>
+#include <OpenKneeboard/ITabWithSettings.hpp>
 #include <OpenKneeboard/PageSourceWithDelegates.hpp>
 
 #include <OpenKneeboard/audited_ptr.hpp>
@@ -25,7 +27,9 @@ struct DXResources;
 
 class DCSBriefingTab final : public TabBase,
                              public virtual DCSTab,
-                             public virtual PageSourceWithDelegates {
+                             public virtual PageSourceWithDelegates,
+                             public ITabWithSettings,
+                             public IHasTextSize {
  public:
   static task<std::shared_ptr<DCSBriefingTab>> Create(
     const audited_ptr<DXResources>&,
@@ -34,13 +38,19 @@ class DCSBriefingTab final : public TabBase,
     audited_ptr<DXResources>,
     KneeboardState*,
     winrt::guid persistentID,
-    std::string_view title);
+    std::string_view title,
+    nlohmann::json config);
   virtual ~DCSBriefingTab();
   virtual std::string GetGlyph() const override;
   static std::string GetStaticGlyph();
 
   [[nodiscard]]
   virtual task<void> Reload() noexcept override;
+
+  virtual nlohmann::json GetSettings() const override;
+
+  std::optional<float> GetTextSize() const override;
+  void SetTextSize(std::optional<float>) override;
 
   bool IsNavigationAvailable() const override;
   std::vector<NavigationEntry> GetNavigationEntries() const override;
@@ -63,6 +73,7 @@ class DCSBriefingTab final : public TabBase,
   std::shared_ptr<ImageFilePageSource> mImagePages;
   std::shared_ptr<PlainTextPageSource> mTextPages;
   std::filesystem::path mInstallationPath;
+  std::optional<float> mTextSize;
 
   struct LatLong {
     DCSEvents::GeoReal mLat;

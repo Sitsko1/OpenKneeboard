@@ -44,6 +44,9 @@ HeaderUILayer::HeaderUILayer(
   AddEventListener(
     kneeboardView->evCurrentTabChangedEvent,
     std::bind_front(&HeaderUILayer::OnTabChanged, this));
+  AddEventListener(
+    kneeboardView->evTabsChangedEvent,
+    std::bind_front(&HeaderUILayer::OnTabChanged, this));
 
   ctx->CreateSolidColorBrush(
     {0.7f, 0.7f, 0.7f, 0.8f},
@@ -419,7 +422,7 @@ void HeaderUILayer::DrawHeaderText(
 
   const std::shared_ptr<ITab> tab =
     tabView ? tabView->GetRootTab().lock() : nullptr;
-  const auto title = tab ? winrt::to_hstring(tab->GetTitle()) : _(L"No Tab");
+  const auto title = tab ? winrt::to_hstring(tab->GetTitle()) : _(L"No app");
   auto& dwf = mDXResources->mDWriteFactory;
 
   FLOAT dpix {}, dpiy {};

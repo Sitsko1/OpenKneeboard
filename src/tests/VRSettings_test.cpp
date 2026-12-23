@@ -28,3 +28,24 @@ TEST(VRSettings, SparseJsonKeepsDefaults) {
   expected.mEnableSteamVR = false;
   EXPECT_EQ(parsed, expected);
 }
+
+TEST(VRSettings, WithVRPageDefaults) {
+  VRSettings current {};
+  current.mEnableSteamVR = false;
+  current.mEnableGazeInputFocus = false;
+  current.mQuirks.mOpenXR_Upscaling = VRSettings::Quirks::Upscaling::AlwaysOn;
+  current.mForceZoom = true;
+  current.mRecenterCount = 3;
+
+  auto expected = current;
+  expected.mEnableSteamVR = true;
+  expected.mEnableGazeInputFocus = true;
+  EXPECT_EQ(WithVRPageDefaults(current, VRSettings {}), expected);
+
+  // Another profile's defaults are the default profile's settings
+  VRSettings parent {};
+  parent.mEnableGazeInputFocus = false;
+  parent.mQuirks.mOpenXR_Upscaling = VRSettings::Quirks::Upscaling::AlwaysOff;
+  expected.mEnableGazeInputFocus = false;
+  EXPECT_EQ(WithVRPageDefaults(current, parent), expected);
+}

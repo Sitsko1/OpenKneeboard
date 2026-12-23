@@ -79,10 +79,16 @@ ok_add_library(
   FilesystemWatcher.cpp
   IHasDebugInformation.cpp
   InterprocessRenderer.cpp
+  KneeboardApps.cpp
+  KneeboardLayout.cpp
+  KneeboardText.cpp
   KneeboardState.cpp
   KneeboardView.cpp
+  KneeboardsUndo.cpp
+  MouseEmulation.cpp
   LaunchURI.cpp
   Lua.cpp
+  NewInstallation.cpp
   OpenXRMode.cpp
   PageSource/ChromiumPageSource.cpp
   PageSource/ChromiumPageSource_Client.cpp
@@ -123,6 +129,7 @@ ok_add_library(
   PluginMission.cpp
   PluginRuntime.cpp
   PluginSchedule.cpp
+  PluginSettings.cpp
   PluginStore.cpp
   ProcessShutdownBlock.cpp
   ProfileSettings.cpp
@@ -130,6 +137,7 @@ ok_add_library(
   RunSubprocessAsync.cpp
   RunnerThread.cpp
   Settings.cpp
+  SettingsFile.cpp
   Tab/BrowserTab.cpp
   Tab/DCSAircraftTab.cpp
   Tab/DCSBriefingTab.cpp
@@ -284,10 +292,16 @@ ok_add_library(
   include/OpenKneeboard/FilesystemWatcher.hpp
   include/OpenKneeboard/IHasDebugInformation.hpp
   include/OpenKneeboard/IHasDisposeAsync.hpp
+  include/OpenKneeboard/IHasTextSize.hpp
   include/OpenKneeboard/InterprocessRenderer.hpp
+  include/OpenKneeboard/KneeboardApps.hpp
+  include/OpenKneeboard/KneeboardLayout.hpp
+  include/OpenKneeboard/KneeboardText.hpp
   include/OpenKneeboard/KneeboardState.hpp
   include/OpenKneeboard/KneeboardView.hpp
   include/OpenKneeboard/KneeboardViewID.hpp
+  include/OpenKneeboard/KneeboardsUndo.hpp
+  include/OpenKneeboard/MouseEmulation.hpp
   include/OpenKneeboard/LaunchURI.hpp
   include/OpenKneeboard/Lua.hpp
   include/OpenKneeboard/OpenXRMode.hpp
@@ -301,6 +315,7 @@ ok_add_library(
   include/OpenKneeboard/PluginMission.hpp
   include/OpenKneeboard/PluginRuntime.hpp
   include/OpenKneeboard/PluginSchedule.hpp
+  include/OpenKneeboard/PluginSettings.hpp
   include/OpenKneeboard/PluginStore.hpp
   include/OpenKneeboard/ProcessShutdownBlock.hpp
   include/OpenKneeboard/ProfileSettings.hpp

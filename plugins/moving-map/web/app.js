@@ -1,12 +1,15 @@
+import { TileLoading, isLocal, tileUrl } from "./tile-url.js";
 import { initUnits, distance, altitude } from "./units.js";
 
 const canvas = document.getElementById("map");
 const ctx = canvas.getContext("2d");
 const tiles = document.getElementById("tiles");
 const waiting = document.getElementById("waiting");
-const tileInput = document.getElementById("tileUrl");
+const tileProblem = document.getElementById("tileProblem");
 
 let state = null;
+let settings = null; // this app's, from OpenKneeboard; every value is text
+let scale = 50; // meters per pixel; starts at the zoom setting
 const TILE_ZOOM = 10;
 
 // DCS world: x is north, z is east. Screen is north-up, centered on own ship.
@@ -19,7 +22,7 @@ function drawGrid(ship, scale, grid) {
   if (px < 8) return;
   ctx.strokeStyle = "#333";
   ctx.lineWidth = 1;
-  // Grid lines sit at multiples of grid_m in world coordinates.
+  // Grid lines sit at multiples of the spacing in world coordinates.
   const offX = (((ship.z % grid) + grid) % grid) / scale; // east lines
   const offY = (((ship.x % grid) + grid) % grid) / scale; // north lines
   for (let x = canvas.width / 2 - offX; x > 0; x -= px) line(x, 0, x, canvas.height);
@@ -96,9 +99,15 @@ function drawScaleBar(scale) {
 
 // Tiles are a fixed zoom-10 approximate backdrop, not tied to the map scale.
 let tileKey = "";
+let tileTemplate = "";
+const tileLoading = new TileLoading(() => draw());
 
-function drawTiles(ship, tileUrl) {
-  if (!tileUrl) {
+function drawTiles(ship, template) {
+  if (template !== tileTemplate) {
+    tileTemplate = template;
+    tileLoading.stop();
+  }
+  if (!template) {
     tileKey = "";
     tiles.replaceChildren();
     return;
@@ -107,9 +116,10 @@ function drawTiles(ship, tileUrl) {
   const latRad = (ship.lat * Math.PI) / 180;
   const fx = ((ship.lon + 180) / 360) * n;
   const fy = ((1 - Math.asinh(Math.tan(latRad)) / Math.PI) / 2) * n;
-  const key = `${tileUrl}|${Math.floor(fx)}|${Math.floor(fy)}`;
+  const key = `${template}|${Math.floor(fx)}|${Math.floor(fy)}`;
   const rebuild = key !== tileKey;
   tileKey = key;
+  const events = rebuild ? tileLoading.start(25) : null;
   if (rebuild) tiles.replaceChildren();
   let i = 0;
   for (let dx = -2; dx <= 2; dx++) {
@@ -117,10 +127,16 @@ function drawTiles(ship, tileUrl) {
       let img = tiles.children[i];
       if (!img) {
         img = document.createElement("img");
-        img.src = tileUrl
-          .replace("{z}", TILE_ZOOM)
-          .replace("{x}", Math.floor(fx) + dx)
-          .replace("{y}", Math.floor(fy) + dy);
+        img.alt = "";
+        // Or a broken image would cover the grid
+        img.style.visibility = "hidden";
+        img.onload = () => {
+          img.style.visibility = "";
+          events.onload();
+        };
+        img.onerror = events.onerror;
+        const url = tileUrl(template, TILE_ZOOM, Math.floor(fx) + dx, Math.floor(fy) + dy);
+        if (url) img.src = url;
         tiles.append(img);
       }
       img.style.left = `${canvas.width / 2 + (Math.floor(fx) + dx - fx) * 256}px`;
@@ -134,13 +150,28 @@ function draw() {
   canvas.height = innerHeight;
   const ship = state?.ownShip;
   waiting.hidden = !!ship;
+  if (!settings) return;
+  const grid = Number(settings.grid);
+  let template = settings.tileUrl.trim();
+  let problem = "";
+  if (template && !tileUrl(template, TILE_ZOOM, 0, 0)) {
+    problem = isLocal(template)
+      ? "OpenKneeboard doesn't allow tile servers on this computer or your home network."
+      : "Check the tile server URL in this app's settings.";
+    template = "";
+  }
+  drawTiles(ship, ship ? template : "");
+  if (tileLoading.failed) {
+    problem = "Map tiles aren't loading. Check the tile server URL in this app's settings.";
+  }
+  // Only on a change, or screen readers would repeat it
+  if (tileProblem.textContent !== problem) tileProblem.textContent = problem;
   if (!ship) {
-    tileKey = "";
-    tiles.replaceChildren();
+    // Shows what the settings do, also without a mission
+    drawGrid({ x: 0, z: 0 }, scale, grid);
+    drawScaleBar(scale);
     return;
   }
-  const { scale_m_per_px: scale, grid_m: grid, tile_url: tileUrl } = state.settings;
-  drawTiles(ship, tileUrl);
   drawGrid(ship, scale, grid);
   if (state.route) drawRoute(state.route, ship, scale);
   if (state.bullseye) drawBullseye(state.bullseye, ship, scale);
@@ -152,26 +183,32 @@ function draw() {
   ctx.fillText(`ALT ${Math.round(alt.value)} ${alt.unit}`, 20, 50);
 }
 
-function sendSettings(patch) {
-  const settings = { ...state.settings, ...patch };
-  OpenKneeboard.SendToPluginBackend({ type: "settings", settings }).catch(() => {});
+function onSettings(next) {
+  // Another setting mustn't undo the zoom buttons
+  if (next.zoom !== settings?.zoom) scale = Number(next.zoom);
+  settings = next;
+  draw();
 }
 
 function onMessage(msg) {
   if (msg?.type !== "state") return;
   state = msg;
-  if (document.activeElement !== tileInput) tileInput.value = state.settings.tile_url ?? "";
   draw();
 }
 
 const refresh = () =>
   OpenKneeboard.SendToPluginBackend({ type: "get" }).then(onMessage).catch(() => {});
-const clampScale = (v) => Math.min(1000, Math.max(1, v));
+const zoomTo = (v) => {
+  scale = Math.min(1000, Math.max(1, v));
+  draw();
+};
 
-document.getElementById("zoomIn").onclick = () => state && sendSettings({ scale_m_per_px: clampScale(state.settings.scale_m_per_px / 2) });
-document.getElementById("zoomOut").onclick = () => state && sendSettings({ scale_m_per_px: clampScale(state.settings.scale_m_per_px * 2) });
-tileInput.onchange = () => state && sendSettings({ tile_url: tileInput.value.trim() || null });
+document.getElementById("zoomIn").onclick = () => zoomTo(scale / 2);
+document.getElementById("zoomOut").onclick = () => zoomTo(scale * 2);
 
+// Subscribe first, so that a change during the wait isn't lost
+OpenKneeboard.addEventListener("appSettingsChanged", (ev) => onSettings(ev.detail));
+OpenKneeboard.GetAppSettings().then((initial) => settings ?? onSettings(initial));
 OpenKneeboard.addEventListener("pluginBackendMessage", (ev) => onMessage(ev.detail));
 OpenKneeboard.addEventListener("pluginBackendStarted", refresh);
 OpenKneeboard.addEventListener("pluginBackendStopped", () => {

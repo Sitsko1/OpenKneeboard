@@ -8,18 +8,19 @@
 #include <OpenKneeboard/KneeboardState.hpp>
 #include <OpenKneeboard/KneeboardView.hpp>
 #include <OpenKneeboard/PreviousTabAction.hpp>
-#include <OpenKneeboard/TabsList.hpp>
 
 namespace OpenKneeboard {
 
 PreviousTabAction::PreviousTabAction(
   KneeboardState* kneeboardState,
   const std::shared_ptr<KneeboardView>& kneeboardView)
-  : ToolbarAction("\uE74A", _("Previous Tab")),
+  : ToolbarAction("\uE74A", _("Previous app")),
     mKneeboardState(kneeboardState),
     mKneeboardView(kneeboardView) {
   AddEventListener(
     kneeboardView->evCurrentTabChangedEvent, this->evStateChangedEvent);
+  AddEventListener(
+    kneeboardView->evTabsChangedEvent, this->evStateChangedEvent);
   AddEventListener(
     kneeboardState->evSettingsChangedEvent, this->evStateChangedEvent);
 }
@@ -36,7 +37,7 @@ bool PreviousTabAction::IsEnabled() const {
     return true;
   }
 
-  if (mKneeboardState->GetTabsList()->GetTabs().size() < 2) {
+  if (kbv->GetRootTabs().size() < 2) {
     return false;
   }
 

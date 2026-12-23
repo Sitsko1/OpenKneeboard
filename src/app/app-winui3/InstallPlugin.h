@@ -37,6 +37,11 @@ task<void> InstallPluginFromPath(
   winrt::Microsoft::UI::Xaml::XamlRoot,
   std::filesystem::path);
 
+// Asks for the file first.
+task<void> PickAndInstallPlugin(
+  audited_weak_ptr<KneeboardState>,
+  winrt::Microsoft::UI::Xaml::XamlRoot);
+
 // Shows the same permission text as install; on confirm stores the approval
 // (mPluginApprovals[plugin.mID] = plugin.mPermissions), saves settings and
 // calls GetPluginRuntime()->Reschedule(). Returns whether the user approved.

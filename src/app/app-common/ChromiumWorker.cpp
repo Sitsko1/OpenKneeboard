@@ -11,6 +11,7 @@
 
 #include <include/cef_app.h>
 #include <include/cef_base.h>
+#include <include/cef_parser.h>
 #include <include/cef_sandbox_win.h>
 
 #include <unordered_map>
@@ -28,6 +29,16 @@ CefString GetOpenKneeboardAPIJS() {
 }
 
 CefString GetSimHubJS() { return JSSources::Get().SimHub<CefString>(); }
+
+// Empty for those that don't have one, such as `about:blank`
+std::string GetOrigin(const CefString& url) {
+  CefURLParts parts;
+  // CEF asserts that it has one to parse
+  if (url.empty() || !CefParseURL(url, parts)) {
+    return {};
+  }
+  return CefString(&parts.origin).ToString();
+}
 
 }// namespace
 
@@ -56,6 +67,7 @@ class BrowserApp final : public CefApp,
         .mIntegrateWithSimHub = extraInfo->GetBool("IntegrateWithSimHub"),
         .mExposeOpenKneeboardAPIs =
           extraInfo->GetBool("ExposeOpenKneeboardAPIs"),
+        .mPluginOrigin = GetOrigin(extraInfo->GetString("PluginURL")),
       });
   }
 
@@ -157,7 +169,8 @@ class BrowserApp final : public CefApp,
     if (!isMainWorldContext) {
       return;
     }
-    data.mJS = {};
+    // Not from 0 again: a late answer mustn't reach another page's request
+    data.mJS = {.mNextPromiseID = data.mJS.mNextPromiseID};
     frame->SendProcessMessage(
       PID_BROWSER, CefProcessMessage::Create("okb/onContextReleased"));
   }
@@ -188,12 +201,19 @@ class BrowserApp final : public CefApp,
     }
 
     constexpr std::string_view EventPrefix = "okbEvent/";
-    if (name.starts_with(EventPrefix)) {
-      const auto eventName = name.substr(EventPrefix.length());
+    constexpr std::string_view PluginEventPrefix = "okbPluginEvent/";
+    const auto isForPlugin = name.starts_with(PluginEventPrefix);
+    if (isForPlugin || name.starts_with(EventPrefix)) {
+      const auto eventName = name.substr(
+        isForPlugin ? PluginEventPrefix.length() : EventPrefix.length());
 
-      auto& state = mBrowserData.at(browser->GetIdentifier()).mJS;
+      auto& data = mBrowserData.at(browser->GetIdentifier());
+      auto& state = data.mJS;
       const auto args = message->GetArgumentList();
       for (auto&& [context, callback]: state.mEventCallbacks) {
+        if (isForPlugin && !IsPluginPage(data, context)) {
+          continue;
+        }
         CefV8ValueList jsArgs;
         jsArgs.push_back(CefV8Value::CreateString(eventName));
         for (std::size_t i = 0; i < args->GetSize(); ++i) {
@@ -264,7 +284,8 @@ class BrowserApp final : public CefApp,
     CefRefPtr<CefBrowser> browser,
     const CefV8ValueList& arguments,
     CefRefPtr<CefV8Value>& ret) {
-    auto& state = mBrowserData.at(browser->GetIdentifier()).mJS;
+    auto& data = mBrowserData.at(browser->GetIdentifier());
+    auto& state = data.mJS;
 
     const auto promiseID = state.mNextPromiseID++;
     ret = CefV8Value::CreatePromise();
@@ -274,6 +295,8 @@ class BrowserApp final : public CefApp,
     auto message = CefProcessMessage::Create(arguments.at(0)->GetStringValue());
     message->GetArgumentList()->SetInt(0, promiseID);
     message->GetArgumentList()->SetString(1, arguments.at(1)->GetStringValue());
+    message->GetArgumentList()->SetBool(
+      2, IsPluginPage(data, CefV8Context::GetCurrentContext()));
     browser->GetMainFrame()->SendProcessMessage(PID_BROWSER, message);
 
     return true;
@@ -298,9 +321,23 @@ class BrowserApp final : public CefApp,
     CefString mInitializationData;
     bool mIntegrateWithSimHub {false};
     bool mExposeOpenKneeboardAPIs {false};
+    // Empty if it isn't a plugin's
+    std::string mPluginOrigin;
     JSData mJS {};
   };
   std::unordered_map<int, BrowserData> mBrowserData;
+
+  // Not another site that the plugin's page went to or embeds: these can call
+  // the native functions too
+  static bool IsPluginPage(
+    const BrowserData& data,
+    const CefRefPtr<CefV8Context>& context) {
+    if (data.mPluginOrigin.empty()) {
+      return false;
+    }
+    const auto frame = context->GetFrame();
+    return frame && GetOrigin(frame->GetURL()) == data.mPluginOrigin;
+  }
 };
 
 }// namespace OpenKneeboard::CEF

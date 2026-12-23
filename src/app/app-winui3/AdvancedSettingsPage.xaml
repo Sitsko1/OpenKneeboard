@@ -20,62 +20,6 @@
         Style="{StaticResource TitleTextBlockStyle}"
         Text="Advanced"/>
       <TextBlock
-        Text="Multiple views"
-        Style="{ThemeResource SubtitleTextBlockStyle}"/>
-      <StackPanel Orientation="Vertical"
-                  Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                  BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                  CornerRadius="4"
-                  BorderThickness="1"
-                  Padding="8"
-                  Spacing="12">
-        <ToggleSwitch
-          Header="Change the active view by looking"
-          OffContent="Bindings and pen strokes always affect the first view"
-          OnContent="Bindings and pen strokes affect the view you're looking at"
-          IsOn="{x:Bind GazeInputFocus}"/>
-        <TextBlock
-          Style="{ThemeResource CaptionTextBlockStyle}"
-          Foreground="{ThemeResource TextFillColorSecondary}">
-          Both kneeboards use the same set of tabs, but track the active tab
-          and pages separately. Buttons and pen strokes always go to the
-          primary kneeboard - bind a button to switch kneeboards to control
-          the second kneeboard.
-        </TextBlock>
-        <ComboBox
-          Header="App window view"
-          SelectedIndex="{x:Bind AppWindowViewMode}">
-          <x:String>Ask later</x:String>
-          <x:String>In-game active view (flight sims)</x:String>
-          <x:String>Independent view (overlays, racing)</x:String>
-        </ComboBox>
-        <TextBlock
-          Style="{ThemeResource CaptionTextBlockStyle}"
-          Foreground="{ThemeResource TextFillColorSecondary}">
-          The app window can show and control the active in-game view
-          (for VR, this is whichever you looked at most recently), or it can
-          be independent. This changes the behavior of tab/page changes,
-          including button bindings if the OpenKneeboard window is the
-          foreground window.
-        </TextBlock>
-        <TextBlock
-          Style="{ThemeResource CaptionTextBlockStyle}"
-          Foreground="{ThemeResource TextFillColorSecondary}">
-          If you use tabs with multiple pages, or more tabs than views
-          (common with flight simulators), you probably want
-          'In-game active view'. Moving between tabs or pages in the app
-          window will also change the current tab or page in-game.
-        </TextBlock>
-        <TextBlock
-          Style="{ThemeResource CaptionTextBlockStyle}"
-          Foreground="{ThemeResource TextFillColorSecondary}">
-          If you want each view to always show the same tab, and each
-          tab only has one page (e.g. sim racing overlays), you probably
-          want 'Independent view'. Moving between tabs or pages in the app
-          window will not affect what you see in the game.
-        </TextBlock>
-      </StackPanel>
-      <TextBlock
         Text="Features"
         Style="{ThemeResource SubtitleTextBlockStyle}"/>
       <StackPanel Orientation="Vertical"
@@ -124,9 +68,9 @@
           OnContent="First and last pages loop"
           IsOn="{x:Bind LoopPages}"/>
         <ToggleSwitch
-          Header="Tabs"
-          OffContent="Tabs do not loop"
-          OnContent="First and last tabs loop"
+          Header="Apps"
+          OffContent="Apps do not loop"
+          OnContent="First and last apps loop"
           IsOn="{x:Bind LoopTabs}"/>
         <ToggleSwitch
           Header="Profiles"
@@ -148,7 +92,7 @@
 					loop so that if you're on the first page, 'Previous Page' will take
 					you to the last page, and if you're on the last page, 'Next Page'
 					will take you to the first page. Looping is similarly supported for
-          tabs, profiles, and bookmarks.
+          apps, profiles, and bookmarks.
         </TextBlock>
       </StackPanel>
       <Grid ColumnDefinitions="*, Auto">

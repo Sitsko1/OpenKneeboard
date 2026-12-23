@@ -6,6 +6,8 @@
 // OpenKneeboard repository.
 #include <OpenKneeboard/json.hpp>
 
+#include <stdexcept>
+
 using namespace OpenKneeboard::detail::SparseJson;
 
 namespace OpenKneeboard {
@@ -25,6 +27,12 @@ void adl_serializer<winrt::guid>::to_json(json& j, const winrt::guid& v) {
   j = winrt::to_string(winrt::to_hstring(v));
 }
 void adl_serializer<winrt::guid>::from_json(const json& j, winrt::guid& v) {
-  v = winrt::guid {j.get<std::string>()};
+  const auto text = j.get<std::string>();
+  try {
+    v = winrt::guid {text};
+  } catch (const std::invalid_argument&) {
+    // Like any other wrong value, which is what callers handle
+    throw json::type_error::create(302, "not a GUID: " + text, &j);
+  }
 }
 }// namespace nlohmann

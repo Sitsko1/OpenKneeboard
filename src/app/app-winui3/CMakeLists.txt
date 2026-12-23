@@ -11,39 +11,39 @@ ok_add_executable(
   RUNTIME_EXE
   Resource.rc app.manifest
   HelpPage.idl HelpPage.xaml HelpPage.xaml.cpp HelpPage.xaml.h
+  AddAppMenu.cpp AddAppMenu.h
   AdvancedSettingsPage.idl AdvancedSettingsPage.xaml AdvancedSettingsPage.xaml.cpp AdvancedSettingsPage.xaml.h
   App.idl App.xaml App.xaml.cpp App.xaml.h
-  AppWindowViewModeDialog.idl AppWindowViewModeDialog.xaml AppWindowViewModeDialog.xaml.cpp AppWindowViewModeDialog.xaml.h
-  BooleanToVisibilityConverter.cpp BooleanToVisibilityConverter.h BooleanToVisibilityConverter.idl
+  AppPage.idl AppPage.xaml AppPage.xaml.cpp AppPage.xaml.h
+  AppsPage.idl AppsPage.xaml AppsPage.xaml.cpp AppsPage.xaml.h
+  AssignAppsPage.idl AssignAppsPage.xaml AssignAppsPage.xaml.cpp AssignAppsPage.xaml.h
   CheckDCSHooks.cpp CheckDCSHooks.h
   CheckForUpdates.cpp CheckForUpdates.h
   DisplaySettingsPage.idl DisplaySettingsPage.xaml DisplaySettingsPage.xaml.cpp DisplaySettingsPage.xaml.h
-  DegreesValueConverter.cpp DegreesValueConverter.h DegreesValueConverter.idl
   ExecutableIconFactory.cpp ExecutableIconFactory.h
   FilePicker.cpp FilePicker.h
   Globals.cpp Globals.h
-  HorizontalMirrorVRViewUIKind.cpp HorizontalMirrorVRViewUIKind.h
-  IndependentVRViewUIKind.cpp IndependentVRViewUIKind.h
-  IndependentVRViewSettingsControl.idl IndependentVRViewSettingsControl.xaml IndependentVRViewSettingsControl.xaml.cpp IndependentVRViewSettingsControl.xaml.h
+  HomePage.idl HomePage.xaml HomePage.xaml.cpp HomePage.xaml.h
   InputBindingsControl.idl InputBindingsControl.xaml InputBindingsControl.xaml.cpp InputBindingsControl.xaml.h
   InputDeviceUIData.cpp InputDeviceUIData.h
   InputSettingsPage.idl InputSettingsPage.xaml InputSettingsPage.xaml.cpp InputSettingsPage.xaml.h
   UnitsSettingsPage.idl UnitsSettingsPage.xaml UnitsSettingsPage.xaml.cpp UnitsSettingsPage.xaml.h
   InstallPlugin.cpp InstallPlugin.h
+  KneeboardControls.cpp KneeboardControls.h
+  KneeboardLayoutPage.idl KneeboardLayoutPage.xaml KneeboardLayoutPage.xaml.cpp KneeboardLayoutPage.xaml.h
+  KneeboardPage.idl KneeboardPage.xaml KneeboardPage.xaml.cpp KneeboardPage.xaml.h
+  KneeboardsPage.idl KneeboardsPage.xaml KneeboardsPage.xaml.cpp KneeboardsPage.xaml.h
+  KneeboardThumbnail.cpp KneeboardThumbnail.h
   MainWindow.idl MainWindow.xaml MainWindow.xaml.cpp MainWindow.xaml.h
-  MetersNumberFormatter.cpp MetersNumberFormatter.h MetersNumberFormatter.idl
-  MultiplierValueConverter.cpp MultiplierValueConverter.h MultiplierValueConverter.idl
   PercentValueConverter.cpp PercentValueConverter.h PercentValueConverter.idl
-  PluginsSettingsPage.idl PluginsSettingsPage.xaml PluginsSettingsPage.xaml.cpp PluginsSettingsPage.xaml.h
+  PluginActions.cpp PluginActions.h
   ProfilesPage.idl ProfilesPage.xaml ProfilesPage.xaml.cpp ProfilesPage.xaml.h
   RenameTabDialog.idl RenameTabDialog.xaml RenameTabDialog.xaml.cpp RenameTabDialog.xaml.h
   SettingsPage.idl SettingsPage.xaml SettingsPage.xaml.cpp SettingsPage.xaml.h
   TabPage.idl TabPage.xaml TabPage.xaml.cpp TabPage.xaml.h
-  TabsSettingsPage.idl TabsSettingsPage.xaml TabsSettingsPage.xaml.cpp TabsSettingsPage.xaml.h
-  UIDataItem.idl UIDataItem.cpp UIDataItem.h
+  TabUIData.idl TabUIData.cpp TabUIData.h
   VRSettingsPage.idl VRSettingsPage.xaml VRSettingsPage.xaml.cpp VRSettingsPage.xaml.h
-  VRViewUIKinds.idl
-  VRViewSettingsControl.idl VRViewSettingsControl.xaml VRViewSettingsControl.xaml.cpp VRViewSettingsControl.xaml.h
+  WhileFlyingControl.idl WhileFlyingControl.xaml WhileFlyingControl.xaml.cpp WhileFlyingControl.xaml.h
   WindowPickerDialog.idl WindowPickerDialog.xaml WindowPickerDialog.xaml.h WindowPickerDialog.xaml.cpp
   WithPropertyChangedEvent.cpp WithPropertyChangedEvent.h
 )

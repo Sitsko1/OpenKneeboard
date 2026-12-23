@@ -1,0 +1,159 @@
+// OpenKneeboard
+//
+// Copyright (c) 2025 Fred Emmott <fred@fredemmott.com>
+//
+// This program is open source; see the LICENSE file in the root of the
+// OpenKneeboard repository.
+#pragma once
+
+// clang-format off
+#include "pch.h"
+#include "TabUIData.g.h"
+#include "BrowserTabUIData.g.h"
+#include "DCSRadioLogTabUIData.g.h"
+#include "WindowCaptureTabUIData.g.h"
+
+#include "TabUIDataTemplateSelector.g.h"
+// clang-format on
+
+#include "WithPropertyChangedEvent.h"
+
+#include <OpenKneeboard/Events.hpp>
+
+#include <OpenKneeboard/task.hpp>
+
+#include <winrt/Microsoft.UI.Xaml.Controls.h>
+
+#include <memory>
+
+namespace OpenKneeboard {
+class ITab;
+class BrowserTab;
+class DCSRadioLogTab;
+class WindowCaptureTab;
+}// namespace OpenKneeboard
+
+using namespace winrt::Microsoft::UI::Xaml;
+using namespace winrt::Microsoft::UI::Xaml::Controls;
+
+namespace winrt::OpenKneeboardApp::implementation {
+/// The one with the settings of this kind of tab
+OpenKneeboardApp::TabUIData CreateTabUIData(
+  const std::shared_ptr<OpenKneeboard::ITab>&);
+
+struct TabUIData : TabUIDataT<TabUIData>,
+                   OpenKneeboard::EventReceiver,
+                   OpenKneeboard::WithPropertyChangedEvent {
+  TabUIData() = default;
+  ~TabUIData();
+
+  uint64_t InstanceID() const;
+  void InstanceID(uint64_t);
+
+  hstring Title() const;
+  void Title(hstring);
+
+ protected:
+  std::weak_ptr<OpenKneeboard::ITab> mTab;
+};
+
+struct BrowserTabUIData : BrowserTabUIDataT<
+                            BrowserTabUIData,
+                            OpenKneeboardApp::implementation::TabUIData> {
+  BrowserTabUIData() = default;
+
+  bool IsSimHubIntegrationEnabled() const;
+  OpenKneeboard::fire_and_forget IsSimHubIntegrationEnabled(bool);
+
+  bool AreOpenKneeboardAPIsEnabled() const;
+  OpenKneeboard::fire_and_forget AreOpenKneeboardAPIsEnabled(bool);
+
+  bool IsBackgroundTransparent() const;
+  OpenKneeboard::fire_and_forget IsBackgroundTransparent(bool);
+
+ private:
+  std::shared_ptr<OpenKneeboard::BrowserTab> GetTab() const;
+};
+
+struct DCSRadioLogTabUIData : DCSRadioLogTabUIDataT<
+                                DCSRadioLogTabUIData,
+                                OpenKneeboardApp::implementation::TabUIData> {
+  DCSRadioLogTabUIData() = default;
+  uint8_t MissionStartBehavior() const;
+  void MissionStartBehavior(uint8_t value);
+  bool TimestampsEnabled() const;
+  void TimestampsEnabled(bool value);
+
+ private:
+  std::shared_ptr<OpenKneeboard::DCSRadioLogTab> GetTab() const;
+};
+
+struct WindowCaptureTabUIData : WindowCaptureTabUIDataT<
+                                  WindowCaptureTabUIData,
+                                  OpenKneeboardApp::implementation::TabUIData> {
+  WindowCaptureTabUIData() = default;
+
+  using fire_and_forget = OpenKneeboard::fire_and_forget;
+
+  hstring WindowTitle();
+  fire_and_forget WindowTitle(hstring const& value);
+  bool MatchWindowClass();
+  fire_and_forget MatchWindowClass(bool value);
+  uint8_t MatchWindowTitle();
+  fire_and_forget MatchWindowTitle(uint8_t value);
+  bool IsInputEnabled() const;
+  void IsInputEnabled(bool value);
+  bool IsCursorCaptureEnabled() const;
+  fire_and_forget IsCursorCaptureEnabled(bool value);
+  bool CaptureClientArea() const;
+  fire_and_forget CaptureClientArea(bool value);
+  hstring ExecutablePathPattern() const;
+  fire_and_forget ExecutablePathPattern(hstring);
+  hstring WindowClass() const;
+  fire_and_forget WindowClass(hstring);
+
+ private:
+  std::shared_ptr<OpenKneeboard::WindowCaptureTab> GetTab() const;
+};
+
+struct TabUIDataTemplateSelector
+  : TabUIDataTemplateSelectorT<TabUIDataTemplateSelector> {
+  TabUIDataTemplateSelector() = default;
+
+  winrt::Microsoft::UI::Xaml::DataTemplate Generic();
+  void Generic(winrt::Microsoft::UI::Xaml::DataTemplate const& value);
+  winrt::Microsoft::UI::Xaml::DataTemplate Browser();
+  void Browser(winrt::Microsoft::UI::Xaml::DataTemplate const& value);
+  winrt::Microsoft::UI::Xaml::DataTemplate DCSRadioLog();
+  void DCSRadioLog(winrt::Microsoft::UI::Xaml::DataTemplate const& value);
+  winrt::Microsoft::UI::Xaml::DataTemplate WindowCapture();
+  void WindowCapture(winrt::Microsoft::UI::Xaml::DataTemplate const& value);
+
+  DataTemplate SelectTemplateCore(const IInspectable&);
+  DataTemplate SelectTemplateCore(const IInspectable&, const DependencyObject&);
+
+ private:
+  DataTemplate mGeneric;
+  DataTemplate mBrowser;
+  DataTemplate mDCSRadioLog;
+  DataTemplate mWindowCapture;
+};
+
+}// namespace winrt::OpenKneeboardApp::implementation
+namespace winrt::OpenKneeboardApp::factory_implementation {
+struct TabUIData : TabUIDataT<TabUIData, implementation::TabUIData> {};
+struct BrowserTabUIData
+  : BrowserTabUIDataT<BrowserTabUIData, implementation::BrowserTabUIData> {};
+struct DCSRadioLogTabUIData : DCSRadioLogTabUIDataT<
+                                DCSRadioLogTabUIData,
+                                implementation::DCSRadioLogTabUIData> {};
+struct WindowCaptureTabUIData : WindowCaptureTabUIDataT<
+                                  WindowCaptureTabUIData,
+                                  implementation::WindowCaptureTabUIData> {};
+
+struct TabUIDataTemplateSelector
+  : TabUIDataTemplateSelectorT<
+      TabUIDataTemplateSelector,
+      implementation::TabUIDataTemplateSelector> {};
+
+}// namespace winrt::OpenKneeboardApp::factory_implementation

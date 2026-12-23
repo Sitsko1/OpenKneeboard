@@ -15,6 +15,7 @@
     <TextBlock Text="{x:Bind Prompt,Mode=OneWay}" />
     <TextBox
       x:Name="TitleTextBox"
+      AutomationProperties.Name="Name"
     />
   </StackPanel>
 </ContentDialog>

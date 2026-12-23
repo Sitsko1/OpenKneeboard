@@ -42,6 +42,7 @@
 
 #include <microsoft.ui.xaml.media.dxinterop.h>
 
+#include <algorithm>
 #include <mutex>
 #include <ranges>
 #include <source_location>
@@ -142,6 +143,12 @@ OpenKneeboard::fire_and_forget TabPage::final_release(
   co_await instance->mUIThread;
 }
 
+// With the source, or the header takes it for a tablet's and drops it, as this
+// window doesn't draw the header
+static constexpr CursorEvent OutsidePage {
+  .mSource = CursorSource::WindowPointer,
+};
+
 void TabPage::InitializePointerSource() {
   mDQC = DispatcherQueueController::CreateOnDedicatedThread();
   mDQC.DispatcherQueue().TryEnqueue([weak = get_weak()]() {
@@ -166,15 +173,20 @@ void TabPage::InitializePointerSource() {
     ips.PointerPressed(onPointerEvent);
     ips.PointerReleased(onPointerEvent);
     ips.PointerWheelChanged(onPointerEvent);
-    ips.PointerExited([weak](const auto&, const auto&) {
+    ips.PointerExited([weak](const auto&, const PointerEventArgs& args) {
       if (auto self = weak.get()) {
-        self->EnqueueCursorEvent({});
+        self->EnqueuePointerPoint(args.CurrentPoint(), /* hasExited = */ true);
       }
     });
   });
 }
 
-void TabPage::OnNavigatedTo(const NavigationEventArgs&) noexcept {
+void TabPage::OnNavigatedTo(const NavigationEventArgs& args) noexcept {
+  if (const auto app = unbox_value_or<uint64_t>(args.Parameter(), 0)) {
+    mAppID = ITab::RuntimeID::FromTemporaryValue(app);
+    mKneeboard->GetAppWindowView()->SetCurrentTabByRuntimeID(mAppID);
+    mKneeboard->NotifyAppPageOpened(mAppID);
+  }
   this->UpdateKneeboardView();
   this->PaintLater();
 }
@@ -420,7 +432,12 @@ void TabPage::UpdateApprovalBar() {
       }
     }
   }
-  ApprovalBar().IsOpen(mApprovalPlugin.has_value());
+  ApprovalBar().IsOpen(mApprovalPlugin.has_value() && !mHideApprovalBar);
+}
+
+void TabPage::HideApprovalBar() {
+  mHideApprovalBar = true;
+  this->UpdateApprovalBar();
 }
 
 OpenKneeboard::fire_and_forget TabPage::OnApproveClick(
@@ -438,10 +455,10 @@ OpenKneeboard::fire_and_forget TabPage::OnApproveClick(
 void TabPage::OnPluginSettingsClick(
   const IInspectable&,
   const RoutedEventArgs&) {
-  if (mApprovalPlugin) {
+  if (const auto tab = mTabView ? mTabView->GetRootTab().lock() : nullptr) {
     Frame().Navigate(
-      winrt::xaml_typename<OpenKneeboardApp::PluginsSettingsPage>(),
-      box_value(to_hstring(mApprovalPlugin->mID)));
+      winrt::xaml_typename<OpenKneeboardApp::AppPage>(),
+      box_value(tab->GetRuntimeID().GetTemporaryValue()));
   }
 }
 
@@ -646,7 +663,7 @@ task<void> TabPage::PaintNow(std::source_location loc) noexcept {
       mCanvas->GetDesc(&desc);
       mErrorRenderer->Render(
         ctx,
-        _("No Active Tab"),
+        _("No app"),
         {
           0,
           0,
@@ -764,7 +781,7 @@ void TabPage::FlushCursorEvents() {
   mHaveCursorEvents = false;
 }
 
-void TabPage::EnqueuePointerPoint(const PointerPoint& pp) {
+void TabPage::EnqueuePointerPoint(const PointerPoint& pp, bool hasExited) {
   if (!mKneeboardView) {
     return;
   }
@@ -782,13 +799,6 @@ void TabPage::EnqueuePointerPoint(const PointerPoint& pp) {
   y -= metrics.mRenderRect.Top();
   x /= metrics.mRenderSize.Width();
   y /= metrics.mRenderSize.Height();
-
-  if (x < 0 || x > 1 || y < 0 || y > 1) {
-    this->EnqueueCursorEvent({});
-    return;
-  }
-
-  const auto canvasPoint = mKneeboardView->GetCursorCanvasPoint({x, y});
 
   const auto ppp = pp.Properties();
   uint32_t buttons = 0;
@@ -808,7 +818,27 @@ void TabPage::EnqueuePointerPoint(const PointerPoint& pp) {
   if (ppp.IsXButton2Pressed()) {
     buttons |= std::to_underlying(ButtonsMask::XButton2);
   }
+  if (hasExited && pp.PointerDeviceType() == PointerDeviceType::Touch) {
+    // Nothing more is known about this finger; the next one is a new press
+    buttons = 0;
+  }
 
+  const auto isOutside = hasExited || x < 0 || x > 1 || y < 0 || y > 1;
+  const auto wasPressed = std::exchange(mIsPressed, buttons != 0);
+  if (isOutside) {
+    // First, so that a release isn't a click at the edge
+    this->EnqueueCursorEvent(OutsidePage);
+    if (buttons || !wasPressed) {
+      return;
+    }
+    // Released out here. Without an event that says so, the page would ignore
+    // the next press. It has to be on the page to get there, but not on the
+    // edge, where rounding could put it outside.
+    x = std::clamp(x, 0.001f, 0.999f);
+    y = std::clamp(y, 0.001f, 0.999f);
+  }
+
+  const auto canvasPoint = mKneeboardView->GetCursorCanvasPoint({x, y});
   this->EnqueueCursorEvent(
     CursorEvent {
       .mSource = CursorSource::WindowPointer,
@@ -819,6 +849,9 @@ void TabPage::EnqueuePointerPoint(const PointerPoint& pp) {
       .mButtons = buttons,
       .mWheelDeltaY = felly::numeric_cast<int16_t>(ppp.MouseWheelDelta()),
     });
+  if (isOutside) {
+    this->EnqueueCursorEvent(OutsidePage);
+  }
 }
 
 void TabPage::EnqueueCursorEvent(const CursorEvent& ev) {

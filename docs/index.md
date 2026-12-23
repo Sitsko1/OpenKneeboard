@@ -15,9 +15,10 @@ Note that OpenKneeboard has **NO WARRANTY**, and [anti-cheat software could theo
 
 1. Download [the latest release](https://go.openkneeboard.com/download)
 2. Install it; the installer will offer to launch OpenKneeboard when finished.
-3. Open settings
-4. Add games to the 'Games' tab if they were not automatically added; this is needed for tablet, Oculus, and non-VR support
-5. Configure your bindings; if you're playing in VR, **you almost certainly want to bind 'recenter'** to the same buttons you use for the game.
+3. Choose what to show in Apps, and where in Kneeboards
+4. Configure your bindings in Settings -> Input; if you're playing in VR, **you almost certainly want to bind 'recenter'** to the same buttons you use for the game.
+
+For more about steps 3 and 4, see the [Quick Start](quick-start.md).
 
 ## WARNING: Anti-Cheat ##
 

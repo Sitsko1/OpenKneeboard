@@ -7,12 +7,10 @@
 #pragma once
 
 #include "MainWindow.g.h"
-#include "WithPropertyChangedEvent.h"
 
 #include <OpenKneeboard/APIEvent.hpp>
-#include <OpenKneeboard/Bookmark.hpp>
 #include <OpenKneeboard/Events.hpp>
-#include <OpenKneeboard/KneeboardView.hpp>
+#include <OpenKneeboard/IHasDisposeAsync.hpp>
 
 #include <OpenKneeboard/audited_ptr.hpp>
 #include <OpenKneeboard/single_threaded_lockable.hpp>
@@ -29,7 +27,6 @@ using namespace OpenKneeboard;
 namespace winrt::OpenKneeboardApp::implementation {
 struct MainWindow : MainWindowT<MainWindow>,
                     EventReceiver,
-                    OpenKneeboard::WithPropertyChangedEvent,
                     IHasDisposeAsync {
   MainWindow();
   ~MainWindow();
@@ -41,6 +38,11 @@ struct MainWindow : MainWindowT<MainWindow>,
     const IInspectable& sender,
     const NavigationViewItemInvokedEventArgs& args) noexcept;
 
+  /// Selects the menu item that the page belongs to
+  void OnNavigated(
+    const IInspectable& sender,
+    const NavigationEventArgs& args) noexcept;
+
   void OnBackRequested(
     const IInspectable& sender,
     const NavigationViewBackRequestedEventArgs&) noexcept;
@@ -49,50 +51,28 @@ struct MainWindow : MainWindowT<MainWindow>,
     const IInspectable& sender,
     const IInspectable& args) noexcept;
 
-  Windows::Foundation::Collections::IVector<IInspectable>
-  NavigationItems() noexcept;
-
   task<void> DisposeAsync() noexcept override;
 
  private:
-  struct NavigationTag {
-    ITab::RuntimeID mTabID;
-    std::optional<PageID> mPageID;
-
-    IInspectable box() const;
-    static NavigationTag unbox(IInspectable);
-
-    constexpr bool operator==(const NavigationTag&) const = default;
-  };
   DisposalState mDisposal;
-
-  winrt::Windows::Foundation::Collections::IVector<
-    winrt::Windows::Foundation::IInspectable>
-    mNavigationItems {nullptr};
 
   winrt::apartment_context mUIThread;
   HWND mHwnd;
   winrt::handle mHwndFile;
-  std::shared_ptr<KneeboardView> mKneeboardView;
   wil::unique_hwineventhook mWinEventHook;
 
   FrameworkElement mProfileSwitcher {nullptr};
 
-  std::vector<EventHandlerToken> mKneeboardViewEvents;
   std::stop_source mFrameLoopStopSource;
   std::optional<task<void>> mFrameLoop;
-
-  enum class TabSwitchReason {
-    InAppNavSelection,
-    ProfileSwitched,
-    Other,
-  };
-  TabSwitchReason mTabSwitchReason {TabSwitchReason::Other};
 
   // Used to track whether or not we've shown an elevation warning
   DWORD mElevatedConsumerProcessID {};
 
   void Show();
+  void FocusContent();
+  /// Does nothing if it's already shown
+  void OpenPage(const winrt::Windows::UI::Xaml::Interop::TypeName&);
 
   // Used instead of a timer so there is always a positive amount
   // of time between iterations; this keeps the UI responsive, and
@@ -102,24 +82,29 @@ struct MainWindow : MainWindowT<MainWindow>,
   task<void> FrameTick(std::chrono::steady_clock::time_point nextFrameAt);
   single_threaded_lockable mFrameInProgress;
 
-  std::vector<EventHandlerToken> mTabsEvents;
-
   OpenKneeboard::fire_and_forget LaunchOpenKneeboardURI(std::string_view);
-  OpenKneeboard::fire_and_forget OnTabChanged() noexcept;
-  OpenKneeboard::fire_and_forget OnTabsChanged();
-  OpenKneeboard::fire_and_forget OnTabSettingsChanged(std::shared_ptr<ITab>);
+  /// While the window shows an app: go where the window's app went
+  void UpdateAppPage();
+  /// While the window shows a kneeboard's page: leave it if that's gone
+  void UpdateKneeboardPage();
+  /// The page the window shows is for something that's gone. `list` is the page
+  /// it usually was opened from.
+  void LeavePage(const winrt::Windows::UI::Xaml::Interop::TypeName& list);
+  /// Going back to the page of an app or kneeboard that's gone would show
+  /// nothing. Without them, the same page can be there twice in a row.
+  void ForgetMissingPages();
+  /// Assigning apps needs the width, so the side menu shrinks to icons there
+  void MakeRoomFor(const winrt::Windows::UI::Xaml::Interop::TypeName& page);
+  bool mReopenPane = false;
+  /// What the shown page was opened with
+  IInspectable mPageParameter {nullptr};
   OpenKneeboard::fire_and_forget OnAPIEvent(APIEvent);
   OpenKneeboard::fire_and_forget OnLoaded();
-  task<void> PromptForViewMode();
   OpenKneeboard::fire_and_forget UpdateProfileSwitcherVisibility();
-  OpenKneeboard::fire_and_forget RenameTab(std::shared_ptr<ITab>);
   void TriggerApplicationExit();
 
   void CheckForElevatedConsumer();
   OpenKneeboard::fire_and_forget ShowWarningIfElevated(DWORD pid);
-
-  OpenKneeboard::fire_and_forget
-  RenameBookmark(std::shared_ptr<ITab>, Bookmark, winrt::hstring title);
 
   void SaveWindowPosition();
   std::optional<RECT> mWindowPosition;
@@ -146,8 +131,6 @@ struct MainWindow : MainWindowT<MainWindow>,
 
   audited_ptr<DXResources> mDXR;
   audited_ptr<KneeboardState> mKneeboard;
-
-  void ResetKneeboardView();
 };
 }// namespace winrt::OpenKneeboardApp::implementation
 

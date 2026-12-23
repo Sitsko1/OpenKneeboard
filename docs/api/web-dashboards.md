@@ -211,6 +211,12 @@ The promise resolves to the units the user chose in OpenKneeboard's settings:
 
 Plugins may keep their own unit choice in their own settings and use it instead.
 
+### GetAppSettings
+
+*This requires OpenKneeboard v1.13 and above, and only works in plugins.*
+
+Returns the settings that a plugin declares for its app; see [Settings](./web-dashboards/plugins-v2.md#settings). In other pages, the promise is rejected.
+
 ## OpenDeveloperToolsWindow
 
 Opens the MS Edge developer tools window; requires OpenKneeboard v1.9.

@@ -21,22 +21,24 @@ If you do write code that uses the remote controls:
 
 ## Basic Remote Controls
 
+The programs use the older words: a "tab" is an app, and a "view" is a kneeboard.
+
 Most remote controls are straightforward:
 
-- `OpenKneeboard-RemoteControl-PREVIOUS_TAB.exe`: tell OpenKneeboard to go to the previous tab
-- `OpenKneeboard-RemoteControl-NEXT_TAB.exe`: tell OpenKneeboard to go to the next tab
-- `OpenKneeboard-RemoteControl-PREVIOUS_PAGE.exe`: tell OpenKneeboard to go to the previous page in the current tab
-- `OpenKneeboard-RemoteControl-NEXT_PAGE.exe`: tell OpenKneeboard to go to the next page in the current tab
+- `OpenKneeboard-RemoteControl-PREVIOUS_TAB.exe`: tell OpenKneeboard to go to the previous app
+- `OpenKneeboard-RemoteControl-NEXT_TAB.exe`: tell OpenKneeboard to go to the next app
+- `OpenKneeboard-RemoteControl-PREVIOUS_PAGE.exe`: tell OpenKneeboard to go to the previous page in the current app
+- `OpenKneeboard-RemoteControl-NEXT_PAGE.exe`: tell OpenKneeboard to go to the next page in the current app
 - `OpenKneeboard-RemoteControl-DECREASE_BRIGHTNESS.exe`: reduces the brightness
 - `OpenKneeboard-RemoteControl-INCREASE_BRIGHTNESS.exe`: increases the brightness if previously reduced
 - `OpenKneeboard-RemoteControl-ENABLE_TINT.exe`: enable the tint color set in advanced settings; this is usually used for a green tint for night vision
 - `OpenKneeboard-RemoteControl-DISABLE_TINT.exe`: disable the tint
 - `OpenKneeboard-RemoteControl-TOGGLE_TINT.exe`: enable the tint if disabled, disable it if enabled
 - `OpenKneeboard-RemoteControl-RECENTER_VR.exe`: tell OpenKneeboard to recenter in virtual reality
-- `OpenKneeboard-RemoteControl-SWAP_FIRST_TWO_VIEWS.exe`: when two kneeboards are enabled, switch active/inactive or left/right
+- `OpenKneeboard-RemoteControl-SWAP_FIRST_TWO_VIEWS.exe`: swap the first two kneeboards
 - `OpenKneeboard-RemoteControl-TOGGLE_FORCE_ZOOM.exe`: in VR mode, toggle 'always zoom' on or off; if off, by default, OpenKneeboard will enlarge the kneeboard when you're looking directly at it.
-- `OpenKneeboard-RemoteControl-HIDE.exe`: hide all views
-- `OpenKneeboard-RemoteControl-SHOW.exe`: show all views
+- `OpenKneeboard-RemoteControl-HIDE.exe`: hide all kneeboards
+- `OpenKneeboard-RemoteControl-SHOW.exe`: show all kneeboards
 - `OpenKneeboard-RemoteControl-TOGGLE_VISIBILITY.exe`: show if hidden, hide if not hidden
 - `OpenKneeboard-RemoteControl-PREVIOUS_PROFILE.exe`: if multiple profiles are configured, switch to the previous profile
 - `OpenKneeboard-RemoteControl-NEXT_PROFILE.exe`: if multiple profiles are configured, switch to the next profile
@@ -45,7 +47,7 @@ Most remote controls are straightforward:
 
 These simple ones optionally take an argument to repeat the event - for example, to go forward 5 pages, run `...NEXT_PAGE.exe 5`.
 
-**WARNING**: like changing profiles in the app, , changing profiles via a remote control discard all of the user's notes, bookmarks, and all other state, e.g. the current page for each tab, DCS radio history, etc.
+**WARNING**: like changing profiles in the app, changing profiles via a remote control discards all of the user's notes and other state, e.g. the current page for each app, DCS radio history, etc.
 
 ## `OpenKneeboard-RemoteControl-SET_PROFILE.exe`
 

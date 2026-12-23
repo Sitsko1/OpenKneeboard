@@ -13,10 +13,14 @@
 // clang-format on
 
 #include "App.xaml.h"
+#include "AppPage.xaml.h"
+#include "AssignAppsPage.xaml.h"
 #include "CheckDCSHooks.h"
 #include "CheckForUpdates.h"
 #include "Globals.h"
 #include "InstallPlugin.h"
+#include "KneeboardLayoutPage.xaml.h"
+#include "KneeboardPage.xaml.h"
 #include "TabPage.xaml.h"
 
 #include <OpenKneeboard/APIEvent.hpp>
@@ -50,7 +54,10 @@
 #include <Shellapi.h>
 
 #include <winrt/Microsoft.UI.Windowing.h>
+#include <winrt/Microsoft.UI.Xaml.Automation.h>
+#include <winrt/Microsoft.UI.Xaml.Input.h>
 #include <winrt/Microsoft.UI.Xaml.Media.Animation.h>
+#include <winrt/Microsoft.UI.Xaml.Media.h>
 #include <winrt/Windows.ApplicationModel.Core.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.UI.Xaml.Interop.h>
@@ -60,6 +67,7 @@
 
 #include <microsoft.ui.xaml.window.h>
 
+#include <algorithm>
 #include <fstream>
 #include <mutex>
 
@@ -67,12 +75,21 @@ using namespace winrt;
 using namespace winrt::Microsoft::UI::Xaml;
 using namespace ::OpenKneeboard;
 
-namespace muxc = winrt::Microsoft::UI::Xaml::Controls;
-
-using TabPage_WinRT = winrt::OpenKneeboardApp::TabPage;
-using TabPage_Implementation = winrt::OpenKneeboardApp::implementation::TabPage;
-
 namespace winrt::OpenKneeboardApp::implementation {
+
+namespace {
+/// Not `GetCurrentTab()`: that's the sub-tab while the app's contents are open
+std::shared_ptr<ITab> GetCurrentApp(const KneeboardView& view) {
+  const auto tabView = view.GetCurrentTabView();
+  return tabView ? tabView->GetRootTab().lock() : nullptr;
+}
+
+template <class... Pages>
+bool IsAnyOf(const winrt::Windows::UI::Xaml::Interop::TypeName& page) {
+  return ((page.Name == xaml_typename<Pages>().Name) || ...);
+}
+}// namespace
+
 MainWindow::MainWindow() : mDXR(gDXResources) {
   InitializeComponent();
 
@@ -110,11 +127,14 @@ task<void> MainWindow::Init() {
   mKneeboard = co_await KneeboardState::Create(mHwnd, mDXR);
   gKneeboard = mKneeboard;
 
-  ResetKneeboardView();
+  Frame().Navigate(xaml_typename<HomePage>());
 
+  const auto updateAppPage = [](auto self) { self->UpdateAppPage(); }
+    | bind_refs_front(this) | bind_winrt_context(mUIThread);
   AddEventListener(
-    mKneeboard->evActiveViewChangedEvent,
-    std::bind_front(&MainWindow::ResetKneeboardView, this));
+    mKneeboard->GetAppWindowView()->evCurrentTabChangedEvent, updateAppPage);
+  AddEventListener(
+    mKneeboard->GetTabsList()->evTabsChangedEvent, updateAppPage);
   if (!IsElevated()) {
     AddEventListener(mKneeboard->evGameChangedEvent, [this](DWORD pid, auto) {
       if (pid) {
@@ -124,10 +144,6 @@ task<void> MainWindow::Init() {
       }
     });
   }
-
-  AddEventListener(
-    mKneeboard->GetTabsList()->evTabsChangedEvent,
-    std::bind_front(&MainWindow::OnTabsChanged, this));
 
   AddEventListener(
     mKneeboard->evAPIEvent, std::bind_front(&MainWindow::OnAPIEvent, this));
@@ -191,29 +207,12 @@ task<void> MainWindow::Init() {
   AddEventListener(
     mKneeboard->evProfileSettingsChangedEvent,
     std::bind_front(&MainWindow::UpdateProfileSwitcherVisibility, this));
+  const auto updateKneeboardPage =
+    [](auto self) { self->UpdateKneeboardPage(); } | bind_refs_front(this)
+    | bind_winrt_context(mUIThread);
+  AddEventListener(mKneeboard->evSettingsChangedEvent, updateKneeboardPage);
   AddEventListener(
-    mKneeboard->evSettingsChangedEvent,
-    std::bind_front(&MainWindow::ResetKneeboardView, this));
-
-  AddEventListener(
-    mKneeboard->evCurrentProfileChangedEvent,
-    [](auto self) -> ::OpenKneeboard::fire_and_forget {
-      self->mTabSwitchReason = TabSwitchReason::ProfileSwitched;
-      self->ResetKneeboardView();
-      auto backStack = self->Frame().BackStack();
-      std::vector<PageStackEntry> newBackStack;
-      for (auto entry: backStack) {
-        if (
-          entry.SourcePageType().Name == xaml_typename<TabPage_WinRT>().Name) {
-          newBackStack.clear();
-          continue;
-        }
-        newBackStack.push_back(entry);
-      }
-      backStack.ReplaceAll(newBackStack);
-      co_await self->PromptForViewMode();
-    } | bind_refs_front(this)
-      | bind_winrt_context(mUIThread));
+    mKneeboard->evCurrentProfileChangedEvent, updateKneeboardPage);
 }
 
 task<void> MainWindow::FrameLoop() {
@@ -375,8 +374,12 @@ task<void> MainWindow::FrameTick(
     if (auto ipc = mKneeboard->GetInterprocessRenderer()) {
       co_await ipc->RenderNow();
     }
-    if (auto tab = Frame().Content().try_as<TabPage_WinRT>()) {
-      co_await get_self<TabPage_Implementation>(tab)->PaintNow();
+    auto page = Frame().Content();
+    if (const auto appPage = page.try_as<OpenKneeboardApp::AppPage>()) {
+      page = get_self<AppPage>(appPage)->GetPreview();
+    }
+    if (auto tab = page.try_as<OpenKneeboardApp::TabPage>()) {
+      co_await get_self<TabPage>(tab)->PaintNow();
     }
     mKneeboard->Repainted();
     repainted = true;
@@ -394,6 +397,9 @@ task<void> MainWindow::FrameTick(
 
   // Finish any pending UI stuff
   co_await wil::resume_foreground(this->DispatcherQueue());
+  if (mFrameLoopStopSource.stop_requested()) {
+    co_return;
+  }
   co_await mKneeboard->FlushOrderedEventQueue(nextFrameAt);
 }
 
@@ -402,6 +408,13 @@ OpenKneeboard::fire_and_forget MainWindow::OnLoaded() {
   SetCursor(LoadCursorW(NULL, IDC_ARROW));
 
   this->Show();
+  // Not active yet if it starts minimized, or behind another window
+  Activated([this](const auto&, const WindowActivatedEventArgs& args) {
+    if (args.WindowActivationState() != WindowActivationState::Deactivated) {
+      this->FocusContent();
+    }
+  });
+  this->FocusContent();
   SetWindowSubclass(
     mHwnd, &MainWindow::SubclassProc, 0, reinterpret_cast<DWORD_PTR>(this));
 
@@ -430,7 +443,6 @@ OpenKneeboard::fire_and_forget MainWindow::OnLoaded() {
   }
 
   co_await CheckAllDCSHooks(xamlRoot);
-  co_await PromptForViewMode();
 }
 
 void MainWindow::WinEventProc(
@@ -450,34 +462,6 @@ void MainWindow::WinEventProc(
     return;
   }
   kneeboard->NotifyAppWindowIsForeground(hwnd == gMainWindow);
-}
-
-task<void> MainWindow::PromptForViewMode() {
-  auto weakThis = get_weak();
-
-  auto viewSettings = mKneeboard->GetViewsSettings();
-  if (viewSettings.mAppWindowMode != AppWindowViewMode::NoDecision) {
-    co_return;
-  }
-  if (viewSettings.mViews.size() < 2) {
-    co_return;
-  }
-
-  const auto result = co_await AppWindowViewModeDialog().ShowAsync();
-  const auto mode = static_cast<AppWindowViewMode>(
-    AppWindowViewModeDialog().SelectedMode(result));
-
-  if (mode == viewSettings.mAppWindowMode) {
-    co_return;
-  }
-
-  const auto self = weakThis.get();
-  if (!self) {
-    co_return;
-  }
-
-  viewSettings.mAppWindowMode = mode;
-  co_await self->mKneeboard->SetViewsSettings(viewSettings);
 }
 
 task<void> MainWindow::WriteInstanceData() {
@@ -570,9 +554,6 @@ OpenKneeboard::fire_and_forget MainWindow::UpdateProfileSwitcherVisibility() {
   // if UpdateLayout() is also called, so we need to manually add/remove the
   // item
 
-  auto footerItems = Navigation().FooterMenuItems();
-  auto first = footerItems.First().Current();
-
   std::wstring title(L"OpenKneeboard");
 
   const scope_exit setTitle([&title, this]() {
@@ -618,7 +599,6 @@ OpenKneeboard::fire_and_forget MainWindow::UpdateProfileSwitcherVisibility() {
           co_return;
         }
 
-        self->mTabSwitchReason = TabSwitchReason::ProfileSwitched;
 
         settings.mActiveProfile = profile.mGuid;
         co_await self->mKneeboard->SetProfileSettings(settings);
@@ -629,9 +609,12 @@ OpenKneeboard::fire_and_forget MainWindow::UpdateProfileSwitcherVisibility() {
       item.IsChecked(true);
       ProfileSwitcherLabel().Text(wname);
 
+      const auto description =
+        std::format(_(L"Switch profiles - current is '{}'"), wname);
+      Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(
+        ProfileSwitcher(), description);
       ToolTip tooltip;
-      tooltip.Content(
-        box_value(std::format(_(L"Switch profiles - current is '{}'"), wname)));
+      tooltip.Content(box_value(description));
       ToolTipService::SetToolTip(ProfileSwitcher(), tooltip);
       title += std::format(L" - {}", wname);
     }
@@ -641,41 +624,9 @@ OpenKneeboard::fire_and_forget MainWindow::UpdateProfileSwitcherVisibility() {
   MenuFlyoutItem settingsItem;
   settingsItem.Text(_(L"Edit profiles..."));
   settingsItem.Click([this](const auto&, const auto&) {
-    Frame().Navigate(xaml_typename<ProfilesPage>());
+    this->OpenPage(xaml_typename<ProfilesPage>());
   });
   uiProfiles.Append(settingsItem);
-}
-
-void MainWindow::ResetKneeboardView() {
-  OPENKNEEBOARD_TraceLoggingScope("MainWindow::ResetKneeboardView()");
-  if (mKneeboard->GetAppWindowView() == mKneeboardView) {
-    return;
-  }
-  for (const auto& event: mKneeboardViewEvents) {
-    this->RemoveEventListener(event);
-  }
-
-  std::vector<winrt::guid> previousTabs;
-  if (mKneeboardView) {
-    previousTabs = mKneeboardView->GetTabIDs();
-  }
-
-  mKneeboardView = mKneeboard->GetAppWindowView();
-
-  mKneeboardViewEvents = {
-    AddEventListener(
-      mKneeboardView->evBookmarksChangedEvent,
-      std::bind_front(&MainWindow::OnTabsChanged, this)),
-    AddEventListener(
-      mKneeboardView->evCurrentTabChangedEvent,
-      std::bind_front(&MainWindow::OnTabChanged, this)),
-  };
-
-  if (mKneeboardView->GetTabIDs() != previousTabs) {
-    this->OnTabsChanged();
-  } else {
-    this->OnTabChanged();
-  }
 }
 
 void MainWindow::UpdateTitleBarMargins(
@@ -734,6 +685,19 @@ OpenKneeboard::task<void> MainWindow::DisposeAsync() noexcept {
   }
 
   self->RemoveAllEventListeners();
+  if (
+    const auto kneeboardPage =
+      Frame().Content().try_as<OpenKneeboardApp::KneeboardPage>()) {
+    get_self<KneeboardPage>(kneeboardPage)->SaveEditedText();
+  } else if (
+    const auto layoutPage =
+      Frame().Content().try_as<OpenKneeboardApp::KneeboardLayoutPage>()) {
+    get_self<KneeboardLayoutPage>(layoutPage)->SaveEditedText();
+  } else if (
+    const auto appPage =
+      Frame().Content().try_as<OpenKneeboardApp::AppPage>()) {
+    get_self<AppPage>(appPage)->SaveEditedText();
+  }
   mWinEventHook.reset();
   // TODO: a lot of this should be moved to the Application class.
   dprint("Removing instance data...");
@@ -741,6 +705,24 @@ OpenKneeboard::task<void> MainWindow::DisposeAsync() noexcept {
     std::filesystem::remove(MainWindow::GetInstanceDataPath());
   } catch (const std::filesystem::filesystem_error&) {}
   gShuttingDown = true;
+
+  dprint("Stopping frame loop...");
+  self->mFrameLoopStopSource.request_stop();
+  if (self->mFrameLoop) {
+    co_await std::move(self->mFrameLoop).value();
+  }
+
+  // It holds the lock until it's done, and needs this thread and the input
+  // devices. `try_lock()` would succeed: that's recursive.
+  dprint("Waiting for any profile that's loading...");
+  while (!std::shared_lock {*mKneeboard, std::try_to_lock}.owns_lock()) {
+    co_await resume_after(std::chrono::milliseconds(10));
+  }
+
+  // Everything else in the event queue is dropped: it could show a dialog, or
+  // load another profile
+  dprint("Saving kneeboard changes...");
+  co_await mKneeboard->FinishKneeboardChanges();
 
   if (mWindowPosition) {
     dprint("Saving window position");
@@ -754,12 +736,6 @@ OpenKneeboard::task<void> MainWindow::DisposeAsync() noexcept {
 
   dprint("Removing window subclass");
   RemoveWindowSubclass(self->mHwnd, &MainWindow::SubclassProc, 0);
-
-  dprint("Stopping frame loop...");
-  self->mFrameLoopStopSource.request_stop();
-  if (self->mFrameLoop) {
-    co_await std::move(self->mFrameLoop).value();
-  }
 
   dprint("Stopping event system...");
   {
@@ -776,8 +752,6 @@ OpenKneeboard::task<void> MainWindow::DisposeAsync() noexcept {
 
   dprint("Cleaning up kneeboard");
 
-  self->mKneeboardView = {};
-
   co_await mKneeboard->DisposeAsync();
 
   self->mKneeboard = {};
@@ -791,73 +765,120 @@ void MainWindow::TriggerApplicationExit() {
   });
 }
 
-OpenKneeboard::fire_and_forget MainWindow::OnTabChanged() noexcept {
-  co_await mUIThread;
-  OPENKNEEBOARD_TraceLoggingCoro("MainWindow::OnTabChanged()");
+void MainWindow::UpdateAppPage() {
+  const auto content = Frame().Content();
+  const auto page = content.try_as<OpenKneeboardApp::AppPage>();
+  const auto fullSize = content.try_as<OpenKneeboardApp::TabPage>();
+  if (!(page || fullSize)) {
+    this->ForgetMissingPages();
+    return;
+  }
+  const auto shown = page ? get_self<AppPage>(page)->GetAppID()
+                          : get_self<TabPage>(fullSize)->GetAppID();
+  if (!std::ranges::contains(
+        mKneeboard->GetTabsList()->GetTabs(), shown, &ITab::GetRuntimeID)) {
+    this->LeavePage(xaml_typename<AppsPage>());
+    return;
+  }
+  // Also after going to the next app, which may be the one to go back to
+  const scope_exit forget([this]() { this->ForgetMissingPages(); });
 
-  if (mTabSwitchReason != TabSwitchReason::InAppNavSelection) {
-    // Don't automatically move away from "Profiles"
+  const auto current = GetCurrentApp(*mKneeboard->GetAppWindowView());
+  if (!current || current->GetRuntimeID() == shown) {
+    return;
+  }
+  // The next app, not a page to go back from
+  Frame().Navigate(
+    Frame().CurrentSourcePageType(),
+    box_value(current->GetRuntimeID().GetTemporaryValue()),
+    Microsoft::UI::Xaml::Media::Animation::SuppressNavigationTransitionInfo {});
+  Frame().BackStack().RemoveAtEnd();
+}
+
+void MainWindow::UpdateKneeboardPage() {
+  const auto content = Frame().Content();
+  const auto page = content.try_as<OpenKneeboardApp::KneeboardPage>();
+  const auto layout = content.try_as<OpenKneeboardApp::KneeboardLayoutPage>();
+  const auto assign = content.try_as<OpenKneeboardApp::AssignAppsPage>();
+  if (
+    (page && get_self<KneeboardPage>(page)->IsGone())
+    || (layout && get_self<KneeboardLayoutPage>(layout)->IsGone())) {
+    this->LeavePage(xaml_typename<OpenKneeboardApp::KneeboardsPage>());
+    return;
+  }
+  if (assign && get_self<AssignAppsPage>(assign)->IsGone()) {
+    this->LeavePage(xaml_typename<AppsPage>());
+    return;
+  }
+  this->ForgetMissingPages();
+}
+
+void MainWindow::LeavePage(
+  const winrt::Windows::UI::Xaml::Interop::TypeName& list) {
+  Frame().Navigate(list);
+  Frame().BackStack().RemoveAtEnd();
+  this->ForgetMissingPages();
+}
+
+void MainWindow::ForgetMissingPages() {
+  const auto tabs = mKneeboard->GetTabsList()->GetTabs();
+  const auto views = mKneeboard->GetViewsSettings().mViews;
+  const auto isMissing = [&](const PageStackEntry& entry) {
     if (
-      Frame().CurrentSourcePageType().Name
-      == xaml_typename<ProfilesPage>().Name) {
-      co_return;
+      IsAnyOf<OpenKneeboardApp::AppPage, OpenKneeboardApp::TabPage>(
+        entry.SourcePageType())) {
+      return !std::ranges::contains(
+        tabs,
+        ITab::RuntimeID::FromTemporaryValue(
+          unbox_value<uint64_t>(entry.Parameter())),
+        &ITab::GetRuntimeID);
     }
-
-    // Don't automatically move away from "About" or "Settings"
-    auto currentItem = Navigation().SelectedItem();
-    if (currentItem) {
-      if (currentItem == Navigation().SettingsItem()) {
-        co_return;
-      }
-      for (const auto& item: Navigation().FooterMenuItems()) {
-        if (currentItem == item) {
-          co_return;
-        }
-      }
+    if (
+      entry.SourcePageType().Name
+      == xaml_typename<OpenKneeboardApp::AssignAppsPage>().Name) {
+      const auto target = AssignAppsTarget::Parse(
+        to_string(unbox_value_or<hstring>(entry.Parameter(), {})));
+      return (target.mApp
+              && !std::ranges::contains(
+                tabs, *target.mApp, &ITab::GetPersistentID))
+        || (target.mKneeboard
+            && !std::ranges::contains(
+              views, *target.mKneeboard, &ViewSettings::mGuid));
     }
-  }
-
-  if (mKneeboardView != mKneeboard->GetAppWindowView()) {
-    OPENKNEEBOARD_BREAK;
-  }
-  const auto tab = mKneeboardView->GetCurrentTab().lock();
-  if (!tab) {
-    this->Frame().Navigate(
-      xaml_typename<TabPage_WinRT>(),
-      winrt::box_value(ITab::RuntimeID(nullptr).GetTemporaryValue()));
-    co_return;
-  }
-
-  const auto id = tab->GetRuntimeID();
-
-  if (mNavigationItems) {
-    for (auto it: mNavigationItems) {
-      auto item = it.try_as<Control>();
-      if (!item) {
-        continue;
-      }
-      auto tag = item.Tag();
-      if (!tag) {
-        continue;
-      }
-      if (NavigationTag::unbox(tag).mTabID == id) {
-        Navigation().SelectedItem(item);
-        break;
-      }
+    // It only selects the kneeboard
+    if (
+      entry.SourcePageType().Name
+      == xaml_typename<OpenKneeboardApp::KneeboardLayoutPage>().Name) {
+      return false;
     }
+    // Every page that is for a kneeboard takes its ID
+    const auto kneeboard = unbox_value_or<winrt::guid>(entry.Parameter(), {});
+    return kneeboard != winrt::guid {}
+    && !std::ranges::contains(views, kneeboard, &ViewSettings::mGuid);
+  };
+  const auto isSame = [](const IInspectable& a, const IInspectable& b) {
+    const auto isEqual = [&]<class T>(const T& none) {
+      return unbox_value_or<T>(a, none) == unbox_value_or<T>(b, none);
+    };
+    return isEqual(uint64_t {}) && isEqual(winrt::guid {})
+      && isEqual(hstring {});
+  };
+  const auto backStack = Frame().BackStack();
+  auto nextPage = hstring {Frame().CurrentSourcePageType().Name};
+  auto nextParameter = mPageParameter;
+  for (auto i = backStack.Size(); i-- > 0;) {
+    const auto entry = backStack.GetAt(i);
+    const auto page = entry.SourcePageType().Name;
+    const auto parameter = entry.Parameter();
+    if (
+      isMissing(entry)
+      || (page == nextPage && isSame(parameter, nextParameter))) {
+      backStack.RemoveAt(i);
+      continue;
+    }
+    nextPage = page;
+    nextParameter = parameter;
   }
-
-  if (mTabSwitchReason == TabSwitchReason::Other) {
-    this->Frame().Navigate(
-      xaml_typename<TabPage_WinRT>(),
-      winrt::box_value(id.GetTemporaryValue()),
-      Microsoft::UI::Xaml::Media::Animation::
-        SuppressNavigationTransitionInfo {});
-  } else {
-    this->Frame().Navigate(
-      xaml_typename<TabPage_WinRT>(), winrt::box_value(id.GetTemporaryValue()));
-  }
-  mTabSwitchReason = TabSwitchReason::Other;
 }
 
 OpenKneeboard::fire_and_forget MainWindow::OnAPIEvent(APIEvent ev) {
@@ -873,7 +894,8 @@ OpenKneeboard::fire_and_forget MainWindow::OnAPIEvent(APIEvent ev) {
       .dwFlags = FLASHW_ALL,
       .uCount = 1,
     };
-    winrt::check_bool(FlashWindowEx(&flash));
+    // The result isn't success or failure, but whether the window was active
+    FlashWindowEx(&flash);
   }
 
   const std::wstring commandLine {winrt::to_hstring(ev.value)};
@@ -881,253 +903,81 @@ OpenKneeboard::fire_and_forget MainWindow::OnAPIEvent(APIEvent ev) {
     mKneeboard, Navigation().XamlRoot(), commandLine.c_str());
 }
 
-OpenKneeboard::fire_and_forget MainWindow::OnTabsChanged() {
-  co_await mUIThread;
-  OPENKNEEBOARD_TraceLoggingScope("MainWindow::OnTabsChanged()");
-
-  for (auto&& token: mTabsEvents) {
-    this->RemoveEventListener(token);
-  }
-  mTabsEvents.clear();
-  for (auto&& tab: mKneeboard->GetTabsList()->GetTabs()) {
-    if (!tab) {
-      continue;
-    }
-    // Make tab renaming affect left nav instantly
-    mTabsEvents.push_back(this->AddEventListener(
-      tab->evSettingsChangedEvent,
-      &MainWindow::OnTabSettingsChanged | bind_refs_front(this, tab)));
-  }
-
-  // In theory, we could directly mutate Navigation().MenuItems();
-  // unfortunately, NavigationView contains a race condition, so
-  // `MenuItems().Clear()` is unsafe.
-  //
-  // Work around this by using a property instead.
-
-  TraceLoggingWrite(
-    gTraceProvider, "MainWindow::OnTabsChanged()/EmittingPropertyChanged");
-  this->mPropertyChangedEvent(
-    *this,
-    Microsoft::UI::Xaml::Data::PropertyChangedEventArgs(L"NavigationItems"));
-
-  this->OnTabChanged();
-}
-OpenKneeboard::fire_and_forget MainWindow::OnTabSettingsChanged(
-  const std::shared_ptr<ITab> tab) {
-  if (!mNavigationItems) {
-    this->mPropertyChangedEvent(
-      *this,
-      Microsoft::UI::Xaml::Data::PropertyChangedEventArgs(L"NavigationItems"));
-    co_return;
-  }
-
-  for (auto&& it: mNavigationItems) {
-    const auto item = it.try_as<muxc::NavigationViewItem>();
-    if (!item) {
-      continue;
-    }
-    const auto tag = NavigationTag::unbox(item.Tag());
-    if (tag.mTabID != tab->GetRuntimeID()) {
-      continue;
-    }
-    item.Content(box_value(to_hstring(tab->GetTitle())));
-    co_return;
-  }
-}
-
-winrt::Windows::Foundation::Collections::IVector<
-  winrt::Windows::Foundation::IInspectable>
-MainWindow::NavigationItems() noexcept {
-  OPENKNEEBOARD_TraceLoggingScope("MainWindow::NavigationItems()");
-  const std::shared_lock lock(*mKneeboard);
-  TraceLoggingWrite(
-    gTraceProvider, "OpenKneeboard::NavigationItems()/HaveLock");
-  auto navItems = winrt::single_threaded_vector<IInspectable>();
-  navItems.Clear();
-
-  decltype(mKneeboardView->GetBookmarks()) bookmarks;
-  if (mKneeboardView && mKneeboard->GetUISettings().mBookmarks.mEnabled) {
-    bookmarks = mKneeboardView->GetBookmarks();
-  }
-  auto bookmark = bookmarks.begin();
-  size_t bookmarkCount = 0;
-
-  for (auto tab: mKneeboard->GetTabsList()->GetTabs()) {
-    muxc::NavigationViewItem item;
-    item.Content(box_value(to_hstring(tab->GetTitle())));
-    item.Tag(NavigationTag {tab->GetRuntimeID()}.box());
-
-    auto glyph = tab->GetGlyph();
-    if (!glyph.empty()) {
-      muxc::FontIcon icon;
-      icon.Glyph(winrt::to_hstring(glyph));
-      item.Icon(icon);
-    }
-
-    navItems.Append(item);
-
-    for (auto tabID = tab->GetRuntimeID();
-         bookmark != bookmarks.end() && bookmark->mTabID == tabID;
-         bookmark++) {
-      bookmarkCount++;
-      const auto title = bookmark->mTitle.empty()
-        ? winrt::hstring(std::format(L"#{}", bookmarkCount))
-        : to_hstring(bookmark->mTitle);
-
-      muxc::NavigationViewItem bookmarkItem;
-      bookmarkItem.Content(box_value(title));
-      bookmarkItem.Tag(NavigationTag {tabID, bookmark->mPageID}.box());
-
-      muxc::MenuFlyoutItem renameItem;
-      renameItem.Text(_(L"Rename bookmark"));
-      muxc::FontIcon renameIcon;
-      renameIcon.Glyph(L"\uE8AC");
-      renameItem.Icon(renameIcon);
-      renameItem.Click(
-        [bookmark = *bookmark, title](const auto& self, const auto& tab) {
-          self->RenameBookmark(tab, bookmark, title);
-        }
-        | drop_winrt_event_args() | bind_refs_front(this, tab));
-
-      muxc::MenuFlyout contextFlyout;
-      contextFlyout.Items().Append(renameItem);
-      bookmarkItem.ContextFlyout(contextFlyout);
-
-      item.MenuItems().Append(bookmarkItem);
-    }
-
-    item.IsExpanded(true);
-
-    muxc::MenuFlyout contextFlyout;
-    {
-      muxc::MenuFlyoutItem renameItem;
-      renameItem.Text(_(L"Rename tab"));
-
-      muxc::FontIcon icon;
-      icon.Glyph(L"\uE8AC");
-      renameItem.Icon(icon);
-
-      renameItem.Click(
-        &MainWindow::RenameTab | drop_winrt_event_args()
-        | bind_refs_front(this, tab));
-      contextFlyout.Items().Append(renameItem);
-    }
-    item.ContextFlyout(contextFlyout);
-  }
-  mNavigationItems = navItems;
-  this->OnTabChanged();
-  return navItems;
-}
-
-OpenKneeboard::fire_and_forget MainWindow::RenameTab(
-  std::shared_ptr<ITab> tab) {
-  OpenKneeboardApp::RenameTabDialog dialog;
-  dialog.XamlRoot(Navigation().XamlRoot());
-  dialog.TabTitle(to_hstring(tab->GetTitle()));
-
-  const auto result = co_await dialog.ShowAsync();
-  if (result != ContentDialogResult::Primary) {
-    co_return;
-  }
-
-  const auto newName = to_string(dialog.TabTitle());
-  if (newName.empty()) {
-    co_return;
-  }
-  tab->SetTitle(newName);
-}
-
-OpenKneeboard::fire_and_forget MainWindow::RenameBookmark(
-  std::shared_ptr<ITab> tab,
-  Bookmark bookmark,
-  winrt::hstring title) {
-  OpenKneeboardApp::RenameTabDialog dialog;
-  dialog.XamlRoot(Navigation().XamlRoot());
-  dialog.TabTitle(to_hstring(title));
-  dialog.Prompt(_(L"What would you like to rename this bookmark to?"));
-
-  const auto result = co_await dialog.ShowAsync();
-  if (result != ContentDialogResult::Primary) {
-    co_return;
-  }
-
-  const auto newName = to_string(dialog.TabTitle());
-  if (newName.empty()) {
-    co_return;
-  }
-
-  auto bookmarks = tab->GetBookmarks();
-  for (auto it = bookmarks.begin(); it != bookmarks.end(); ++it) {
-    if (*it != bookmark) {
-      continue;
-    }
-
-    it->mTitle = newName;
-    break;
-  }
-  tab->SetBookmarks(bookmarks);
-}
-
 void MainWindow::OnNavigationItemInvoked(
   const IInspectable&,
   const NavigationViewItemInvokedEventArgs& args) noexcept {
-  if (args.IsSettingsInvoked()) {
-    Frame().Navigate(xaml_typename<SettingsPage>());
-    return;
+  const auto item = args.InvokedItemContainer();
+  const auto page = args.IsSettingsInvoked() ? xaml_typename<SettingsPage>()
+    : item == AppsNavItem()                  ? xaml_typename<AppsPage>()
+    : item == KneeboardsNavItem()
+    ? xaml_typename<OpenKneeboardApp::KneeboardsPage>()
+    : item == HelpNavItem() ? xaml_typename<HelpPage>()
+                            : xaml_typename<HomePage>();
+  this->OpenPage(page);
+}
+
+void MainWindow::OpenPage(
+  const winrt::Windows::UI::Xaml::Interop::TypeName& page) {
+  if (Frame().CurrentSourcePageType().Name != page.Name) {
+    Frame().Navigate(page);
   }
+}
 
-  auto item = args.InvokedItemContainer().try_as<NavigationViewItem>();
-  if (!item) {
-    return;
+void MainWindow::MakeRoomFor(
+  const winrt::Windows::UI::Xaml::Interop::TypeName& page) {
+  constexpr double WideEnough = 1500;
+  const auto navigation = Navigation();
+  const auto isExpanded =
+    navigation.DisplayMode() == NavigationViewDisplayMode::Expanded;
+  if (page.Name == xaml_typename<OpenKneeboardApp::AssignAppsPage>().Name) {
+    if (
+      isExpanded && navigation.IsPaneOpen()
+      && navigation.ActualWidth() < WideEnough) {
+      navigation.IsPaneOpen(false);
+      mReopenPane = true;
+    }
+  } else if (std::exchange(mReopenPane, false) && isExpanded) {
+    navigation.IsPaneOpen(true);
   }
+}
 
-  if (item == HelpNavItem()) {
-    Frame().Navigate(xaml_typename<HelpPage>());
-    return;
+void MainWindow::OnNavigated(
+  const IInspectable&,
+  const NavigationEventArgs& args) noexcept {
+  const auto page = args.SourcePageType();
+  mPageParameter = args.Parameter();
+  const auto navigation = Navigation();
+  this->MakeRoomFor(page);
+  const auto isAssigning = IsAnyOf<OpenKneeboardApp::AssignAppsPage>(page);
+  // It can be opened for an app, or from Kneeboards
+  const auto isAssigningApp = isAssigning
+    && AssignAppsTarget::Parse(
+         to_string(unbox_value_or<hstring>(args.Parameter(), {})))
+         .mApp;
+  if (IsAnyOf<HomePage>(page)) {
+    navigation.SelectedItem(HomeNavItem());
+  } else if (
+    isAssigningApp
+    || IsAnyOf<
+      AppsPage,
+      OpenKneeboardApp::AppPage,
+      OpenKneeboardApp::TabPage>(page)) {
+    navigation.SelectedItem(AppsNavItem());
+  } else if (
+    isAssigning
+    || IsAnyOf<
+      OpenKneeboardApp::KneeboardLayoutPage,
+      OpenKneeboardApp::KneeboardPage,
+      OpenKneeboardApp::KneeboardsPage>(page)) {
+    navigation.SelectedItem(KneeboardsNavItem());
+  } else if (IsAnyOf<HelpPage>(page)) {
+    navigation.SelectedItem(HelpNavItem());
+  } else if (IsAnyOf<ProfilesPage>(page)) {
+    // It's opened from the profile menu
+    navigation.SelectedItem(nullptr);
+  } else {
+    navigation.SelectedItem(navigation.SettingsItem());
   }
-
-  auto boxedTag = item.Tag();
-  if (!boxedTag) {
-    return;
-  }
-
-  auto tag = NavigationTag::unbox(boxedTag);
-
-  const auto tabID = tag.mTabID;
-
-  if (tag.mPageID) {
-    mTabSwitchReason = TabSwitchReason::InAppNavSelection;
-
-    mKneeboardView->GoToBookmark({
-      tabID,
-      *tag.mPageID,
-    });
-    return;
-  }
-
-  const auto tab = mKneeboardView->GetCurrentTabView()->GetRootTab().lock();
-  if (!tab) {
-    return;
-  }
-  if (tabID != tab->GetRuntimeID()) {
-    mTabSwitchReason = TabSwitchReason::InAppNavSelection;
-    mKneeboardView->SetCurrentTabByRuntimeID(tabID);
-    return;
-  }
-
-  // Current tab == desired tab - but is that what we're actually showing?
-  if (
-    Frame().CurrentSourcePageType().Name
-    == xaml_typename<TabPage_WinRT>().Name) {
-    return;
-  }
-
-  // Nope, perhaps we're in 'Settings' instead
-  mTabSwitchReason = TabSwitchReason::InAppNavSelection;
-  Frame().Navigate(
-    xaml_typename<TabPage_WinRT>(),
-    winrt::box_value(tabID.GetTemporaryValue()));
 }
 
 void MainWindow::OnBackRequested(
@@ -1150,11 +1000,17 @@ OpenKneeboard::fire_and_forget MainWindow::LaunchOpenKneeboardURI(
   using namespace SpecialURIs::Paths;
 
   if (path == SettingsInput) {
-    Frame().Navigate(xaml_typename<InputSettingsPage>());
+    this->OpenPage(xaml_typename<InputSettingsPage>());
     co_return;
   }
   if (path == SettingsTabs) {
-    Frame().Navigate(xaml_typename<TabsSettingsPage>());
+    this->OpenPage(xaml_typename<AppsPage>());
+    co_return;
+  }
+
+  if (path.starts_with(AssignApps)) {
+    AssignAppsPage::Open(
+      Frame(), AssignAppsTarget::Parse(path.substr(AssignApps.size())));
     co_return;
   }
 
@@ -1163,29 +1019,6 @@ OpenKneeboard::fire_and_forget MainWindow::LaunchOpenKneeboardURI(
     ProfileSwitcherTeachingTip().IsOpen(true);
     co_return;
   }
-}
-
-winrt::Windows::Foundation::IInspectable MainWindow::NavigationTag::box()
-  const {
-  auto json = nlohmann::json::object();
-  json["tab"] = mTabID.GetTemporaryValue();
-  if (mPageID) {
-    json["page"] = mPageID->GetTemporaryValue();
-  }
-  return box_value(to_hstring(json.dump()));
-}
-
-MainWindow::NavigationTag MainWindow::NavigationTag::unbox(IInspectable value) {
-  auto str = winrt::unbox_value<winrt::hstring>(value);
-  auto json = nlohmann::json::parse(to_string(str));
-  NavigationTag ret {
-    .mTabID =
-      ITab::RuntimeID::FromTemporaryValue(json.at("tab").get<uint64_t>()),
-  };
-  if (json.contains("page")) {
-    ret.mPageID = PageID::FromTemporaryValue(json.at("page").get<uint64_t>());
-  }
-  return ret;
 }
 
 void MainWindow::Show() {
@@ -1211,6 +1044,25 @@ void MainWindow::Show() {
   // if
   // `->Activate()` starts to be required.
   ShowWindow(mHwnd, minimized ? SW_SHOWMINNOACTIVE : SW_SHOWNORMAL);
+}
+
+void MainWindow::FocusContent() {
+  // `ShowWindow()` doesn't give the content the keyboard focus, as `Activate()`
+  // does, so keys did nothing until something was clicked
+  if (const auto focus = GetFocus(); focus && focus != mHwnd) {
+    return;
+  }
+  const auto root = Navigation().XamlRoot();
+  if (
+    const auto element =
+      Input::FocusManager::GetFocusedElement(root).try_as<UIElement>()) {
+    // Such as the default button of a dialog that opened meanwhile
+    element.Focus(FocusState::Programmatic);
+    return;
+  }
+  if (Media::VisualTreeHelper::GetOpenPopupsForXamlRoot(root).Size() == 0) {
+    HomeNavItem().Focus(FocusState::Programmatic);
+  }
 }
 
 std::filesystem::path MainWindow::GetInstanceDataPath() {

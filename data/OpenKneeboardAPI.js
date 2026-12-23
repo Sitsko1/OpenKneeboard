@@ -73,6 +73,10 @@ class OpenKneeboardAPI extends EventTarget {
         return this.#AsyncRequest("GetUnits");
     }
 
+    GetAppSettings() {
+        return this.#AsyncRequest("GetAppSettings");
+    }
+
     EnableExperimentalFeature(name, version) {
         return this.EnableExperimentalFeatures([{ name, version }]);
     }

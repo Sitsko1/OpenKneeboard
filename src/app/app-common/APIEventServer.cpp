@@ -87,7 +87,12 @@ task<bool> APIEventServer::RunSingle(
   std::weak_ptr<APIEventServer> instance,
   HANDLE notifyEvent,
   HANDLE mailslot) {
-  auto stop = instance.lock()->mStop.get_token();
+  std::stop_token stop;
+  if (const auto self = instance.lock()) {
+    stop = self->mStop.get_token();
+  } else {
+    co_return false;
+  }
   OVERLAPPED overlapped {.hEvent = notifyEvent};
 
   /* If there's no message yet, use this buffer size.
@@ -120,11 +125,21 @@ task<bool> APIEventServer::RunSingle(
     co_return true;
   }
 
+  // Windows writes to `overlapped` and `buffer` until the read is over, so they
+  // must outlive it, whichever way this ends. Does nothing if it is over.
+  const auto finishRead = [&]() {
+    CancelIoEx(mailslot, &overlapped);
+    return GetOverlappedResult(mailslot, &overlapped, &bytesRead, TRUE);
+  };
+  const scope_exit finishReadOnExit([&]() { finishRead(); });
+
   TraceLoggingWrite(gTraceProvider, "APIEventServer::RunSingle()/Wait");
-  if (!co_await resume_on_signal(notifyEvent, stop)) {
+  const auto isSignaled =
+    (co_await resume_on_signal(notifyEvent, stop)).has_value();
+  // A message can still have arrived just before the cancellation
+  if (!finishRead() && !isSignaled) {
     co_return false;
   }
-  GetOverlappedResult(mailslot, &overlapped, &bytesRead, TRUE);
 
   if (bytesRead == 0) {
     dprint("Read 0-byte APIEvent message");

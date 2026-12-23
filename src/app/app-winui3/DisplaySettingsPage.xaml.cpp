@@ -33,9 +33,7 @@ DisplaySettingsPage::DisplaySettingsPage() {
       | bind_winrt_context(mUIThread));
 }
 
-DisplaySettingsPage::~DisplaySettingsPage() {
-  this->RemoveAllEventListeners();
-}
+DisplaySettingsPage::~DisplaySettingsPage() { this->RemoveAllEventListeners(); }
 
 OpenKneeboard::fire_and_forget DisplaySettingsPage::RestoreDefaults(
   Windows::Foundation::IInspectable,
@@ -44,7 +42,6 @@ OpenKneeboard::fire_and_forget DisplaySettingsPage::RestoreDefaults(
   ui.mTint = {};
   ui.mInGameUI = {};
   co_await mKneeboard->SetUISettings(ui);
-  co_await mKneeboard->ResetTextSettings();
   mPropertyChangedEvent(*this, PropertyChangedEventArgs(L""));
 }
 
@@ -82,17 +79,6 @@ OpenKneeboard::fire_and_forget DisplaySettingsPage::InGameFooterFrameCount(
   }
   s.mInGameUI.mFooterFrameCountEnabled = value;
   co_await mKneeboard->SetUISettings(s);
-}
-
-float DisplaySettingsPage::TextPageFontSize() {
-  return mKneeboard->GetTextSettings().mFontSize;
-}
-
-OpenKneeboard::fire_and_forget DisplaySettingsPage::TextPageFontSize(
-  float value) {
-  auto s = mKneeboard->GetTextSettings();
-  s.mFontSize = value;
-  co_await mKneeboard->SetTextSettings(s);
 }
 
 bool DisplaySettingsPage::TintEnabled() {

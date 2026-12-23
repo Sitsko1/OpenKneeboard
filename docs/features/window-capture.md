@@ -4,7 +4,7 @@ parent: Features
 
 # Window Capture
 
-Window Capture tabs embed a window within OpenKneeboard; this can be used to bring a window into VR:
+Window Capture apps show a window within OpenKneeboard; this can be used to bring a window into VR:
 
 ![Google Chrome with Youtube](../screenshots/window-capture.png)
 
@@ -16,7 +16,7 @@ If you encounter problems, check [the troubleshooting guide](../troubleshooting/
 
 ## Excluding the title bar and borders
 
-Turn on the 'Capture client area' option in the tab settings; if this doesn't work, ask the developers of the window you're capturing to support `GetClientRect()` - you may want to point them to [the developer FAQ entry](../faq/third-party-developers.md#how-can-people-capture-my-app-without-the-title-bar).
+Turn on the 'Capture client area' option on the app's page; if this doesn't work, ask the developers of the window you're capturing to support `GetClientRect()` - you may want to point them to [the developer FAQ entry](../faq/third-party-developers.md#how-can-people-capture-my-app-without-the-title-bar).
 
 ## Capturing only part of the window (cropping)
 

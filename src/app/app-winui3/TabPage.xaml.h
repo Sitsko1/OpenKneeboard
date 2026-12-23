@@ -10,6 +10,7 @@
 #include <OpenKneeboard/CursorEvent.hpp>
 #include <OpenKneeboard/DXResources.hpp>
 #include <OpenKneeboard/Events.hpp>
+#include <OpenKneeboard/ITab.hpp>
 #include <OpenKneeboard/Pixels.hpp>
 #include <OpenKneeboard/Plugin.hpp>
 #include <OpenKneeboard/TabView.hpp>
@@ -66,12 +67,21 @@ struct TabPage : TabPageT<TabPage>, EventReceiver {
     const RoutedEventArgs&);
   void OnPluginSettingsClick(const IInspectable&, const RoutedEventArgs&);
 
+  /// Only while it's a page of its own: inside another page, it shows whatever
+  /// app the window shows
+  ITab::RuntimeID GetAppID() const { return mAppID; }
+
+  /// For a page that shows this one inside it, and says itself what the app
+  /// needs.
+  void HideApprovalBar();
+
   task<void> PaintNow(
     std::source_location loc = std::source_location::current()) noexcept;
 
  private:
   bool mShuttingDown = false;
   winrt::apartment_context mUIThread;
+  ITab::RuntimeID mAppID {nullptr};
   std::shared_ptr<TabView> mTabView;
   EventHandlerToken mTabViewRepaintToken;
   std::unique_ptr<CursorRenderer> mCursorRenderer;
@@ -87,12 +97,15 @@ struct TabPage : TabPageT<TabPage>, EventReceiver {
   std::mutex mCursorEventsMutex;
   std::queue<CursorEvent> mCursorEvents;
   bool mHaveCursorEvents {false};
-  void EnqueuePointerPoint(const PointerPoint&);
+  // Only used by the input thread
+  bool mIsPressed {false};
+  void EnqueuePointerPoint(const PointerPoint&, bool hasExited = false);
   void EnqueueCursorEvent(const CursorEvent&);
   void FlushCursorEvents();
 
   void UpdateApprovalBar();
   std::optional<Plugin> mApprovalPlugin;
+  bool mHideApprovalBar = false;
 
   void SetTab(const std::shared_ptr<TabView>&);
   OpenKneeboard::fire_and_forget UpdateToolbar();

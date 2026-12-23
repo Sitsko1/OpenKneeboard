@@ -54,10 +54,21 @@ declare namespace OpenKneeboard {
         detail: Units;
     }
 
+    /* Every setting that the plugin declares for this app, by ID, including
+     * those with their default value. The user can type anything in a "Text"
+     * setting: treat it as untrusted. */
+    export type AppSettings = { [id: string]: string };
+
+    export interface AppSettingsChangedEvent extends CustomEvent {
+        detail: AppSettings;
+    }
+
     interface APIEventsMap {
         /* `unitsChanged` is part of the base API; experimental features add
         * further entries. */
         unitsChanged: UnitsChangedEvent;
+        /* Plugins only */
+        appSettingsChanged: AppSettingsChangedEvent;
     }
 
     interface APIEventHandler<T extends keyof APIEventsMap> {
@@ -72,6 +83,8 @@ declare namespace OpenKneeboard {
 
         GetVersion(): Promise<Version>;
         GetUnits(): Promise<Units>;
+        /* Plugins only: rejects in other pages. */
+        GetAppSettings(): Promise<AppSettings>;
 
         OpenDeveloperToolsWindow(): Promise<any>;
         SetPreferredPixelSize(width: number, height: number): Promise<any>;

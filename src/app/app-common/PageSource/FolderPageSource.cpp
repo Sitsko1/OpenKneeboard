@@ -111,6 +111,11 @@ OpenKneeboard::fire_and_forget FolderPageSource::OnFileModified(
   std::vector<std::shared_ptr<IPageSource>> delegates;
   for (const auto& [path, info]: newContents) {
     delegates.push_back(info.mDelegate);
+    if (
+      const auto text =
+        std::dynamic_pointer_cast<IHasTextSize>(info.mDelegate)) {
+      text->SetTextSize(mTextSize);
+    }
   }
 
   EventDelay eventDelay;
@@ -125,6 +130,26 @@ OpenKneeboard::fire_and_forget FolderPageSource::OnFileModified(
 }
 
 std::filesystem::path FolderPageSource::GetPath() const { return mPath; }
+
+std::optional<float> FolderPageSource::GetTextSize() const { return mTextSize; }
+
+void FolderPageSource::SetTextSize(const std::optional<float> size) {
+  mTextSize = size;
+  for (const auto& [path, info]: mContents) {
+    if (
+      const auto text =
+        std::dynamic_pointer_cast<IHasTextSize>(info.mDelegate)) {
+      text->SetTextSize(size);
+    }
+  }
+}
+
+bool FolderPageSource::HasPlainText() const {
+  return std::ranges::any_of(mContents, [](const auto& it) {
+    return static_cast<bool>(
+      std::dynamic_pointer_cast<IHasTextSize>(it.second.mDelegate));
+  });
+}
 
 task<void> FolderPageSource::SetPath(std::filesystem::path path) {
   if (path == mPath) {

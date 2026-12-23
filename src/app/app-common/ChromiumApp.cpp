@@ -83,9 +83,11 @@ ChromiumApp::ChromiumApp(
         Version::Patch,
         Version::Build,
         CEF_VERSION_MAJOR));
+  // Not "Chromium": v1.12 and older use that, and their Chromium crashes at
+  // startup once a newer one has used the same folder
   CefString(&settings.root_cache_path)
     .FromWString(
-      (Filesystem::GetLocalAppDataDirectory() / "Chromium").wstring());
+      (Filesystem::GetLocalAppDataDirectory() / "Chromium2").wstring());
 
 #ifndef CEF_USE_SANDBOX
   settings.no_sandbox = 1;

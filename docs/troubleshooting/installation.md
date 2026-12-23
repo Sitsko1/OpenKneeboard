@@ -46,7 +46,7 @@ You can use tools like 7-zip to extract the MSI.
 - No help/support is available if you do this
 - Check for and remove any old versions in add/remove programs first
 - Check for and remove any old versions in my [OpenXR API Layers tool](https://github.com/fredemmott/OpenXR-API-Layers-GUI/releases/latest) first
-- You will need to turn on OpenXR support in Settings -> VR
+- You will need to turn on OpenXR support in Settings -> Virtual Reality
 - You are likely to encounter issues with some applications/games from the Microsoft Store, including:
   - OpenXR Tools for Windows Mixed Reality
   - some editions of Microsoft Flight Simulator (2020)

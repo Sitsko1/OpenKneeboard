@@ -7,6 +7,7 @@
 #include <OpenKneeboard/Filesystem.hpp>
 #include <OpenKneeboard/ProfileSettings.hpp>
 #include <OpenKneeboard/Settings.hpp>
+#include <OpenKneeboard/SettingsFile.hpp>
 
 #include <OpenKneeboard/format/filesystem.hpp>
 #include <OpenKneeboard/json.hpp>
@@ -14,7 +15,6 @@
 
 #include <algorithm>
 #include <format>
-#include <fstream>
 
 namespace OpenKneeboard {
 
@@ -41,10 +41,7 @@ ProfileSettings ProfileSettings::Load() {
   ProfileSettings ret;
 
   const auto path = Filesystem::GetSettingsDirectory() / "Profiles.json";
-  if (std::filesystem::exists(path)) {
-    std::ifstream f(path.c_str());
-    nlohmann::json json;
-    f >> json;
+  const auto state = LoadSettingsFile(path, [&ret](const nlohmann::json& json) {
     ret = json;
 
     for (const auto& profile: json.at("Profiles")) {
@@ -53,7 +50,8 @@ ProfileSettings ProfileSettings::Load() {
         break;
       }
     }
-  }
+  });
+  ret.mIsUnreadable = state == SettingsFileState::Unreadable;
 
   if (
     ret.mDefaultProfile == winrt::guid {}
@@ -79,14 +77,11 @@ ProfileSettings ProfileSettings::Load() {
 }
 
 void ProfileSettings::Save() {
-  const auto dir = Filesystem::GetSettingsDirectory();
-  if (!std::filesystem::exists(dir)) {
-    std::filesystem::create_directories(dir);
+  if (mIsUnreadable) {
+    dprint.Warning("Not saving the profiles: their file couldn't be read");
+    return;
   }
-  nlohmann::json j = *this;
-
-  std::ofstream f(dir / "Profiles.json");
-  f << std::setw(2) << j << std::endl;
+  SaveSettingsFile(Filesystem::GetSettingsDirectory() / "Profiles.json", *this);
 }
 
 OPENKNEEBOARD_DEFINE_SPARSE_JSON(ProfileSettings::Profile, mName, mGuid)
@@ -174,7 +169,9 @@ void from_json(const nlohmann::json& j, ProfileSettings& v) {
   }
 
   for (auto&& it: toRemove) {
-    std::filesystem::remove_all(it);
+    // If this throws, the profiles count as damaged
+    std::error_code ignored;
+    std::filesystem::remove_all(it, ignored);
   }
 }
 

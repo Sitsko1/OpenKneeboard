@@ -38,6 +38,8 @@ class PlainTextPageSource final : public IPageSource,
     std::string_view placeholderText);
   virtual ~PlainTextPageSource();
   void OnSettingsChanged();
+  /// Empty for the size in the text settings
+  void SetTextSize(std::optional<float>);
   bool IsEmpty() const;
   void ClearText();
   void SetText(std::string_view text);
@@ -93,6 +95,8 @@ class PlainTextPageSource final : public IPageSource,
   int mColumns = -1;
   int mRows = -1;
   float mFontSize;
+  std::optional<float> mOwnFontSize;
+  bool mReflowing = false;
 
   winrt::com_ptr<IDWriteTextFormat> mTextFormat;
 
@@ -100,6 +104,8 @@ class PlainTextPageSource final : public IPageSource,
   void ReplaceContent(std::string_view);
   void AppendContent(std::string_view);
 
+  void CreateTextFormat();
+  void ApplyFontSize();
   void UpdateLayoutLimits();
   void PushPage();
 

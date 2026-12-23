@@ -29,7 +29,7 @@ OpenKneeboard shows reference information and takes notes in games, especially f
 - DCS mission briefings and data
 - captured windows
 - web dashboards
-- plugin tabs
+- plugin apps
 
 Success means a pilot can find and read what they need, or write it down, without leaving the cockpit or the headset.
 
@@ -37,20 +37,20 @@ Success means a pilot can find and read what they need, or write it down, withou
 
 This repository is a fork of OpenKneeboard that is being ported to Rust. Over time it will diverge from upstream and become its own product, in features and in identity.
 
-The first new capability unique to the fork is the v2 plugin platform. Sandboxed WebAssembly back ends get only the permissions the user approves, and pair with web pages shown as kneeboard tabs.
+The first new capability unique to the fork is the v2 plugin platform. Sandboxed WebAssembly back ends get only the permissions the user approves, and pair with web pages shown as kneeboard apps.
 
 ## Operating Context
 
 - **In the sim:** the pilot is usually in a VR headset in DCS. The kneeboard is a panel in view, often small, read at a glance under time pressure. Hands are on HOTAS or a tablet pen.
-- **Outside the sim:** the pilot configures tabs, profiles, bindings, games, VR placement and plugins in the WinUI settings app on the desktop, with a mouse.
+- **Outside the sim:** the pilot configures apps, kneeboards, profiles, bindings and plugins in the WinUI app on the desktop, with a mouse.
 - **Plugins:** plugin pages run in an embedded Chromium browser. During a mission, plugin back ends receive DCS data (aircraft, position, fuel, route, messages).
 
 ## Capabilities and Constraints
 
 Confirmed capabilities include:
 
-- tabs, profiles and bookmarks
-- dual kneeboards and multiple views
+- apps, profiles and bookmarks
+- several kneeboards, each with its own apps and place in VR
 - VR zoom
 - tint and brightness controls
 - window capture

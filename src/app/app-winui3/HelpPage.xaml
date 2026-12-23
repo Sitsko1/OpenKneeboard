@@ -23,8 +23,9 @@
         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
         CornerRadius="4"
         BorderThickness="1">
-        <HyperlinkButton x:Name="QuickStartLink">
-          Quick-start guide
+        <HyperlinkButton
+          NavigateUri="https://github.com/Sitsko1/OpenKneeboard/blob/master/docs/quick-start.md">
+          Quick Start guide
         </HyperlinkButton>
         <HyperlinkButton
           NavigateUri="https://github.com/Sitsko1/OpenKneeboard/tree/master/docs">

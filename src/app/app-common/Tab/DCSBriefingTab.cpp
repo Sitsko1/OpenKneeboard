@@ -22,7 +22,7 @@ namespace OpenKneeboard {
 task<std::shared_ptr<DCSBriefingTab>> DCSBriefingTab::Create(
   const audited_ptr<DXResources>& dxr,
   KneeboardState* kbs) {
-  return Create(dxr, kbs, {}, _("Briefing"));
+  return Create(dxr, kbs, {}, _("Briefing"), {});
 }
 
 DCSBriefingTab::DCSBriefingTab(
@@ -42,9 +42,12 @@ task<std::shared_ptr<DCSBriefingTab>> DCSBriefingTab::Create(
   audited_ptr<DXResources> dxr,
   KneeboardState* kbs,
   winrt::guid persistentID,
-  std::string_view title) {
+  std::string_view title,
+  nlohmann::json config) {
   std::shared_ptr<DCSBriefingTab> ret {
     new DCSBriefingTab(dxr, kbs, persistentID, title)};
+  ret->mTextSize = LoadTextSize(config);
+  ret->mTextPages->SetTextSize(ret->mTextSize);
   co_await ret->SetDelegates({
     std::static_pointer_cast<IPageSource>(ret->mTextPages),
     std::static_pointer_cast<IPageSource>(ret->mImagePages),
@@ -53,6 +56,24 @@ task<std::shared_ptr<DCSBriefingTab>> DCSBriefingTab::Create(
 }
 
 DCSBriefingTab::~DCSBriefingTab() { this->RemoveAllEventListeners(); }
+
+nlohmann::json DCSBriefingTab::GetSettings() const {
+  // Null, and so not saved, without a size
+  nlohmann::json ret;
+  SaveTextSize(ret, mTextSize);
+  return ret;
+}
+
+std::optional<float> DCSBriefingTab::GetTextSize() const { return mTextSize; }
+
+void DCSBriefingTab::SetTextSize(const std::optional<float> size) {
+  if (size == mTextSize) {
+    return;
+  }
+  mTextSize = size;
+  mTextPages->SetTextSize(size);
+  this->evSettingsChangedEvent.Emit();
+}
 
 std::string DCSBriefingTab::GetGlyph() const { return GetStaticGlyph(); }
 

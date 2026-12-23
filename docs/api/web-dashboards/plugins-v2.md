@@ -23,8 +23,8 @@ Back ends run on x64 builds only.
 
 When a back end runs:
 
-- A back end runs while a DCS mission runs, if at least one of its tab types is a tab in the active profile.
-- It starts only if the user has approved its permissions. Otherwise its tab shows "This plugin needs your approval before it can run."
+- A back end runs while a DCS mission runs, if at least one of its apps is on a kneeboard.
+- It starts only if the user has approved its permissions. Otherwise its app shows "This plugin needs your approval before it can run."
 - A mission starts on `SimulationStart`, or on the first `MissionTime` above 0 when OpenKneeboard starts mid-mission. It ends on `SimulationStop`, after 30 seconds with no DCS events (unless paused), or when OpenKneeboard exits.
 - A new `SimulationStart` during a mission is a restart: the back end stops with reason `missionEnded`, then starts again.
 - When a back end starts mid-mission, it first gets the latest value of each forwarded DCS event (except `Message`), then live events.
@@ -59,16 +59,15 @@ Example:
   "ID": "6b679039-8f84-42f7-89bb-3c798aa33c18",
   "Metadata": {
     "PluginName": "Moving Map (sample)",
-    "PluginReadableVersion": "1",
-    "PluginSemanticVersion": "1.0.0",
+    "PluginReadableVersion": "1.1",
+    "PluginSemanticVersion": "1.1.0",
     "OKBMinimumVersion": "1.13",
     "Author": "OpenKneeboard samples"
   },
   "Component": { "Path": "plugin.wasm" },
   "Permissions": {
     "UITab": true,
-    "SimDcsRead": true,
-    "StoragePluginDir": true
+    "SimDcsRead": true
   },
   "TabTypes": [
     {
@@ -79,15 +78,96 @@ Example:
       "ImplementationArgs": {
         "URI": "plugin://index.html",
         "InitialSize": { "Width": 1024, "Height": 1024 }
-      }
+      },
+      "Settings": [
+        {
+          "ID": "tileUrl",
+          "Name": "Tile server URL",
+          "Description": "An https: server on the internet. {z}, {x} and {y} are filled in. Leave empty for a plain grid.",
+          "Type": "Text",
+          "Default": ""
+        },
+        {
+          "ID": "zoom",
+          "Name": "Zoom when opened",
+          "Type": "Choice",
+          "Default": "50",
+          "Choices": [
+            { "Value": "25", "Name": "Close" },
+            { "Value": "50", "Name": "Medium" },
+            { "Value": "100", "Name": "Far" }
+          ]
+        },
+        {
+          "ID": "grid",
+          "Name": "Grid spacing",
+          "Type": "Choice",
+          "Default": "10000",
+          "Choices": [
+            { "Value": "5000", "Name": "5 km" },
+            { "Value": "10000", "Name": "10 km" },
+            { "Value": "20000", "Name": "20 km" },
+            { "Value": "50000", "Name": "50 km" }
+          ]
+        }
+      ]
     }
   ]
 }
 ```
 
-If a folder or zip holds both `v1.json` and `v2.json`, OpenKneeboard uses `v2.json`. `OKBMinimumVersion` works as in v1; the samples use `"1.13"`, which is the first version with `GetUnits()` (see [Units](#units)).
+`Settings` is described in [Settings](#settings).
+
+If a folder or zip holds both `v1.json` and `v2.json`, OpenKneeboard uses `v2.json`. `OKBMinimumVersion` works as in v1; the samples use `"1.13"`, which is the first version with `GetUnits()` (see [Units](#units)) and with [settings](#settings).
 
 A plugin without a component (`v1.json`, or `v2.json` with no `Component`) installs and behaves as before.
+
+### Settings
+
+*This requires OpenKneeboard v1.13 and above; set `OKBMinimumVersion` to at least `"1.13"`.*
+
+A tab type can declare settings. OpenKneeboard shows them on the app's page, in the order of the manifest, saves what the user picks, and gives the values to your page. This works with or without a `Component`. In `v2.json`, an entry in `TabTypes` may have:
+
+```ts
+"Settings" ?: [{
+    "ID": string,              // unique within the tab type
+    "Name": string,
+    "Description" ?: string,   // shown below the setting
+    "Type": "Text" | "Choice",
+    "Default": string,
+    "Choices" ?: [{ "Value": string, "Name": string }] // required for "Choice"
+}]
+```
+
+- At most 32 settings per tab type.
+- A text value has at most 2,048 characters. Longer text isn't saved.
+- The default of a `Choice` must be one of its values, and two choices can't have the same value.
+- Every value is a string, also if it's a number to you.
+- A plugin that breaks these rules can't be installed; the message names the setting.
+- Names and descriptions are shown as plain text, cut to 100 characters.
+
+Values belong to one app in one profile, so two apps of the same plugin can have different ones. OpenKneeboard saves only what differs from the default: if an update changes a default, users who never changed the setting get the new one. A saved value that no longer fits its setting is ignored, and the default is used.
+
+Pages read them with this API, which has types in `data/OpenKneeboard.d.ts`:
+
+```js
+let settings = null;
+
+// Subscribe first, so that a change during the wait isn't lost.
+OpenKneeboard.addEventListener("appSettingsChanged", (ev) => {
+  settings = ev.detail;
+});
+const initial = await OpenKneeboard.GetAppSettings();
+settings ??= initial; // { "tileUrl": "", "zoom": "50", "grid": "10000" }
+```
+
+- `GetAppSettings()` resolves to every setting the tab type declares, by ID, including those with their default value. It always returns the current values. Without `Settings` it's an empty object. In a page that isn't a plugin app it rejects with "This page is not a plugin app".
+- `appSettingsChanged` is sent to every open page of that app after a change, with the same object as its `detail`. Apps of the same plugin don't get each other's changes. The page isn't reloaded.
+- Pages can't change settings.
+- Only your own page can use this; see [Your own page](#your-own-page).
+- Back ends don't get them. If yours needs a value, send it in a message from the page.
+
+Treat text values as untrusted: the user can type anything. Show them with `textContent`, not `innerHTML`, and check a URL with `new URL()` before you use it. The moving map sample does that in `plugins/moving-map/web/tile-url.js`.
 
 ### Zip file names
 
@@ -118,7 +198,7 @@ Install and update behavior:
 - Installing stores the approval. A back end never runs with more than was approved.
 - An update that asks for the same or fewer permissions shows no extra section, and the stored approval narrows to what the update declares.
 - An update that asks for more permissions shows "This update also asks to:" with only the new lines.
-- If the approval is missing or too small, the tab shows an approval banner with "Approve...". Approving stores the declared permissions.
+- If the approval is missing or too small, the app shows an approval banner with "Approve...". Approving stores the declared permissions.
 
 ## The WIT contract
 
@@ -232,7 +312,7 @@ These are enforced for each plugin. They come from `rust/crates/okb-plugin-host/
 ## Failure handling and tab states
 
 - If a call runs over its budget, runs out of memory, panics, or fails to start, the plugin has faulted. It stops, and stays stopped for the rest of the mission, through profile switches and tab changes.
-- A faulted plugin's tab shows "Plugin stopped" with the fault text. It runs again after the user reloads the tab, or at the next mission.
+- A faulted plugin's app shows "Plugin stopped" with the fault text. It runs again after the user reloads the tab, or at the next mission.
 - If the queue is full, a page request is answered "busy". Once the plugin is stopping or stopped, requests are answered "plugin stopped".
 - Pages get `pluginBackendStopped` with a reason: `missionEnded`, `removed` (no longer scheduled, or restarted for a reload), `appExit` or `fault`.
 - A plugin that is not approved shows the approval banner and does not run.
@@ -259,6 +339,16 @@ OpenKneeboard.addEventListener("pluginBackendStopped", (ev) => {
 - `pluginBackendStarted` is sent when the start is queued. A plugin that fails to start sends it, then `pluginBackendStopped` with reason `fault`. A new or reloaded page gets it again if the back end is already running, and may get it twice if the back end starts at that moment.
 - Messages go only to pages of the same plugin.
 - A plugin without `UITab`, or without a component, has no `SendToPluginBackend`.
+
+### Your own page
+
+Settings and the back end are only for pages with the same origin (scheme, host and port) as the `URI` of your tab type. If your page goes to another site, that site gets neither: `GetAppSettings()` and `SendToPluginBackend()` reject with "This page is not the plugin's own", and `appSettingsChanged` and the `pluginBackend...` events aren't sent to it. They work again when your page is back; read the settings again on `pageshow`, as the browser may bring the page back without reloading it.
+
+`plugin://` pages of one plugin all have the same origin. If your `URI` is an `http:` or `https:` address that redirects to another origin, use the address where it ends up. A plugin with a back end needs a `URI` with a scheme, and it can't be a `data:` address.
+
+A page in a frame has no `OpenKneeboard` object, not even if it's your own. Pass what it needs with `postMessage()`.
+
+If the user drags out of the page and lets go there, the root element of your page still gets a `click`, at (-1, -1). Ignore it if you handle clicks there.
 
 ## DCS events
 
@@ -381,11 +471,11 @@ It needs the `NetHttp` permission with the host listed: `"NetHttp": { "Hosts": [
 
 ## The samples
 
-Three sample plugins live in `plugins/`. Each is a Rust back end with an HTML front end. They ask for exactly `UITab`, `SimDcsRead` and `StoragePluginDir`, need no `net.http`, and use no default tile server. They are not installed by default.
+Three sample plugins live in `plugins/`. Each is a Rust back end with an HTML front end. They ask for `UITab` and `SimDcsRead`, and those that save files also for `StoragePluginDir`. They need no `net.http`, and use no default tile server. They are not installed by default.
 
 | Sample | Source | Shows |
 |---|---|---|
-| Moving Map | `plugins/moving-map/` | Own ship, route and bullseye on a canvas, from `SelfData`, `Route` and `Bullseye`. Saves its settings. The tile backdrop is approximate: a fixed zoom of 10 that doesn't follow the scale. |
+| Moving Map | `plugins/moving-map/` | Own ship, route and bullseye on a canvas, from `SelfData`, `Route` and `Bullseye`. Has [settings](#settings) for the tile server, zoom and grid, and needs no storage of its own. Tiles are only loaded over `https:` from the internet: OpenKneeboard's browser doesn't let plugin pages reach this computer or the home network, and such a request never ends. The tile backdrop is approximate: a fixed zoom of 10 that doesn't follow the scale. |
 | Fuel Ladder | `plugins/fuel-ladder/` | Planned fuel per waypoint against the actual total, from `FuelState` and `Route`. Keeps its plan through tab switches. A plan isn't tied to an aircraft. |
 | Flight Log | `plugins/flight-log/` | Records each sortie's track and lists the sorties. A back-end restart in the middle of a mission starts a new sortie. |
 

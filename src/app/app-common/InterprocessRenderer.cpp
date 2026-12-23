@@ -332,9 +332,7 @@ task<void> InterprocessRenderer::RenderNow() noexcept {
   const auto renderInfos = mKneeboard->GetViewRenderInfo();
   const auto layerCount = renderInfos.size();
 
-  // layerCount == 0 'should' be impossible as it's not meant to be possible to
-  // disable the non-VR view for view 1, however a bug in v1.10.0 and v1.10.2
-  // could lead to view 1 being fully disabled
+  // There are no layers if there are no kneeboards, or all of them are hidden
   if (layerCount == 0 || !mVisible) {
     if (layerCount == 0) {
       TraceLoggingWriteTagged(activity, "NoLayers");

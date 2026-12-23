@@ -347,12 +347,15 @@ task<void> PDFFilePageSource::Reload() try {
 
     mDoodles->Clear();
 
-    const auto lock = wrap_lock(std::unique_lock {mMutex});
+    {
+      const auto lock = wrap_lock(std::unique_lock {mMutex});
 
-    mDocumentResources = DocumentResources::Create(
-      mDocumentResources->mPath, std::move(mDocumentResources->mWatcher));
+      mDocumentResources = DocumentResources::Create(
+        mDocumentResources->mPath, std::move(mDocumentResources->mWatcher));
+    }
 
     if (!std::filesystem::is_regular_file(mDocumentResources->mPath)) {
+      evContentChangedEvent.Emit();
       co_return;
     }
 

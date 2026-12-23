@@ -15,6 +15,7 @@
 #include <OpenKneeboard/json.hpp>
 
 #include <optional>
+#include <vector>
 
 namespace OpenKneeboard {
 class D2DErrorRenderer;
@@ -25,6 +26,9 @@ class PluginTab final : public TabBase,
  public:
   struct Settings {
     std::string mPluginTabTypeID;
+    /// What differs from the manifest's defaults. Kept as it is, also without
+    /// the plugin; see `SetPluginSetting()`.
+    nlohmann::json mAppSettings;
 
     bool operator==(const Settings&) const noexcept = default;
   };
@@ -46,6 +50,12 @@ class PluginTab final : public TabBase,
   task<void> RenderPage(RenderContext, PageID, PixelRect rect) override;
 
   std::string GetPluginTabTypeID() const noexcept;
+  /// In the order of the manifest; empty without the plugin.
+  std::vector<Plugin::TabType::Setting> GetDeclaredAppSettings() const;
+  /// Every setting the plugin declares for this app; empty without the plugin.
+  nlohmann::json GetAppSettings() const;
+  /// Ignores invalid values.
+  void SetAppSetting(std::string_view id, nlohmann::json value);
   bool IsPluginMissing() const noexcept {
     return mState == State::PluginNotFound;
   }
@@ -82,6 +92,7 @@ class PluginTab final : public TabBase,
   std::shared_ptr<IPageSource> mDelegate;
 
   std::optional<Plugin::TabType> mTabType;
+  uint64_t mLoadCount {};
 
   // Set only for a loaded plugin with a component (not `v1.json`).
   std::string mPluginID;

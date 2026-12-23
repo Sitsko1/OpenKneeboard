@@ -41,12 +41,28 @@ add_executable(
   PluginMission_test.cpp
   PluginRuntime_test.cpp
   PluginSchedule_test.cpp
+  PluginSettings_test.cpp
   VRSettings_test.cpp
+  ViewsSettings_test.cpp
+  SettingsFile_test.cpp
+  KneeboardApps_test.cpp
+  KneeboardLayout_test.cpp
+  KneeboardText_test.cpp
+  KneeboardsUndo_test.cpp
+  MouseEmulation_test.cpp
   OpenXRLayerRegistry_test.cpp
   SpirvBlobs_test.cpp
+  TabBase_test.cpp
+  TextSize_test.cpp
   # ponytail: compiled directly rather than linking OpenKneeboard-App-Common,
   # which drags in the Windows App SDK, CEF, and more.
   ../app/app-common/AppSettings.cpp
+  ../app/app-common/KneeboardApps.cpp
+  ../app/app-common/KneeboardLayout.cpp
+  ../app/app-common/KneeboardText.cpp
+  ../app/app-common/KneeboardsUndo.cpp
+  ../app/app-common/MouseEmulation.cpp
+  ../app/app-common/NewInstallation.cpp
   ../app/app-common/Plugin.cpp
   ../app/app-common/PluginApproval.cpp
   ../app/app-common/PluginBackendReply.cpp
@@ -54,13 +70,21 @@ add_executable(
   ../app/app-common/PluginInstallText.cpp
   ../app/app-common/PluginMission.cpp
   ../app/app-common/PluginSchedule.cpp
+  ../app/app-common/PluginSettings.cpp
+  ../app/app-common/ProcessShutdownBlock.cpp
+  ../app/app-common/SettingsFile.cpp
+  ../app/app-common/PageSource/IPageSource.cpp
+  ../app/app-common/Tab/TabBase.cpp
   ../app/app-common/UnitsSettings.cpp
   ../app/app-common/VRSettings.cpp
+  ../app/app-common/ViewsSettings.cpp
 )
 target_include_directories(
   OpenKneeboard-Tests
   PRIVATE
   ../app/app-common/include
+  ../app/app-common/PageSource/include
+  ../app/app-common/Tab/include
   ../../rust/crates/okb-ffi/include
 )
 target_compile_definitions(
@@ -83,10 +107,12 @@ target_link_libraries(
   PRIVATE
   GTest::gtest
   GTest::gtest_main
+  OpenKneeboard-Events
   OpenKneeboard-Geometry2D
   OpenKneeboard-RayIntersectsRect
   OpenKneeboard-SHM
   OpenKneeboard-SpriteAtlas
+  OpenKneeboard-ThreadGuard
   OpenKneeboard-VRKneeboard
   OpenKneeboard-config
   OpenKneeboard-json

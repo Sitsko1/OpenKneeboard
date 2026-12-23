@@ -1,0 +1,34 @@
+namespace OpenKneeboardApp
+{
+    [default_interface]
+    runtimeclass AppsPage: Microsoft.UI.Xaml.Controls.Page
+    {
+        AppsPage();
+    }
+
+    // A row of AppsPage or KneeboardPage. Its string is what screen readers say.
+    [default_interface]
+    runtimeclass AppUIData: Windows.Foundation.IStringable,
+                            Microsoft.UI.Xaml.Data.INotifyPropertyChanged
+    {
+        AppUIData();
+        UInt64 InstanceID { get; };
+        String Glyph { get; };
+        String Name { get; };
+        String Type { get; };
+        String Kneeboards { get; };
+        // Empty unless it's a plugin that runs
+        String Status { get; };
+        // Empty unless something is wrong
+        String Problem { get; };
+        // What fixes the problem; empty if nothing on this page does
+        String FixLabel { get; };
+        String FixAccessibleName { get; };
+        // Opens the page where it's assigned; empty if FixLabel isn't
+        String AssignLabel { get; };
+        // Only on KneeboardPage: whether that kneeboard has it right now
+        Boolean CanShow { get; };
+        static Microsoft.UI.Xaml.Visibility VisibleIfText(String value);
+        static String ActionName(String action, String name);
+    }
+}

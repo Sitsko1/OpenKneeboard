@@ -23,6 +23,8 @@
 
 #include <dinput.h>
 
+#include <winrt/Microsoft.UI.Xaml.Automation.h>
+
 #include <microsoft.ui.xaml.window.h>
 
 #include <shobjidl.h>
@@ -34,14 +36,15 @@ InputBindingsControl::InputBindingsControl() noexcept {
 }
 
 void InputBindingsControl::PopulateUI() {
-  AppendUIRow(UserAction::PREVIOUS_TAB, _(L"Previous tab"));
-  AppendUIRow(UserAction::NEXT_TAB, _(L"Next tab"));
+  AppendUIRow(UserAction::PREVIOUS_TAB, _(L"Previous app"));
+  AppendUIRow(UserAction::NEXT_TAB, _(L"Next app"));
 
   AppendUIRow(UserAction::PREVIOUS_PAGE, _(L"Previous page"));
   AppendUIRow(UserAction::NEXT_PAGE, _(L"Next page"));
 
-  AppendUIRow(UserAction::RECENTER_VR, _(L"Recenter VR"));
-  AppendUIRow(UserAction::SWAP_FIRST_TWO_VIEWS, _(L"Swap first two views"));
+  AppendUIRow(UserAction::RECENTER_VR, _(L"Recenter"));
+  AppendUIRow(
+    UserAction::SWAP_FIRST_TWO_VIEWS, _(L"Swap first two kneeboards"));
 
   AppendUIRow(UserAction::TOGGLE_VISIBILITY, _(L"Show/hide"));
   AppendUIRow(UserAction::TOGGLE_FORCE_ZOOM, _(L"Toggle forced VR zoom"));
@@ -89,10 +92,14 @@ void InputBindingsControl::AppendUIRow(
 
   Button bindButton;
   bindButton.Content(box_value(_(L"Bind")));
+  Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(
+    bindButton, std::format(_(L"Bind {}"), label));
   AddToGrid(bindButton, 2);
 
   Button clearButton;
   clearButton.Content(box_value(_(L"Clear Binding")));
+  Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(
+    clearButton, std::format(_(L"Clear binding of {}"), label));
   AddToGrid(clearButton, 3);
 
   bindButton.Click([=](auto&, auto&) { this->PromptForBinding(action); });

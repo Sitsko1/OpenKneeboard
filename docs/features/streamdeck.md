@@ -5,7 +5,7 @@ parent: Features
 
 # Elgato StreamDeck
 
-A StreamDeck can be used for basic control, e.g. selectinging pages and tabs, or showing and hiding the kneeboard. There are two ways to do this:
+A StreamDeck can be used for basic control, e.g. selecting pages and apps, or showing and hiding the kneeboard. There are two ways to do this:
 
 ## HotKeys
 

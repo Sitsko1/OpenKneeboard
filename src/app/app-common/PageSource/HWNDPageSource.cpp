@@ -34,6 +34,7 @@
 #include <Windows.Graphics.DirectX.Direct3D11.interop.h>
 
 #include <mutex>
+#include <utility>
 
 #include <dwmapi.h>
 #include <wow64apiset.h>
@@ -363,9 +364,20 @@ void HWNDPageSource::PostCursorEvent(
     return;
   }
 
-  // The event point should already be scaled to native content size
-  const auto [target, point] = RecursivelyResolveWindowAndPoint(
-    mInputWindow, {std::lround(ev.mX), std::lround(ev.mY)});
+  const auto events = mMouseEmulation.Next(ev);
+  if (events.empty()) {
+    return;
+  }
+  using Kind = MouseEmulation::Event::Kind;
+
+  // The event point should already be scaled to native content size. All events
+  // are for the same point; outside, that's the last one inside, or releasing a
+  // button could click something else.
+  if (events.back().mKind != Kind::Leave) {
+    mLastCursorPoint = {events.back().mX, events.back().mY};
+  }
+  const auto [target, point] =
+    RecursivelyResolveWindowAndPoint(mInputWindow, mLastCursorPoint);
   if (!target) {
     return;
   }
@@ -375,46 +387,40 @@ void HWNDPageSource::PostCursorEvent(
   // and MapWindowPoints() - on the other hand, doing that doesn't
   // seem to fix anything, but breaks Chrome
 
-  WPARAM wParam {};
-  if (ev.HavePrimaryButton()) {
-    wParam |= MK_LBUTTON;
-  }
-  if (ev.HaveSecondaryButton()) {
-    wParam |= MK_RBUTTON;
-  }
-  using Mask = CursorEvent::MouseButtonsMask;
-  if (ev.HaveMouseData(Mask::Middle)) {
-    wParam |= MK_MBUTTON;
-  }
-
+  using Button = MouseEmulation::Button;
   // TODO: XButton1, XButton2
-
-  const scope_exit updateEvent {[this, &ev] { mLastCursorEvent = ev; }};
-
-  const auto leftDown =
-    ev.HavePrimaryButton() && !mLastCursorEvent.HavePrimaryButton();
-  const auto leftUp =
-    mLastCursorEvent.HavePrimaryButton() && !ev.HavePrimaryButton();
-  const auto rightDown =
-    ev.HaveSecondaryButton() && !mLastCursorEvent.HaveSecondaryButton();
-  const auto rightUp =
-    mLastCursorEvent.HaveSecondaryButton() && !ev.HaveSecondaryButton();
-  const auto middleDown = ev.HaveMouseData(Mask::Middle)
-    && !mLastCursorEvent.HaveMouseData(Mask::Middle);
-  const auto middleUp = mLastCursorEvent.HaveMouseData(Mask::Middle)
-    && !ev.HaveMouseData(Mask::Middle);
+  const auto getWParam = [](const MouseEmulation::Event& it) {
+    WPARAM ret {};
+    if (it.mHeld & std::to_underlying(Button::Left)) {
+      ret |= MK_LBUTTON;
+    }
+    if (it.mHeld & std::to_underlying(Button::Right)) {
+      ret |= MK_RBUTTON;
+    }
+    if (it.mHeld & std::to_underlying(Button::Middle)) {
+      ret |= MK_MBUTTON;
+    }
+    return ret;
+  };
+  const auto getButtonMessage = [](const MouseEmulation::Event& it) -> UINT {
+    const auto isDown = it.mKind == Kind::Down;
+    switch (it.mButton) {
+      case Button::Left:
+        return isDown ? WM_LBUTTONDOWN : WM_LBUTTONUP;
+      case Button::Right:
+        return isDown ? WM_RBUTTONDOWN : WM_RBUTTONUP;
+      default:
+        return isDown ? WM_MBUTTONDOWN : WM_MBUTTONUP;
+    }
+  };
 
   const LPARAM lParam = MAKELPARAM(point.x, point.y);
 
-  if (ev.mTouchState == CursorTouchState::NotNearSurface) {
-    if (leftUp) {
-      PostMessage(target, WM_LBUTTONUP, wParam, lParam);
-    }
-    if (rightUp) {
-      PostMessage(target, WM_RBUTTONUP, wParam, lParam);
-    }
-    if (middleUp) {
-      PostMessage(target, WM_MBUTTONUP, wParam, lParam);
+  if (events.back().mKind == Kind::Leave) {
+    for (const auto& it: events) {
+      if (it.mKind == Kind::Up) {
+        PostMessage(target, getButtonMessage(it), getWParam(it), lParam);
+      }
     }
     PostMessage(target, WM_MOUSELEAVE, 0, 0);
     return;
@@ -433,37 +439,29 @@ void HWNDPageSource::PostCursorEvent(
       0);
   });
 
-  const auto moveOnly =
-    (ev.mButtons == mLastCursorEvent.mButtons) && !ev.mWheelDeltaY;
-  if (moveOnly) {
-    SendMessageW(target, WM_MOUSEMOVE, wParam, lParam);
-    return;
-  }
-
-  if (leftDown) {
-    SendMessageW(target, WM_LBUTTONDOWN, wParam, lParam);
-  } else if (leftUp) {
-    SendMessageW(target, WM_LBUTTONUP, wParam, lParam);
-  }
-  if (rightDown) {
-    SendMessageW(target, WM_RBUTTONDOWN, wParam, lParam);
-  } else if (rightUp) {
-    SendMessageW(target, WM_RBUTTONUP, wParam, lParam);
-  }
-  if (middleDown) {
-    SendMessageW(target, WM_MBUTTONDOWN, wParam, lParam);
-  } else if (middleUp) {
-    SendMessageW(target, WM_MBUTTONUP, wParam, lParam);
-  }
-
-  if (ev.mWheelDeltaY) {
-    POINT screenPoint = point;
-    ClientToScreen(target, &screenPoint);
-    SendMessageW(
-      target,
-      WM_MOUSEWHEEL,
-      MAKEWPARAM(LOWORD(wParam), std::bit_cast<WORD>(ev.mWheelDeltaY)),
-      MAKELPARAM(screenPoint.x, screenPoint.y));
+  for (const auto& it: events) {
+    const auto wParam = getWParam(it);
+    switch (it.mKind) {
+      case Kind::Move:
+        SendMessageW(target, WM_MOUSEMOVE, wParam, lParam);
+        break;
+      case Kind::Down:
+      case Kind::Up:
+        SendMessageW(target, getButtonMessage(it), wParam, lParam);
+        break;
+      case Kind::Wheel: {
+        POINT screenPoint = point;
+        ClientToScreen(target, &screenPoint);
+        SendMessageW(
+          target,
+          WM_MOUSEWHEEL,
+          MAKEWPARAM(LOWORD(wParam), std::bit_cast<WORD>(it.mWheelDeltaY)),
+          MAKELPARAM(screenPoint.x, screenPoint.y));
+        break;
+      }
+      case Kind::Leave:
+        std::unreachable();
+    }
   }
 }
 

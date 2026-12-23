@@ -34,8 +34,8 @@ FilesystemWatcher::FilesystemWatcher(const std::filesystem::path& path)
     FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME
       | FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_SIZE);
   if (handle == INVALID_HANDLE_VALUE) {
-    dprint("Invalid handle: {}", GetLastError());
-    OPENKNEEBOARD_BREAK;
+    // e.g. the folder is missing too
+    dprint("Can't watch '{}': {}", watchedPath, GetLastError());
     return;
   }
   mHandle.reset(handle);
@@ -44,21 +44,51 @@ FilesystemWatcher::FilesystemWatcher(const std::filesystem::path& path)
 OpenKneeboard::fire_and_forget FilesystemWatcher::final_release(
   std::unique_ptr<FilesystemWatcher> self) {
   self->mStop.request_stop();
-  co_await std::move(self->mImpl).value();
+  if (self->mImpl) {
+    co_await std::move(*self->mImpl);
+  }
 }
 
 FilesystemWatcher::~FilesystemWatcher() = default;
 
 void FilesystemWatcher::Initialize() {
-  mLastWriteTime = std::filesystem::last_write_time(mPath);
+  if (!mHandle) {
+    return;
+  }
+  // The file may be missing; we're then waiting for it
+  std::error_code ec;
+  const auto time = std::filesystem::last_write_time(mPath, ec);
   mImpl = this->Run();
+  if (ec) {
+    return;
+  }
+  if (
+    std::filesystem::is_regular_file(mPath, ec)
+    && !Win32::CreateFile(
+      mPath.c_str(),
+      GENERIC_READ,
+      FILE_SHARE_READ,
+      nullptr,
+      OPEN_EXISTING,
+      FILE_ATTRIBUTE_NORMAL,
+      NULL)
+    && GetLastError() == ERROR_SHARING_VIOLATION) {
+    // Releasing a file isn't a change to it: wait until it can be read
+    this->OnContentsChanged();
+    return;
+  }
+  mLastWriteTime = time;
 }
 
 task<void> FilesystemWatcher::Run() {
   auto handle = mHandle.get();
   auto stop = mStop.get_token();
   while (!stop.stop_requested()) {
-    winrt::check_bool(FindNextChangeNotification(handle));
+    if (!FindNextChangeNotification(handle)) {
+      // The watched folder was deleted
+      dprint("Stopped watching '{}': {}", mPath, GetLastError());
+      co_return;
+    }
     if (!co_await resume_on_signal(handle, stop)) {
       co_return;
     }
@@ -72,9 +102,15 @@ OpenKneeboard::fire_and_forget FilesystemWatcher::OnContentsChanged() {
   const auto weak = weak_from_this();
 
   try {
+    const auto exists = std::filesystem::exists(mPath);
+    // Moving a file back doesn't change its time, so forget it. Once it's gone,
+    // other changes in its folder are none of our business
     if (
-      (!std::filesystem::exists(mPath))
-      || std::filesystem::is_directory(mPath)) {
+      (!exists)
+      && std::exchange(mLastWriteTime, {}) == decltype(mLastWriteTime) {}) {
+      co_return;
+    }
+    if ((!exists) || std::filesystem::is_directory(mPath)) {
       this->evFilesystemModifiedEvent.EnqueueForContext(mOwnerThread, mPath);
       co_return;
     }
@@ -95,7 +131,12 @@ OpenKneeboard::fire_and_forget FilesystemWatcher::OnContentsChanged() {
   static_assert(tickDelta == std::chrono::nanoseconds(100));
 
   mSettling = true;
-  const scope_exit settled([this]() { mSettling = false; });
+  // The last owner can let go while we wait
+  const scope_exit settled([this, weak]() {
+    if (const auto self = weak.lock()) {
+      mSettling = false;
+    }
+  });
 
   while (true) {
     auto self = weak.lock();
@@ -113,6 +154,7 @@ OpenKneeboard::fire_and_forget FilesystemWatcher::OnContentsChanged() {
         mPath,
         static_cast<uint32_t>(e.code().value()),
         e.what());
+      mLastWriteTime = {};
       this->evFilesystemModifiedEvent.EnqueueForContext(mOwnerThread, mPath);
       co_return;
     }

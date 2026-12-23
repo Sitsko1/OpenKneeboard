@@ -12,6 +12,8 @@
 
 #include <OpenKneeboard/utf8.hpp>
 
+#include <algorithm>
+#include <cwctype>
 #include <format>
 
 using namespace OpenKneeboard;
@@ -20,7 +22,11 @@ namespace winrt::OpenKneeboardApp::implementation {
 
 RenameTabDialog::RenameTabDialog() {
   InitializeComponent();
-  mPrompt = _(L"What would you like to rename this tab to?");
+  // It would have nothing to show in lists
+  TitleTextBox().TextChanged([this](auto&&, auto&&) {
+    this->IsPrimaryButtonEnabled(
+      !std::ranges::all_of(TitleTextBox().Text(), iswspace));
+  });
 }
 
 RenameTabDialog::~RenameTabDialog() = default;

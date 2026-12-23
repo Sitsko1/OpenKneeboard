@@ -15,7 +15,7 @@ namespace OpenKneeboard {
 ReloadTabAction::ReloadTabAction(
   KneeboardState* kbs,
   const std::shared_ptr<TabView>& tab)
-  : ToolbarAction({}, _("This tab")),
+  : ToolbarAction({}, _("This app")),
     mMode(Mode::ThisTab),
     mKneeboardState(kbs),
     mTabView(tab) {
@@ -25,7 +25,7 @@ ReloadTabAction::ReloadTabAction(
 }
 
 ReloadTabAction::ReloadTabAction(KneeboardState* kbs, AllTabs_t)
-  : ToolbarAction({}, _("All tabs")),
+  : ToolbarAction({}, _("All apps")),
     mMode(Mode::AllTabs),
     mKneeboardState(kbs) {}
 
@@ -53,7 +53,7 @@ task<void> ReloadTabAction::Execute() {
 
 std::string_view ReloadTabAction::GetConfirmationTitle() const {
   if (mMode == Mode::ThisTab) {
-    return _("Reload this tab?");
+    return _("Reload this app?");
   }
   return _("Reload OpenKneeboard?");
 }
@@ -66,9 +66,9 @@ std::string_view ReloadTabAction::GetConfirmationDescription() const {
 
 std::string_view ReloadTabAction::GetConfirmButtonLabel() const {
   if (mMode == Mode::ThisTab) {
-    return _("Reload this tab");
+    return _("Reload this app");
   }
-  return _("Reload every tab");
+  return _("Reload every app");
 }
 
 std::string_view ReloadTabAction::GetCancelButtonLabel() const {

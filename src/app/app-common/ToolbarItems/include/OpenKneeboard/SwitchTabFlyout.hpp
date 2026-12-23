@@ -12,12 +12,11 @@
 
 namespace OpenKneeboard {
 
-class KneeboardState;
 class KneeboardView;
 
 class SwitchTabFlyout final : public IToolbarFlyout, public EventReceiver {
  public:
-  SwitchTabFlyout(KneeboardState*, const std::shared_ptr<KneeboardView>&);
+  SwitchTabFlyout(const std::shared_ptr<KneeboardView>&);
   ~SwitchTabFlyout();
 
   std::string_view GetGlyph() const override;
@@ -30,7 +29,6 @@ class SwitchTabFlyout final : public IToolbarFlyout, public EventReceiver {
   SwitchTabFlyout() = delete;
 
  private:
-  KneeboardState* mKneeboardState {nullptr};
   std::weak_ptr<KneeboardView> mKneeboardView;
 };
 

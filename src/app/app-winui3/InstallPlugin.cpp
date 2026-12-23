@@ -10,18 +10,22 @@
 #include "InstallPlugin.h"
 // clang-format on
 
+#include "FilePicker.h"
 #include "Globals.h"
+#include "PluginActions.h"
 
 #include <OpenKneeboard/AppSettings.hpp>
 #include <OpenKneeboard/Elevation.hpp>
 #include <OpenKneeboard/Filesystem.hpp>
 #include <OpenKneeboard/KneeboardState.hpp>
+#include <OpenKneeboard/KneeboardText.hpp>
 #include <OpenKneeboard/LaunchURI.hpp>
 #include <OpenKneeboard/Plugin.hpp>
 #include <OpenKneeboard/PluginApproval.hpp>
 #include <OpenKneeboard/PluginComponentValidate.hpp>
 #include <OpenKneeboard/PluginInstallText.hpp>
 #include <OpenKneeboard/PluginRuntime.hpp>
+#include <OpenKneeboard/PluginSettings.hpp>
 #include <OpenKneeboard/PluginStore.hpp>
 #include <OpenKneeboard/PluginTab.hpp>
 #include <OpenKneeboard/TabsList.hpp>
@@ -343,7 +347,7 @@ static task<void> InstallPlugin(
   const auto displayAuthor = PluginDisplayText(plugin.mMetadata.mAuthor);
   if (plugin.mTabTypes.empty()) {
     co_await ShowPluginInstallationError(
-      xamlRoot, path, "It contains no tab types, so does nothing");
+      xamlRoot, path, _("It contains no apps, so does nothing"));
     co_return;
   }
 
@@ -369,6 +373,10 @@ static task<void> InstallPlugin(
           tabIdPrefix);
         co_return;
       }
+    }
+    if (const auto error = ValidatePluginSettings(tab)) {
+      co_await ShowPluginInstallationError(xamlRoot, path, *error);
+      co_return;
     }
   }
 
@@ -438,7 +446,7 @@ static task<void> InstallPlugin(
             _("Plugin '{}' v{} is already installed."),
             displayName,
             displayVersion))));
-      dialog.PrimaryButtonText(_(L"Tab Settings"));
+      dialog.PrimaryButtonText(_(L"Go to Apps"));
       dialog.CloseButtonText(_(L"OK"));
       dialog.DefaultButton(ContentDialogButton::Close);
 
@@ -481,9 +489,8 @@ static task<void> InstallPlugin(
       dialog.XamlRoot(xamlRoot);
       dialog.Title(winrt::box_value(to_hstring(_(L"Update Plugin?"))));
       auto text = std::format(
-        _("Do you want to update the plugin '{}' to version {}? Any tabs "
-          "from "
-          "this plugin will be reloaded."),
+        _("Do you want to update the plugin '{}' to version {}? Any apps "
+          "from this plugin will be reloaded."),
         displayName,
         displayVersion);
       if (plugin.HasComponent() && !PermissionLines(newPermissions).empty()) {
@@ -628,7 +635,7 @@ static task<void> InstallPlugin(
       winrt::box_value(to_hstring(
         std::format(
           _("'{}' has been updated to v{}"), displayName, displayVersion))));
-    dialog.PrimaryButtonText(_(L"Tab Settings"));
+    dialog.PrimaryButtonText(_(L"Go to Apps"));
     dialog.CloseButtonText(_(L"OK"));
     dialog.DefaultButton(ContentDialogButton::Close);
 
@@ -640,6 +647,41 @@ static task<void> InstallPlugin(
     co_return;
   }
   OPENKNEEBOARD_ASSERT(action == PluginInstallAction::Install);
+
+  if (
+    const auto removed = GetRemovedPluginApps(
+      kneeboard->GetKneeboards().mApps,
+      plugin.mTabTypes | std::views::transform(&Plugin::TabType::mID)
+        | std::ranges::to<std::vector>());
+    !removed.empty()) {
+    const auto names = removed | std::views::transform(&GetSavedAppTitle)
+      | std::ranges::to<std::vector>();
+    TextBlock text;
+    text.TextWrapping(TextWrapping::Wrap);
+    text.Text(to_hstring(RestorePluginAppsText(displayName, names)));
+    ContentDialog dialog;
+    dialog.XamlRoot(xamlRoot);
+    dialog.Title(winrt::box_value(to_hstring(_(L"Plugin Installed"))));
+    dialog.Content(text);
+    dialog.PrimaryButtonText(
+      to_hstring(std::format(_("Restore {}"), JoinNames(names))));
+    dialog.CloseButtonText(_(L"Close"));
+    dialog.DefaultButton(ContentDialogButton::Primary);
+    const auto profile = kneeboard->GetProfileSettings().mActiveProfile;
+    if (co_await dialog.ShowAsync() != ContentDialogResult::Primary) {
+      co_return;
+    }
+    const auto restored = co_await RestoreApps(
+      xamlRoot,
+      kneeboard,
+      removed | std::views::transform(&GetSavedAppID)
+        | std::ranges::to<std::vector>(),
+      profile);
+    if (kneeboard->GetProfileSettings().mActiveProfile == profile) {
+      co_await OfferToAssignPluginApps(kneeboard, restored);
+    }
+    co_return;
+  }
 
   {
     ContentDialog dialog;
@@ -656,7 +698,7 @@ static task<void> InstallPlugin(
     layout.Children().Append(caption);
     caption.Text(to_hstring(
       std::format(
-        _("The plugin '{}' is now installed; would you like to add tabs from "
+        _("The plugin '{}' is now installed; would you like to add apps from "
           "this plugin?"),
         displayName)));
     caption.TextWrapping(TextWrapping::WrapWholeWords);
@@ -671,7 +713,7 @@ static task<void> InstallPlugin(
 
       checkBox.IsChecked(true);
       checkBox.Content(
-        box_value(to_hstring(std::format(_("Add a '{}' tab"), tabType.mName))));
+        box_value(to_hstring(std::format(_("Add {}"), tabType.mName))));
       checkBox.Checked([&tabsToAppend, id = tabType.mID, dialog](auto&&...) {
         tabsToAppend.push_back(id);
         dialog.IsPrimaryButtonEnabled(!tabsToAppend.empty());
@@ -685,19 +727,19 @@ static task<void> InstallPlugin(
       });
     }
 
-    dialog.PrimaryButtonText(_(L"Add tabs"));
+    dialog.PrimaryButtonText(_(L"Add apps"));
     dialog.CloseButtonText(_(L"Close"));
     dialog.DefaultButton(ContentDialogButton::Primary);
 
+    const auto profile = kneeboard->GetProfileSettings().mActiveProfile;
     const auto result = co_await dialog.ShowAsync();
     if (result != ContentDialogResult::Primary) {
       co_return;
     }
 
-    auto tabsStore = kneeboard->GetTabsList();
-    auto tabs = tabsStore->GetTabs();
+    std::vector<std::shared_ptr<ITab>> added;
     for (const auto& id: tabsToAppend) {
-      tabs.push_back(
+      added.push_back(
         co_await PluginTab::Create(
           kneeboard->GetDXResources(),
           kneeboard.get(),
@@ -705,8 +747,42 @@ static task<void> InstallPlugin(
           std::ranges::find(plugin.mTabTypes, id, &Plugin::TabType::mID)->mName,
           {.mPluginTabTypeID = id}));
     }
+    // A bound button can switch profile while the dialog is open
+    if (kneeboard->GetProfileSettings().mActiveProfile != profile) {
+      for (const auto& tab: added) {
+        co_await DiscardApp(tab);
+      }
+      co_await ShowSomethingChanged(xamlRoot, _("Nothing was added"));
+      co_return;
+    }
+    auto tabsStore = kneeboard->GetTabsList();
+    auto tabs = tabsStore->GetTabs();
+    tabs.append_range(added);
     co_await tabsStore->SetTabs(tabs);
+    co_await OfferToAssignPluginApps(
+      kneeboard,
+      added | std::views::transform(&ITab::GetPersistentID)
+        | std::ranges::to<std::vector>());
   }
+}
+
+task<void> PickAndInstallPlugin(
+  audited_weak_ptr<KneeboardState> kneeboard,
+  XamlRoot xamlRoot) {
+  constexpr winrt::guid thisCall {
+    0x6f2c1a4e,
+    0x0d3b,
+    0x4c8e,
+    {0x9a, 0x51, 0x2e, 0x7f, 0x43, 0xb8, 0x16, 0xd2}};
+  FilePicker picker(gMainWindow);
+  picker.SettingsIdentifier(thisCall);
+  picker.SuggestedStartLocation(FOLDERID_Downloads);
+  picker.AppendFileType(_(L"OpenKneeboard plugin"), {L".OpenKneeboardPlugin"});
+  const auto path = picker.PickSingleFile();
+  if (!path) {
+    co_return;
+  }
+  co_await InstallPluginFromPath(kneeboard, xamlRoot, *path);
 }
 
 task<void> InstallPluginFromPath(

@@ -20,7 +20,6 @@
 #include <OpenKneeboard/RuntimeFiles.hpp>
 #include <OpenKneeboard/TroubleshootingStore.hpp>
 #include <OpenKneeboard/VRSettings.hpp>
-#include <OpenKneeboard/ViewsSettings.hpp>
 #include <OpenKneeboard/Win32.hpp>
 
 #include <OpenKneeboard/config.hpp>
@@ -67,21 +66,6 @@ OpenKneeboard::fire_and_forget AdvancedSettingsPage::Bookmarks(
     winrt::Microsoft::UI::Xaml::Data::PropertyChangedEventArgs(L"Bookmarks"));
 }
 
-uint8_t AdvancedSettingsPage::AppWindowViewMode() const noexcept {
-  return static_cast<uint8_t>(mKneeboard->GetViewsSettings().mAppWindowMode);
-}
-
-OpenKneeboard::fire_and_forget AdvancedSettingsPage::AppWindowViewMode(
-  uint8_t rawValue) noexcept {
-  const auto value = static_cast<OpenKneeboard::AppWindowViewMode>(rawValue);
-  auto views = mKneeboard->GetViewsSettings();
-  if (views.mAppWindowMode == value) {
-    co_return;
-  }
-  views.mAppWindowMode = value;
-  co_await mKneeboard->SetViewsSettings(views);
-}
-
 bool AdvancedSettingsPage::EnableMouseButtonBindings() const noexcept {
   return mKneeboard->GetDirectInputSettings().mEnableMouseButtonBindings;
 }
@@ -116,17 +100,6 @@ OpenKneeboard::fire_and_forget AdvancedSettingsPage::MultipleProfiles(
     *this,
     winrt::Microsoft::UI::Xaml::Data::PropertyChangedEventArgs(
       L"MultipleProfiles"));
-}
-
-bool AdvancedSettingsPage::GazeInputFocus() const noexcept {
-  return mKneeboard->GetVRSettings().mEnableGazeInputFocus;
-}
-
-OpenKneeboard::fire_and_forget AdvancedSettingsPage::GazeInputFocus(
-  bool enabled) noexcept {
-  auto vrc = mKneeboard->GetVRSettings();
-  vrc.mEnableGazeInputFocus = enabled;
-  co_await mKneeboard->SetVRSettings(vrc);
 }
 
 bool AdvancedSettingsPage::LoopPages() const noexcept {

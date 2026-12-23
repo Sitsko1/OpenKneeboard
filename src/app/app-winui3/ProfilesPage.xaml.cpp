@@ -137,8 +137,7 @@ OpenKneeboard::fire_and_forget ProfilesPage::RemoveProfile(
   // Actually erase the settings
   const auto parentSettings = Settings::Load(
     profileSettings.mDefaultProfile, profileSettings.mDefaultProfile);
-  parentSettings.Save(
-    profileSettings.mDefaultProfile, profileSettings.mActiveProfile);
+  parentSettings.Save(profileSettings.mDefaultProfile, id);
   // ... and remove from the list
   profileSettings.mProfiles.erase(
     std::ranges::find(profileSettings.mProfiles, id, &Profile::mGuid));

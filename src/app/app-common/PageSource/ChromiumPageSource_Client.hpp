@@ -7,6 +7,7 @@
 #pragma once
 
 #include <OpenKneeboard/ChromiumPageSource.hpp>
+#include <OpenKneeboard/MouseEmulation.hpp>
 
 #include <optional>
 
@@ -22,6 +23,7 @@ struct ExperimentalFeature {
 };
 
 class ChromiumPageSource::Client final : public CefClient,
+                                         public CefContextMenuHandler,
                                          public CefLifeSpanHandler,
                                          public CefDisplayHandler,
                                          public CefRequestHandler,
@@ -50,6 +52,7 @@ class ChromiumPageSource::Client final : public CefClient,
 
   static nlohmann::json GetSupportedExperimentalFeatures();
 
+  CefRefPtr<CefContextMenuHandler> GetContextMenuHandler() override;
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override;
   CefRefPtr<CefRenderHandler> GetRenderHandler() override;
   CefRefPtr<CefDisplayHandler> GetDisplayHandler() override;
@@ -99,6 +102,12 @@ class ChromiumPageSource::Client final : public CefClient,
     CefRefPtr<CefDictionaryValue>& extra_info,
     bool* no_javascript_access) override;
 
+  void OnBeforeContextMenu(
+    CefRefPtr<CefBrowser>,
+    CefRefPtr<CefFrame>,
+    CefRefPtr<CefContextMenuParams>,
+    CefRefPtr<CefMenuModel>) override;
+
   void OnTitleChange(CefRefPtr<CefBrowser>, const CefString& title) override;
   void OnAfterCreated(CefRefPtr<CefBrowser> browser) override;
   void OnBeforeClose(CefRefPtr<CefBrowser> browser) override;
@@ -107,7 +116,7 @@ class ChromiumPageSource::Client final : public CefClient,
   std::optional<int> GetBrowserID() const;
 
   void PostCustomAction(std::string_view actionID, const nlohmann::json& arg);
-  void SendUnitsChanged(const nlohmann::json& units);
+  void SendAPIEvent(std::string_view name, const nlohmann::json& detail);
   void PostCursorEvent(const CursorEvent& ev);
 
   PageID GetCurrentPage() const;
@@ -138,8 +147,7 @@ class ChromiumPageSource::Client final : public CefClient,
   PageID mCurrentPage;
 
   CursorEventsMode mCursorEventsMode {CursorEventsMode::MouseEmulation};
-  bool mIsHovered = false;
-  CursorEvent mLastCursorEvent {};
+  MouseEmulation mMouse;
   std::chrono::steady_clock::time_point mLastCursorEventAt;
 
   std::vector<ExperimentalFeature> mEnabledExperimentalFeatures;
@@ -166,6 +174,7 @@ class ChromiumPageSource::Client final : public CefClient,
   task<JSAPIResult> RequestPageChange(nlohmann::json);
   task<JSAPIResult> GetGraphicsTabletInfo();
   task<JSAPIResult> GetUnits();
+  task<JSAPIResult> GetAppSettings();
   task<JSAPIResult> SendToPluginBackend(nlohmann::json message);
 };
 }// namespace OpenKneeboard

@@ -4,4 +4,4 @@ parent: Features
 
 # Dual Kneeboards
 
-This feature was replaced by the more-flexible ["multiple views"](multiple-views.md) feature.
+This feature was replaced by the more flexible ["multiple kneeboards"](multiple-views.md) feature.

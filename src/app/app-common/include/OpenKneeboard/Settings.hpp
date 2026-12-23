@@ -9,13 +9,15 @@
 #include <OpenKneeboard/AppSettings.hpp>
 #include <OpenKneeboard/DirectInputSettings.hpp>
 #include <OpenKneeboard/DoodleSettings.hpp>
+#include <OpenKneeboard/KneeboardApps.hpp>
 #include <OpenKneeboard/TabletSettings.hpp>
 #include <OpenKneeboard/TextSettings.hpp>
 #include <OpenKneeboard/UISettings.hpp>
 #include <OpenKneeboard/VRSettings.hpp>
 #include <OpenKneeboard/ViewsSettings.hpp>
 
-#include <filesystem>
+#include <set>
+#include <string>
 
 namespace OpenKneeboard {
 
@@ -24,6 +26,7 @@ namespace OpenKneeboard {
 #define OPENKNEEBOARD_PER_PROFILE_SETTINGS_SECTIONS \
   IT(DirectInputSettings, DirectInput) \
   IT(DoodleSettings, Doodles) \
+  IT(KneeboardAppsSettings, KneeboardApps) \
   IT(TextSettings, Text) \
   IT(TabletSettings, TabletInput) \
   IT(nlohmann::json, Tabs) \
@@ -39,6 +42,10 @@ struct Settings final {
 #define IT(cpptype, name) cpptype m##name {};
   OPENKNEEBOARD_SETTINGS_SECTIONS
 #undef IT
+
+  /// Sections whose file couldn't be read, including the default profile's.
+  /// They have default values that must not be saved over the real ones.
+  std::set<std::string> mUnreadable;
 
   static Settings Load(winrt::guid defaultProfile, winrt::guid activeProfile);
   void Save(winrt::guid defaultProfile, winrt::guid activeProfile) const;

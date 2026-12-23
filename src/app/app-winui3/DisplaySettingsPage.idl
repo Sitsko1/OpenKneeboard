@@ -10,8 +10,6 @@ namespace OpenKneeboardApp
         Single TintBrightness;
         Windows.UI.Color Tint;
 
-        Single TextPageFontSize;
-
         Boolean InGameHeader;
         Boolean InGameFooter;
         Boolean InGameFooterFrameCount;

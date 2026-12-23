@@ -31,7 +31,8 @@ task<std::shared_ptr<SingleFileTab>> SingleFileTab::Create(
   const audited_ptr<DXResources>& dxr,
   KneeboardState* kbs,
   const std::filesystem::path& path) {
-  return Create(dxr, kbs, winrt::guid {}, to_utf8(path.stem()), path);
+  return Create(
+    dxr, kbs, winrt::guid {}, to_utf8(path.stem()), path, std::nullopt);
 }
 
 task<std::shared_ptr<SingleFileTab>> SingleFileTab::Create(
@@ -45,7 +46,8 @@ task<std::shared_ptr<SingleFileTab>> SingleFileTab::Create(
     kbs,
     persistentID,
     title,
-    settings.at("Path").get<std::filesystem::path>());
+    settings.at("Path").get<std::filesystem::path>(),
+    LoadTextSize(settings));
 }
 
 task<std::shared_ptr<SingleFileTab>> SingleFileTab::Create(
@@ -53,9 +55,11 @@ task<std::shared_ptr<SingleFileTab>> SingleFileTab::Create(
   KneeboardState* kbs,
   const winrt::guid& persistentID,
   std::string_view title,
-  const std::filesystem::path& path) {
+  const std::filesystem::path& path,
+  const std::optional<float> textSize) {
   std::shared_ptr<SingleFileTab> ret {
     new SingleFileTab(dxr, kbs, persistentID, title)};
+  ret->mTextSize = textSize;
   co_await ret->SetPath(path);
   co_return ret;
 }
@@ -63,8 +67,25 @@ task<std::shared_ptr<SingleFileTab>> SingleFileTab::Create(
 SingleFileTab::~SingleFileTab() {}
 
 nlohmann::json SingleFileTab::GetSettings() const {
-  return {{"Path", GetPath()}};
+  nlohmann::json ret {{"Path", GetPath()}};
+  SaveTextSize(ret, mTextSize);
+  return ret;
 }
+
+std::optional<float> SingleFileTab::GetTextSize() const { return mTextSize; }
+
+void SingleFileTab::SetTextSize(const std::optional<float> size) {
+  if (size == mTextSize) {
+    return;
+  }
+  mTextSize = size;
+  if (mText) {
+    mText->SetTextSize(size);
+  }
+  this->evSettingsChangedEvent.Emit();
+}
+
+bool SingleFileTab::HasPlainText() const { return static_cast<bool>(mText); }
 
 std::string SingleFileTab::GetGlyph() const {
   switch (mKind) {
@@ -91,6 +112,22 @@ task<void> SingleFileTab::Reload() {
   co_await this->SetPath(path);
 }
 
+OpenKneeboard::fire_and_forget SingleFileTab::OnUnloadedFileChanged(
+  std::filesystem::path) {
+  // Loading suspends, and the app can be removed meanwhile
+  const auto keepAlive = shared_from_this();
+  co_await mUIThread;
+  // Anything in the folder wakes the watcher
+  std::error_code ec;
+  if (
+    mDisposal.HasStarted()
+    || !(mWatcher && std::filesystem::is_regular_file(mPath, ec))) {
+    co_return;
+  }
+  mWatcher = {};
+  co_await this->Reload();
+}
+
 task<void> SingleFileTab::SetPath(std::filesystem::path rawPath) {
   auto path = rawPath;
   if (std::filesystem::exists(path)) {
@@ -100,9 +137,18 @@ task<void> SingleFileTab::SetPath(std::filesystem::path rawPath) {
     co_return;
   }
   mPath = path;
+  mWatcher = {};
 
   auto delegate = co_await FilePageSource::Create(mDXR, mKneeboard, mPath);
+  if (mDisposal.HasStarted()) {
+    co_return;
+  }
   if (!delegate) {
+    // Missing, locked or still being written: try again when it changes
+    mWatcher = FilesystemWatcher::Create(mPath);
+    AddEventListener(
+      mWatcher->evFilesystemModifiedEvent,
+      &SingleFileTab::OnUnloadedFileChanged | bind_refs_front(this));
     co_return;
   }
 
@@ -116,7 +162,15 @@ task<void> SingleFileTab::SetPath(std::filesystem::path rawPath) {
     mKind = Kind::HTMLFile;
   }
 
+  mText = std::dynamic_pointer_cast<IHasTextSize>(delegate);
+  if (mText) {
+    mText->SetTextSize(mTextSize);
+  }
+
   co_await this->SetDelegates({delegate});
+  if (mDisposal.HasStarted()) {
+    co_await this->SetDelegates({});
+  }
 }
 
 }// namespace OpenKneeboard

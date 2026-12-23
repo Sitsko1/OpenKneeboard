@@ -1,0 +1,9 @@
+namespace OpenKneeboardApp
+{
+    // Navigate to it with an app's `ITab::RuntimeID`, boxed as UInt64
+    [default_interface]
+    runtimeclass AppPage: Microsoft.UI.Xaml.Controls.Page
+    {
+        AppPage();
+    }
+}

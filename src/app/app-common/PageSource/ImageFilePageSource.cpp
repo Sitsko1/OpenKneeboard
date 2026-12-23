@@ -173,19 +173,21 @@ void ImageFilePageSource::OnFileModified(const std::filesystem::path& path) {
   if (it == mPages.end()) {
     return;
   }
-  if (std::filesystem::exists(path)) {
-    it->mBitmap = {};
-    it->mID = {};
-  } else {
-    mPages.erase(it);
-  }
+  it->mMissing = !std::filesystem::exists(path);
+  it->mBitmap = {};
+  it->mID = {};
   this->evContentChangedEvent.Emit();
 }
 
 std::vector<std::filesystem::path> ImageFilePageSource::GetPaths() const {
-  auto view = std::ranges::views::transform(
-    mPages, [](const auto& page) { return page.mPath; });
-  return {view.begin(), view.end()};
+  // In step with `GetPageIDs()`
+  std::vector<std::filesystem::path> ret;
+  for (const auto& page: mPages) {
+    if (!page.mMissing) {
+      ret.push_back(page.mPath);
+    }
+  }
+  return ret;
 }
 
 ImageFilePageSource::~ImageFilePageSource() { this->RemoveAllEventListeners(); }
@@ -260,13 +262,16 @@ winrt::com_ptr<IWICBitmapDecoder> ImageFilePageSource::GetDecoderFromFileName(
 }
 
 PageIndex ImageFilePageSource::GetPageCount() const {
-  return static_cast<PageIndex>(mPages.size());
+  return static_cast<PageIndex>(
+    std::ranges::count(mPages, false, &Page::mMissing));
 }
 
 std::vector<PageID> ImageFilePageSource::GetPageIDs() const {
   std::vector<PageID> ret;
   for (const auto& page: mPages) {
-    ret.push_back(page.mID);
+    if (!page.mMissing) {
+      ret.push_back(page.mID);
+    }
   }
   return ret;
 }
@@ -423,6 +428,9 @@ std::vector<NavigationEntry> ImageFilePageSource::GetNavigationEntries() const {
   std::vector<NavigationEntry> entries;
   for (PageIndex i = 0; i < mPages.size(); ++i) {
     const auto& page = mPages.at(i);
+    if (page.mMissing) {
+      continue;
+    }
     entries.push_back({
       to_utf8(page.mPath.stem()),
       page.mID,
@@ -444,7 +452,7 @@ std::optional<PageID> ImageFilePageSource::GetPageIDFromPersistentID(
   const std::string_view persistentId) const {
   const std::filesystem::path path {persistentId};
   const auto it = std::ranges::find(mPages, path, &Page::mPath);
-  if (it == mPages.end()) {
+  if (it == mPages.end() || it->mMissing) {
     return std::nullopt;
   }
   return it->mID;

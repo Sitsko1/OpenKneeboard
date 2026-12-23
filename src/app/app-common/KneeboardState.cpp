@@ -87,15 +87,9 @@ task<void> KneeboardState::Init() {
   AddEventListener(
     mTabsList->evSettingsChangedEvent,
     std::bind_front(&KneeboardState::SaveSettings, this));
+  // This must not lock: whatever changes the tabs may hold a shared lock
   AddEventListener(mTabsList->evTabsChangedEvent, [this]() {
-    const auto tabs = mTabsList->GetTabs();
-
-    for (auto& view: mViews) {
-      view->SetTabs(tabs);
-    }
-    if (mAppWindowView) {
-      mAppWindowView->SetTabs(tabs);
-    }
+    this->ApplyAppsToViews();
     mPluginRuntime->Reschedule();
   });
   mPluginRuntime->Reschedule();
@@ -202,15 +196,8 @@ std::shared_ptr<KneeboardView> KneeboardState::GetVRViewForGlobalInput() const {
 
 std::shared_ptr<KneeboardView> KneeboardState::GetInGameViewForGlobalInput()
   const {
-  if (mGlobalInputViewIndex >= mViews.size()) {
-    if (mViews.empty()) {
-      dprint.Error(
-        "No views in KneeboardState::GetMostRecentlyActiveInGameView()");
-      return nullptr;
-    }
-    return mViews.front();
-  }
-  return mViews.at(mGlobalInputViewIndex);
+  const auto index = ClampActiveKneeboard(mGlobalInputViewIndex, mViews.size());
+  return index ? mViews.at(*index) : nullptr;
 }
 
 bool KneeboardState::IsVisibleInVR(const KneeboardView& view) const {
@@ -275,23 +262,32 @@ void KneeboardState::SetInGameViewForGlobalInput(KneeboardViewID runtimeID) {
     evActiveViewChangedEvent.Emit();
     return;
   }
+  if (mViews.empty()) {
+    // Not logged: VR can keep reporting a deleted view
+    return;
+  }
   dprint(
     "Asked to give input focus to view {:#016x}, but couldn't find it",
     runtimeID.GetTemporaryValue());
 }
 
 std::shared_ptr<KneeboardView> KneeboardState::GetAppWindowView() const {
-  if (mSettings.mViews.mAppWindowMode == AppWindowViewMode::Independent) {
-    return mAppWindowView;
-  }
-  // Hiding a view only hides it in VR, so the app window keeps showing it
-  return GetInGameViewForGlobalInput();
+  return mAppWindowView;
 }
 
 void KneeboardState::NotifyAppWindowIsForeground(bool isForeground) {
   OPENKNEEBOARD_TraceLoggingScope(
     "KneeboardState::NotifyAppWindowIsForeground()",
     TraceLoggingValue(isForeground, "isForeground"));
+  if (mAppWindowIsForeground == isForeground) {
+    return;
+  }
+  // Otherwise its cursor would stay on screen
+  if (
+    const auto view = GetViewForGlobalInput();
+    view && view->GetCursorCanvasPoint()) {
+    view->PostCursorEvent({});
+  }
   mAppWindowIsForeground = isForeground;
 }
 
@@ -335,6 +331,9 @@ task<void> KneeboardState::PostUserAction(UserAction action) {
     "KneeboardState::PostUserAction()",
     TraceLoggingValue(to_string(action).c_str(), "Action"));
 
+  if (action == UserAction::RECENTER_VR) {
+    mHaveRecentered = true;
+  }
   evUserActionEvent.Emit(action);
 
   switch (action) {
@@ -365,6 +364,12 @@ task<void> KneeboardState::PostUserAction(UserAction action) {
     case UserAction::SWAP_FIRST_TWO_VIEWS:
       if (mViews.size() >= 2) {
         mViews.at(0)->SwapState(*mViews.at(1));
+        // Swapping again puts them back
+        if (mSwappedViews) {
+          mSwappedViews.reset();
+        } else {
+          mSwappedViews = std::array {mViews.at(0), mViews.at(1)};
+        }
       } else {
         dprint(
           "Switching the first two views requires 2 views, but there are {} "
@@ -510,8 +515,6 @@ task<void> KneeboardState::FlushOrderedEventQueue(
 }
 
 task<void> KneeboardState::ProcessAPIEvent(APIEvent ev) noexcept {
-  const auto tabs = mTabsList->GetTabs();
-
   if (ev.name == APIEvent::EVT_REMOTE_USER_ACTION) {
 #define IT(ACTION) \
   if (ev.value == #ACTION) { \
@@ -540,41 +543,55 @@ task<void> KneeboardState::ProcessAPIEvent(APIEvent ev) noexcept {
       dprint("Failed to set tab by ID: '{}' is not a valid GUID", parsed.mID);
       co_return;
     }
-    const auto tab = std::ranges::find_if(
-      tabs, [guid](const auto& tab) { return tab->GetPersistentID() == guid; });
-    if (tab == tabs.end()) {
-      dprint(
-        "Asked to switch to tab with ID '{}', but can't find it", parsed.mID);
+    const auto view = this->GetTargetView(parsed);
+    if (!view) {
       co_return;
     }
-    this->SetCurrentTab(*tab, parsed);
+    const auto tabs = view->GetRootTabs();
+    const auto tab = std::ranges::find(tabs, guid, &ITab::GetPersistentID);
+    if (tab == tabs.end()) {
+      dprint(
+        "Asked to switch to tab with ID '{}', but it isn't on that kneeboard",
+        parsed.mID);
+      co_return;
+    }
+    this->SetCurrentTab(view, *tab, parsed);
     co_return;
   }
 
   if (ev.name == APIEvent::EVT_SET_TAB_BY_NAME) {
     const auto parsed = ev.ParsedValue<SetTabByNameEvent>();
-    const auto tab = std::ranges::find_if(tabs, [parsed](const auto& tab) {
-      return parsed.mName == tab->GetTitle();
-    });
+    const auto view = this->GetTargetView(parsed);
+    if (!view) {
+      co_return;
+    }
+    const auto tabs = view->GetRootTabs();
+    const auto tab = std::ranges::find(tabs, parsed.mName, &ITab::GetTitle);
     if (tab == tabs.end()) {
       dprint(
-        "Asked to switch to tab with name '{}', but can't find it",
+        "Asked to switch to tab with name '{}', but it isn't on that kneeboard",
         parsed.mName);
       co_return;
     }
-    this->SetCurrentTab(*tab, parsed);
+    this->SetCurrentTab(view, *tab, parsed);
     co_return;
   }
 
   if (ev.name == APIEvent::EVT_SET_TAB_BY_INDEX) {
     const auto parsed = ev.ParsedValue<SetTabByIndexEvent>();
-    if (parsed.mIndex >= tabs.size()) {
-      dprint(
-        "Asked to switch to tab index {}, but there aren't that many tabs",
-        parsed.mIndex);
+    const auto view = this->GetTargetView(parsed);
+    if (!view) {
       co_return;
     }
-    this->SetCurrentTab(tabs.at(parsed.mIndex), parsed);
+    const auto tabs = view->GetRootTabs();
+    if (parsed.mIndex >= tabs.size()) {
+      dprint(
+        "Asked to switch to tab index {}, but that kneeboard has {} tabs",
+        parsed.mIndex,
+        tabs.size());
+      co_return;
+    }
+    this->SetCurrentTab(view, tabs.at(parsed.mIndex), parsed);
     co_return;
   }
 
@@ -706,12 +723,8 @@ task<void> KneeboardState::ProcessAPIEvent(APIEvent ev) noexcept {
   this->evAPIEvent.Emit(ev);
 }
 
-void KneeboardState::SetCurrentTab(
-  const std::shared_ptr<ITab>& tab,
-  const BaseSetTabEvent& extra) {
-  const EventDelay delay;// lock must be released first
-  const std::unique_lock lock(*this);
-
+std::shared_ptr<KneeboardView> KneeboardState::GetTargetView(
+  const BaseSetTabEvent& extra) const {
   std::shared_ptr<KneeboardView> view;
   if (extra.mKneeboard == 0) {
     view = GetViewForGlobalInput();
@@ -726,8 +739,17 @@ void KneeboardState::SetCurrentTab(
   }
   if (!view) {
     dprint("No active kneeboard, so can not set tab");
-    return;
   }
+  return view;
+}
+
+void KneeboardState::SetCurrentTab(
+  const std::shared_ptr<KneeboardView>& view,
+  const std::shared_ptr<ITab>& tab,
+  const BaseSetTabEvent& extra) {
+  const EventDelay delay;// lock must be released first
+  const std::unique_lock lock(*this);
+
   view->SetCurrentTabByRuntimeID(tab->GetRuntimeID());
   const auto pageIDs = tab->GetPageIDs();
   const auto pageCount = pageIDs.size();
@@ -741,29 +763,123 @@ void KneeboardState::SetCurrentTab(
   }
 }
 
+void KneeboardState::ShowOnKneeboard(
+  const winrt::guid& kneeboard,
+  const ITab::RuntimeID app) {
+  const EventDelay delay;// lock must be released first
+  const std::unique_lock lock(*this);
+
+  const auto it =
+    std::ranges::find(mViews, kneeboard, &KneeboardView::GetPersistentGUID);
+  if (
+    it == mViews.end()
+    || !std::ranges::contains((*it)->GetRootTabs(), app, &ITab::GetRuntimeID)) {
+    return;
+  }
+
+  // Page IDs belong to the app, so they're the same in every view of it
+  const auto window = mAppPagesOpened.contains(app)
+    ? mAppWindowView->GetTabViewByID(app)
+    : nullptr;
+  if (window && window->GetTabMode() == TabMode::Normal) {
+    (*it)->GoToBookmark({app, window->GetPageID()});
+    return;
+  }
+  (*it)->SetCurrentTabByRuntimeID(app);
+}
+
+void KneeboardState::NotifyAppPageOpened(const ITab::RuntimeID app) {
+  mAppPagesOpened.insert(app);
+}
+
 std::vector<std::shared_ptr<UserInputDevice>> KneeboardState::GetInputDevices()
   const {
   std::vector<std::shared_ptr<UserInputDevice>> devices;
-  for (const auto& subDevices:
-       {mTabletInput->GetDevices(), mDirectInput->GetDevices()}) {
-    devices.reserve(devices.size() + subDevices.size());
-    for (const auto& device: subDevices) {
-      devices.push_back(device);
-    }
+  // Both are gone once the app is closing
+  if (mTabletInput) {
+    devices.append_range(mTabletInput->GetDevices());
+  }
+  if (mDirectInput) {
+    devices.append_range(mDirectInput->GetDevices());
   }
   return devices;
 }
 
-task<void> KneeboardState::SetViewsSettings(const ViewsSettings& view) {
+Kneeboards KneeboardState::GetKneeboards() const {
+  return {mSettings.mViews, mSettings.mKneeboardApps};
+}
+
+task<void> KneeboardState::SetKneeboards(const Kneeboards& value) {
   const EventDelay delay;// lock must be released first
   const std::unique_lock lock(*this);
 
-  mSettings.mViews = view;
+  mSettings.mViews = value.mViews;
+  mSettings.mKneeboardApps = value.mApps;
   this->InitializeViews();
+  mPluginRuntime->Reschedule();
 
   this->SaveSettings();
   this->SetRepaintNeeded();
   co_return;
+}
+
+void KneeboardState::ChangeKneeboards(
+  const winrt::guid& profile,
+  std::function<void(Kneeboards&)> change,
+  std::function<void()> done) {
+  mKneeboardChanges.push({profile, std::move(change), std::move(done)});
+  this->EnqueueOrderedEvent(
+    std::bind_front(&KneeboardState::ApplyNextKneeboardChange, this));
+}
+
+task<void> KneeboardState::ApplyNextKneeboardChange() {
+  // `FinishKneeboardChanges()` may have been faster
+  if (mKneeboardChanges.empty()) {
+    co_return;
+  }
+  const auto it = std::move(mKneeboardChanges.front());
+  mKneeboardChanges.pop();
+  if (mProfiles.mActiveProfile == it.mProfile) {
+    const auto before = this->GetKneeboards();
+    auto after = before;
+    it.mChange(after);
+    if (after.mViews != before.mViews || after.mApps != before.mApps) {
+      co_await this->SetKneeboards(after);
+    }
+  }
+  if (it.mDone) {
+    it.mDone();
+  }
+}
+
+task<void> KneeboardState::FinishKneeboardChanges() {
+  while (!mKneeboardChanges.empty()) {
+    co_await this->ApplyNextKneeboardChange();
+  }
+}
+
+task<void> KneeboardState::SetViewsSettings(const ViewsSettings& value) {
+  const Kneeboards kneeboards {value, mSettings.mKneeboardApps};
+  co_await this->SetKneeboards(kneeboards);
+}
+
+task<void> KneeboardState::SetKneeboardAppsSettings(
+  const KneeboardAppsSettings& value) {
+  const Kneeboards kneeboards {mSettings.mViews, value};
+  co_await this->SetKneeboards(kneeboards);
+}
+
+std::vector<std::shared_ptr<ITab>> KneeboardState::GetTabsForKneeboard(
+  const winrt::guid& kneeboard) const {
+  const auto tabs = mTabsList->GetTabs();
+  const auto ids = ResolveKneeboardApps(
+    GetAppList(mSettings.mKneeboardApps, kneeboard),
+    tabs | std::views::transform(&ITab::GetPersistentID)
+      | std::ranges::to<Guids>());
+  return ids | std::views::transform([&](const auto& id) {
+           return *std::ranges::find(tabs, id, &ITab::GetPersistentID);
+         })
+    | std::ranges::to<std::vector>();
 }
 
 task<void> KneeboardState::SetUISettings(const UISettings& value) {
@@ -790,7 +906,9 @@ task<void> KneeboardState::SetVRSettings(const VRSettings& value) {
   }
 
   if (value.mEnableGazeInputFocus != mSettings.mVR.mEnableGazeInputFocus) {
-    mViews.at(mGlobalInputViewIndex)->PostCursorEvent({});
+    if (const auto view = GetInGameViewForGlobalInput()) {
+      view->PostCursorEvent({});
+    }
     mGlobalInputViewIndex = 0;
     std::ignore = this->EnsureActiveInGameViewIsVisible();
     this->evActiveViewChangedEvent.Emit();
@@ -874,13 +992,20 @@ task<void> KneeboardState::SetProfileSettings(
 
   const auto newSettings =
     Settings::Load(mProfiles.mDefaultProfile, mProfiles.mActiveProfile);
+  const auto oldKneeboards = this->GetKneeboards();
   mSettings = newSettings;
+  // Loading the apps takes a while, and frames are drawn and events are handled
+  // meanwhile. Until it's done, `mViews` still matches the old kneeboards.
+  mSettings.mViews = oldKneeboards.mViews;
+  mSettings.mKneeboardApps = oldKneeboards.mApps;
 
   // Avoid partially overwriting the new profile with
   // the old profile
 
   co_await mTabsList->LoadSettings(newSettings.mTabs);
-  co_await this->SetViewsSettings(newSettings.mViews);
+  const Kneeboards newKneeboards {
+    newSettings.mViews, newSettings.mKneeboardApps};
+  co_await this->SetKneeboards(newKneeboards);
 
   co_await this->SetAppSettings(newSettings.mApp);
   co_await this->SetDoodlesSettings(newSettings.mDoodles);
@@ -1294,86 +1419,133 @@ bool KneeboardState::try_lock_shared() { return mMutex.try_lock_shared(); }
 void KneeboardState::unlock_shared() { mMutex.unlock_shared(); }
 
 void KneeboardState::InitializeViews() {
-  const auto oldViews = mViews;
-  const auto count = mSettings.mViews.mViews.size();
-  auto tabs = mTabsList->GetTabs();
+  const auto oldViews = std::exchange(mViews, {});
 
-  mViews.clear();
-  for (size_t i = 0; i < count; ++i) {
-    const auto& config = mSettings.mViews.mViews.at(i);
+  for (const auto& config: mSettings.mViews.mViews) {
     const auto it = std::ranges::find(
       oldViews, config.mGuid, &KneeboardView::GetPersistentGUID);
-
     if (it != oldViews.end()) {
+      (*it)->SetName(config.mName);
       mViews.push_back(*it);
-    } else {
-      mViews.push_back(
-        KneeboardView::Create(mDXResources, this, config.mGuid, config.mName));
+      continue;
     }
 
-    auto& view = mViews.back();
-
-    view->SetTabs(tabs);
-
-    if (config.mDefaultTabID != winrt::guid {}) {
-      auto tabIt =
-        std::ranges::find(tabs, config.mDefaultTabID, &ITab::GetPersistentID);
-      if (tabIt != tabs.end()) {
-        dprint(
-          "Setting view '{}' ({}) to default tab '{}' ({})",
-          config.mName,
-          config.mGuid,
-          (*tabIt)->GetTitle(),
-          config.mDefaultTabID);
-        view->SetCurrentTabByRuntimeID((*tabIt)->GetRuntimeID());
-      } else {
-        dprint(
-          "Couldn't find default tab {} for view '{}' ({})",
-          config.mDefaultTabID,
-          config.mName,
-          config.mGuid);
-      }
-    }
-
+    mViews.push_back(
+      KneeboardView::Create(mDXResources, this, config.mGuid, config.mName));
     AddEventListener(
-      view->evNeedsRepaintEvent,
+      mViews.back()->evNeedsRepaintEvent,
       std::bind_front(&KneeboardState::SetRepaintNeeded, this));
   }
 
+  // Never one of `mViews`, so there is a view even without any kneeboards
+  if (!mAppWindowView) {
+    mAppWindowView = KneeboardView::Create(
+      mDXResources, this, {}, "OKB internal app window view");
+    AddEventListener(
+      mAppWindowView->evNeedsRepaintEvent,
+      std::bind_front(&KneeboardState::SetRepaintNeeded, this));
+  }
+
+  this->ApplyAppsToViews();
+
   bool viewChanged = false;
-  if (mGlobalInputViewIndex >= count) {
-    mGlobalInputViewIndex = (count - 1);
+  const auto active =
+    ClampActiveKneeboard(mGlobalInputViewIndex, mViews.size()).value_or(0);
+  if (active != mGlobalInputViewIndex) {
+    mGlobalInputViewIndex = active;
     viewChanged = true;
   }
   if (this->EnsureActiveInGameViewIsVisible()) {
     viewChanged = true;
   }
 
-  switch (mSettings.mViews.mAppWindowMode) {
-    case AppWindowViewMode::NoDecision:
-    case AppWindowViewMode::ActiveView:
-      mAppWindowView = {nullptr};
-      break;
-    case AppWindowViewMode::Independent:
-      if (!mAppWindowView) {
-        viewChanged = true;
-        mAppWindowView = KneeboardView::Create(
-          mDXResources,
-          this,
-          {},
-          "OKB internal independent app window view ('sim racing mode')");
-        mAppWindowView->SetTabs(this->GetTabsList()->GetTabs());
-        AddEventListener(
-          mAppWindowView->evNeedsRepaintEvent,
-          std::bind_front(&KneeboardState::SetRepaintNeeded, this));
-        viewChanged = true;
-      }
-  }
-
   if (viewChanged) {
     evActiveViewChangedEvent.Emit();
   }
   this->SetRepaintNeeded();
+}
+
+void KneeboardState::ApplyAppsToViews() {
+  const EventDelay delay;// listeners see every view's new apps
+  const auto getIDs = [](const std::vector<std::shared_ptr<ITab>>& tabs) {
+    return tabs | std::views::transform(&ITab::GetRuntimeID)
+      | std::ranges::to<std::vector>();
+  };
+  const auto getApps = [&](const std::shared_ptr<KneeboardView>& view) {
+    return getIDs(this->GetTabsForKneeboard(view->GetPersistentGUID()));
+  };
+
+  // A swap lasts until either kneeboard's apps change
+  if (mSwappedViews) {
+    const auto& [a, b] = *mSwappedViews;
+    const auto& oldA = mAppliedApps[a->GetPersistentGUID()].mApps;
+    const auto& oldB = mAppliedApps[b->GetPersistentGUID()].mApps;
+    const bool stillFirstTwo =
+      mViews.size() >= 2 && mViews.at(0) == a && mViews.at(1) == b;
+    if (!stillFirstTwo || getApps(a) != oldA || getApps(b) != oldB) {
+      // With the same apps on both, there's no list to put back
+      if (oldA != oldB) {
+        a->SwapState(*b);
+      }
+      mSwappedViews.reset();
+    }
+  }
+
+  const auto lastApplied = std::exchange(mAppliedApps, {});
+  for (const auto& view: mViews) {
+    const auto id = view->GetPersistentGUID();
+    const auto config =
+      std::ranges::find(mSettings.mViews.mViews, id, &ViewSettings::mGuid);
+    const auto defaultApp = (config == mSettings.mViews.mViews.end())
+      ? winrt::guid {}
+      : config->mDefaultTabID;
+    const auto tabs = this->GetTabsForKneeboard(id);
+    const AppliedApps apps {getIDs(tabs), defaultApp};
+    const auto last = lastApplied.find(id);
+    const bool isNew = last == lastApplied.end();
+
+    // While swapped, the app being shown is from the other kneeboard's list,
+    // so it only counts as gone when the list changes. Loading a profile
+    // replaces every app, even those with the same ID.
+    bool shownAppStays = true;
+    if (isNew || apps.mApps != last->second.mApps) {
+      const auto tabView = view->GetCurrentTabView();
+      const auto tab = tabView ? tabView->GetRootTab().lock() : nullptr;
+      shownAppStays =
+        tab && std::ranges::contains(apps.mApps, tab->GetRuntimeID());
+      view->SetTabs(tabs);
+    }
+
+    if (
+      ShouldShowDefaultApp(
+        defaultApp,
+        isNew ? std::nullopt : std::optional {last->second.mDefaultApp},
+        shownAppStays)) {
+      const auto shown = view->GetRootTabs();
+      const auto it =
+        std::ranges::find(shown, defaultApp, &ITab::GetPersistentID);
+      if (it != shown.end()) {
+        dprint(
+          "Setting view '{}' ({}) to default tab '{}' ({})",
+          view->GetName(),
+          id,
+          (*it)->GetTitle(),
+          defaultApp);
+        view->SetCurrentTabByRuntimeID((*it)->GetRuntimeID());
+      } else {
+        dprint(
+          "Couldn't find default tab {} for view '{}' ({})",
+          defaultApp,
+          view->GetName(),
+          id);
+      }
+    }
+    mAppliedApps.emplace(id, apps);
+  }
+
+  if (mAppWindowView) {
+    mAppWindowView->SetTabs(mTabsList->GetTabs());
+  }
 }
 
 void KneeboardState::BeforeFrame() {
@@ -1430,5 +1602,12 @@ void KneeboardState::AfterFrame(FramePostEventKind) {
   }
 OPENKNEEBOARD_SETTINGS_SECTIONS
 #undef IT
+
+task<void> KneeboardState::RestoreVRPageDefaults() {
+  auto defaults = mSettings;
+  // Also removes the file, so that this profile follows the default one again
+  defaults.ResetVRSection(mProfiles.mDefaultProfile, mProfiles.mActiveProfile);
+  co_await this->SetVRSettings(WithVRPageDefaults(mSettings.mVR, defaults.mVR));
+}
 
 }// namespace OpenKneeboard

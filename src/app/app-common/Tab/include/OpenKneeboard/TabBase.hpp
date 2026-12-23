@@ -10,11 +10,19 @@
 
 #include <OpenKneeboard/Bookmark.hpp>
 
+#include <shims/nlohmann/json_fwd.hpp>
+
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace OpenKneeboard {
+
+/// Skips entries that can't be used. Saved as an array of
+/// `{"PersistentID": "...", "Title": "..."}`.
+std::vector<ITab::PersistentBookmark> ParseSavedBookmarks(
+  const nlohmann::json&);
 
 class TabBase : public virtual ITab, public virtual EventReceiver {
  public:
@@ -42,8 +50,24 @@ class TabBase : public virtual ITab, public virtual EventReceiver {
   const RuntimeID mRuntimeID;
   std::string mTitle;
   std::vector<Bookmark> mBookmarks;
-  std::vector<PersistentBookmark> mPendingBookmarks;
+  /// A bookmark whose page can't be found. Only the user removes a bookmark.
+  struct PendingBookmark {
+    /// Only for this session
+    PageID mPageID;
+    /// Without one, it can't be saved
+    std::optional<std::string> mPersistentID;
+    std::string mTitle;
+  };
+  std::vector<PendingBookmark> mPendingBookmarks;
+  /// What the last `evSettingsChangedEvent` was about
+  std::vector<PersistentBookmark> mSavedBookmarks;
+  /// The persistent IDs of `mBookmarks`. A page's can't be looked up any more
+  /// once the page is gone.
+  std::unordered_map<PageID, std::string> mBookmarkIDs;
 
+  std::optional<std::string> GetPersistentIDForBookmark(PageID) const;
+  void RememberBookmarkIDs();
+  void ApplyBookmarks(std::vector<Bookmark>);
   void OnContentChanged();
 };
 

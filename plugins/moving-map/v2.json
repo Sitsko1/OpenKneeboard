@@ -2,16 +2,15 @@
   "ID": "6b679039-8f84-42f7-89bb-3c798aa33c18",
   "Metadata": {
     "PluginName": "Moving Map (sample)",
-    "PluginReadableVersion": "1",
-    "PluginSemanticVersion": "1.0.0",
+    "PluginReadableVersion": "1.1",
+    "PluginSemanticVersion": "1.1.0",
     "OKBMinimumVersion": "1.13",
     "Author": "OpenKneeboard samples"
   },
   "Component": { "Path": "plugin.wasm" },
   "Permissions": {
     "UITab": true,
-    "SimDcsRead": true,
-    "StoragePluginDir": true
+    "SimDcsRead": true
   },
   "TabTypes": [
     {
@@ -22,7 +21,39 @@
       "ImplementationArgs": {
         "URI": "plugin://index.html",
         "InitialSize": { "Width": 1024, "Height": 1024 }
-      }
+      },
+      "Settings": [
+        {
+          "ID": "tileUrl",
+          "Name": "Tile server URL",
+          "Description": "An https: server on the internet. {z}, {x} and {y} are filled in. Leave empty for a plain grid.",
+          "Type": "Text",
+          "Default": ""
+        },
+        {
+          "ID": "zoom",
+          "Name": "Zoom when opened",
+          "Type": "Choice",
+          "Default": "50",
+          "Choices": [
+            { "Value": "25", "Name": "Close" },
+            { "Value": "50", "Name": "Medium" },
+            { "Value": "100", "Name": "Far" }
+          ]
+        },
+        {
+          "ID": "grid",
+          "Name": "Grid spacing",
+          "Type": "Choice",
+          "Default": "10000",
+          "Choices": [
+            { "Value": "5000", "Name": "5 km" },
+            { "Value": "10000", "Name": "10 km" },
+            { "Value": "20000", "Name": "20 km" },
+            { "Value": "50000", "Name": "50 km" }
+          ]
+        }
+      ]
     }
   ]
 }

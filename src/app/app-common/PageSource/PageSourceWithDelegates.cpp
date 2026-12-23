@@ -67,7 +67,11 @@ task<void> PageSourceWithDelegates::SetDelegates(
 
   auto keepAlive = shared_from_this();
 
-  auto disposers = mDelegates | std::views::transform([](auto it) {
+  // Not those being kept: a disposed one shows nothing until a restart
+  auto disposers = mDelegates | std::views::filter([&](const auto& it) {
+                     return !std::ranges::contains(delegates, it);
+                   })
+    | std::views::transform([](auto it) {
                      return std::dynamic_pointer_cast<IHasDisposeAsync>(it);
                    })
     | std::views::filter([](auto it) -> bool { return !!it; })

@@ -1,8 +1,0 @@
-namespace OpenKneeboardApp
-{
-    [default_interface]
-    runtimeclass BooleanToVisibilityConverter: Microsoft.UI.Xaml.Data.IValueConverter
-    {
-        BooleanToVisibilityConverter();
-    }
-}

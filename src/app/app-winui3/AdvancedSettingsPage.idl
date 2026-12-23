@@ -6,15 +6,11 @@ namespace OpenKneeboardApp
     {
         AdvancedSettingsPage();
 
-        Boolean GazeInputFocus;
-
         Boolean MultipleProfiles;
 
         Boolean Bookmarks;
 
         Boolean EnableMouseButtonBindings;
-
-        UInt8 AppWindowViewMode;
 
         Boolean LoopPages;
         Boolean LoopTabs;

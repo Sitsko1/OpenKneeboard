@@ -22,7 +22,10 @@ constexpr std::string_view Scheme {"openkneeboard"};
 
 namespace Paths {
 constexpr std::string_view SettingsInput {"Settings/Input"};
+/// Opens the list of apps, which used to be in the settings
 constexpr std::string_view SettingsTabs {"Settings/Tabs"};
+/// Followed by an `AssignAppsTarget`
+constexpr std::string_view AssignApps {"AssignApps/"};
 }// namespace Paths
 
 std::string_view SettingsInput();

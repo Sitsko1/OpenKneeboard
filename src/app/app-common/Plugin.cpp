@@ -59,12 +59,108 @@ OPENKNEEBOARD_DEFINE_SPARSE_JSON(
   mURI,
   mInitialSize);
 
+NLOHMANN_JSON_SERIALIZE_ENUM(
+  Plugin::TabType::Setting::Type,
+  {{Plugin::TabType::Setting::Type::Invalid, "Invalid"},
+   {Plugin::TabType::Setting::Type::Text, "Text"},
+   {Plugin::TabType::Setting::Type::Choice, "Choice"}})
+
+// Never throws: a value of the wrong JSON type makes the setting `Invalid`, so
+// that it can be named or dropped, instead of losing the whole plugin
+static Plugin::TabType::Setting ParseSetting(const nlohmann::json& j) {
+  using Setting = Plugin::TabType::Setting;
+  Setting ret;
+  if (!j.is_object()) {
+    return ret;
+  }
+
+  bool valid = true;
+  const auto read =
+    [&valid](const nlohmann::json& object, const char* key, std::string& out) {
+      if (!object.contains(key)) {
+        return false;
+      }
+      const auto& value = object.at(key);
+      if (value.is_string()) {
+        out = value.get<std::string>();
+        return true;
+      }
+      valid = false;
+      return false;
+    };
+
+  read(j, "ID", ret.mID);
+  read(j, "Name", ret.mName);
+  if (j.contains("Description") && !j.at("Description").is_null()) {
+    read(j, "Description", ret.mDescription);
+  }
+  if (!read(j, "Default", ret.mDefault)) {
+    valid = false;
+  }
+
+  std::string type;
+  read(j, "Type", type);
+  const auto parsedType = nlohmann::json(type).get<Setting::Type>();
+
+  if (parsedType == Setting::Type::Choice && j.contains("Choices")) {
+    const auto& choices = j.at("Choices");
+    valid = valid && choices.is_array();
+    if (choices.is_array()) {
+      for (const auto& it: choices) {
+        Setting::Choice choice;
+        if (!(it.is_object() && read(it, "Value", choice.mValue)
+              && read(it, "Name", choice.mName))) {
+          valid = false;
+          continue;
+        }
+        ret.mChoices.push_back(std::move(choice));
+      }
+    }
+  }
+
+  if (valid) {
+    ret.mType = parsedType;
+  } else {
+    // An invalid setting is written out with that as its type, so the choices
+    // wouldn't be read back
+    ret.mChoices.clear();
+  }
+  return ret;
+}
+
+static void to_json(nlohmann::json& j, const Plugin::TabType::Setting& v) {
+  j = {
+    {"ID", v.mID},
+    {"Name", v.mName},
+    {"Description", v.mDescription},
+    {"Type", v.mType},
+    {"Default", v.mDefault},
+  };
+  for (const auto& choice: v.mChoices) {
+    j["Choices"].push_back({{"Value", choice.mValue}, {"Name", choice.mName}});
+  }
+}
+
 template <>
 void from_json_postprocess<Plugin::TabType>(
   const nlohmann::json& j,
   Plugin::TabType& v) {
   using Implementation = Plugin::TabType::Implementation;
   const auto args = j.at("ImplementationArgs");
+
+  // Not part of the macro below: that throws on a value of the wrong type
+  v.mSettings.clear();
+  if (j.contains("Settings") && !j.at("Settings").is_null()) {
+    const auto& settings = j.at("Settings");
+    if (settings.is_array()) {
+      for (const auto& it: settings) {
+        v.mSettings.push_back(ParseSetting(it));
+      }
+    } else {
+      v.mSettings.emplace_back();
+    }
+  }
+
   switch (v.mImplementation) {
     case Implementation::Invalid:
       v.mImplementationArgs = Plugin::TabType::InvalidImplementationArgs {
@@ -105,6 +201,11 @@ void to_json_postprocess<Plugin::TabType>(
   using Implementation = Plugin::TabType::Implementation;
 
   to_json(j["ImplementationArgs"], v.mImplementationArgs);
+  for (const auto& setting: v.mSettings) {
+    nlohmann::json it;
+    to_json(it, setting);
+    j["Settings"].push_back(std::move(it));
+  }
 
   using InvalidImplementationArgs = Plugin::TabType::InvalidImplementationArgs;
   if (

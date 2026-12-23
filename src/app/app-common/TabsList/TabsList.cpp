@@ -9,6 +9,7 @@
 #include <OpenKneeboard/DCSRadioLogTab.hpp>
 #include <OpenKneeboard/DCSTerrainTab.hpp>
 #include <OpenKneeboard/Filesystem.hpp>
+#include <OpenKneeboard/KneeboardApps.hpp>
 #include <OpenKneeboard/KneeboardState.hpp>
 #include <OpenKneeboard/PluginTab.hpp>
 #include <OpenKneeboard/RuntimeFiles.hpp>
@@ -23,7 +24,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <fstream>
 #include <vector>
 
 namespace OpenKneeboard {
@@ -53,24 +53,6 @@ static std::tuple<std::string, nlohmann::json> MigrateTab(
   }
 
   return {type, settings};
-}
-
-static void RestoreSavedBookmarks(ITab& tab, const nlohmann::json& bmArray) {
-  if (!bmArray.is_array()) {
-    return;
-  }
-
-  std::vector<ITab::PersistentBookmark> restored;
-  for (const auto& entry: bmArray) {
-    if (!entry.contains("PersistentID") || !entry.contains("Title")) {
-      continue;
-    }
-    const auto title = entry.at("Title").get<std::string>();
-    const auto persistentId = entry.at("PersistentID").get<std::string>();
-    restored.emplace_back(persistentId, title);
-  }
-
-  tab.SetPersistentBookmarks(std::move(restored));
 }
 
 static nlohmann::json SerializeTabBookmarks(const ITab& tab) {
@@ -103,11 +85,8 @@ task<std::shared_ptr<ITab>> TabsList::LoadTabFromJSON(
 
   const auto [type, settings] = MigrateTab(rawType, rawSettings);
 
-  winrt::guid persistentID {};
-  if (tab.contains("ID")) {
-    persistentID = winrt::guid {tab.at("ID").get<std::string>()};
-    // else handled by TabBase
-  }
+  // Null if it's missing or not a GUID; handled by TabBase
+  const auto persistentID = GetSavedAppID(tab);
 
   std::shared_ptr<ITab> result;
   try {
@@ -146,13 +125,14 @@ task<std::shared_ptr<ITab>> TabsList::LoadTabFromJSON(
   }
 
   if (tab.contains("Bookmarks")) {
-    RestoreSavedBookmarks(*result, tab.at("Bookmarks"));
+    result->SetPersistentBookmarks(ParseSavedBookmarks(tab.at("Bookmarks")));
   }
 
   co_return result;
 }
 
 task<void> TabsList::LoadSettings(nlohmann::json config) {
+  mUnloadableTabs.clear();
   if (config.is_null()) {
     co_await LoadDefaultSettings();
     co_return;
@@ -165,10 +145,19 @@ task<void> TabsList::LoadSettings(nlohmann::json config) {
   }
 
   decltype(mTabs) tabs;
-  for (auto&& it: awaitables) {
-    auto tab = co_await std::move(it);
+  for (std::size_t i = 0; i < awaitables.size(); ++i) {
+    std::shared_ptr<ITab> tab;
+    try {
+      tab = co_await std::move(awaitables.at(i));
+    } catch (const std::exception& e) {
+      dprint.Warning("Skipping an app: {}", e.what());
+    } catch (const winrt::hresult_error& e) {
+      dprint.Warning("Skipping an app: {}", winrt::to_string(e.message()));
+    }
     if (tab) {
       tabs.push_back(std::move(tab));
+    } else {
+      mUnloadableTabs.push_back(jsonTabs.at(i));
     }
   }
 
@@ -201,48 +190,52 @@ task<void> TabsList::LoadDefaultSettings() {
 
 nlohmann::json TabsList::GetSettings() const {
   std::vector<nlohmann::json> ret;
-
   for (const auto& tab: mTabs) {
-    std::string type;
+    if (auto savedTab = this->GetTabSettings(tab); !savedTab.is_null()) {
+      ret.push_back(std::move(savedTab));
+    }
+  }
+  ret.append_range(mUnloadableTabs);
+  return ret;
+}
+
+nlohmann::json TabsList::GetTabSettings(
+  const std::shared_ptr<ITab>& tab) const {
+  std::string type;
 #define IT(_, it) \
   if (type.empty() && std::dynamic_pointer_cast<it##Tab>(tab)) { \
     type = #it; \
   }
-    OPENKNEEBOARD_TAB_TYPES
+  OPENKNEEBOARD_TAB_TYPES
 #undef IT
-    if (type.empty() && std::dynamic_pointer_cast<PluginTab>(tab)) {
-      type = "Plugin";
-    }
-    if (type.empty()) {
-      dprint("Unknown type for tab {}", tab->GetTitle());
-      OPENKNEEBOARD_BREAK;
-      continue;
-    }
-
-    nlohmann::json savedTab {
-      {"Type", type},
-      {"Title", tab->GetTitle()},
-      {"ID", winrt::to_string(winrt::to_hstring(tab->GetPersistentID()))},
-    };
-
-    auto withSettings = std::dynamic_pointer_cast<ITabWithSettings>(tab);
-    if (withSettings) {
-      auto settings = withSettings->GetSettings();
-      if (!settings.is_null()) {
-        savedTab.emplace("Settings", settings);
-      }
-    }
-
-    auto bmArray = SerializeTabBookmarks(*tab);
-    if (!bmArray.empty()) {
-      savedTab.emplace("Bookmarks", std::move(bmArray));
-    }
-
-    ret.push_back(savedTab);
-    continue;
+  if (type.empty() && std::dynamic_pointer_cast<PluginTab>(tab)) {
+    type = "Plugin";
+  }
+  if (type.empty()) {
+    dprint("Unknown type for tab {}", tab->GetTitle());
+    OPENKNEEBOARD_BREAK;
+    return nullptr;
   }
 
-  return ret;
+  nlohmann::json savedTab {
+    {"Type", type},
+    {"Title", tab->GetTitle()},
+    {"ID", winrt::to_string(winrt::to_hstring(tab->GetPersistentID()))},
+  };
+
+  auto withSettings = std::dynamic_pointer_cast<ITabWithSettings>(tab);
+  if (withSettings) {
+    auto settings = withSettings->GetSettings();
+    if (!settings.is_null()) {
+      savedTab.emplace("Settings", settings);
+    }
+  }
+
+  auto bmArray = SerializeTabBookmarks(*tab);
+  if (!bmArray.empty()) {
+    savedTab.emplace("Bookmarks", std::move(bmArray));
+  }
+  return savedTab;
 }
 
 std::vector<std::shared_ptr<ITab>> TabsList::GetTabs() const { return mTabs; }
@@ -253,7 +246,9 @@ task<void> TabsList::SetTabs(std::vector<std::shared_ptr<ITab>> tabs) {
   }
 
   {
-    const auto oldTabs = std::exchange(mTabs, {});
+    // Not empty while waiting: saving or moving a kneeboard then would lose
+    // the apps
+    const auto oldTabs = std::exchange(mTabs, tabs);
     std::vector<task<void>> disposers;
     for (auto tab: oldTabs) {
       if (!std::ranges::contains(tabs, tab->GetRuntimeID(), [](auto it) {
@@ -269,7 +264,6 @@ task<void> TabsList::SetTabs(std::vector<std::shared_ptr<ITab>> tabs) {
     }
   }
 
-  mTabs = tabs;
   for (auto token: mTabEvents) {
     RemoveEventListener(token);
   }

@@ -89,11 +89,11 @@ task<void> TabViewUILayer::Render(
       tabView ? tabView->GetPageID().GetTemporaryValue() : 0ui64, "PageID"));
 
   if (!tabView) {
-    this->RenderError(rc.d2d(), _("No Tab View"), rect);
+    this->RenderError(rc.d2d(), _("No app"), rect);
     co_return;
   }
   if (!tab) {
-    this->RenderError(rc.d2d(), _("No Tab"), rect);
+    this->RenderError(rc.d2d(), _("No app"), rect);
     co_return;
   }
   const auto pageCount = tab->GetPageCount();

@@ -38,9 +38,6 @@ struct DisplaySettingsPage
   winrt::Windows::UI::Color Tint();
   OpenKneeboard::fire_and_forget Tint(winrt::Windows::UI::Color value);
 
-  float TextPageFontSize();
-  OpenKneeboard::fire_and_forget TextPageFontSize(float value);
-
   bool InGameHeader() const noexcept;
   OpenKneeboard::fire_and_forget InGameHeader(bool) noexcept;
 

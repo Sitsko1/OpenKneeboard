@@ -36,6 +36,9 @@ struct SettingsSubpageData : SettingsSubpageDataT<SettingsSubpageData> {
   hstring Description();
   void Description(hstring const& value);
 
+  /// What screen readers call it in the list
+  hstring ToString() const { return mTitle; }
+
  private:
   hstring mGlyph;
   hstring mTitle;
