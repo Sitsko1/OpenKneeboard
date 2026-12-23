@@ -143,13 +143,11 @@ TEST(KneeboardApps, DropDeletedApps) {
       {Kneeboard(K1), Kneeboard(K2)},
       {{K1, false, {X, A, B}}, {K2, false, {X}}, {C, false, {B}}});
     k.mApps.mRemovedApps = {Tab(B)};
-    k.mViews.mViews[0].mDefaultTabID = X;
-    k.mViews.mViews[1].mDefaultTabID = B;
     return k;
   }();
 
   auto k = before;
-  DropDeletedApps(k, nlohmann::json::array({Tab(A)}));
+  DropDeletedApps(k.mApps, nlohmann::json::array({Tab(A)}));
   EXPECT_EQ(List(k, K1), (Guids {A, B}));
   EXPECT_FALSE(GetAppList(k.mApps, K1).mCycleAllApps);
   // Or it would show "No apps"
@@ -158,23 +156,41 @@ TEST(KneeboardApps, DropDeletedApps) {
   // Nothing was deleted from this one
   EXPECT_EQ(List(k, C), (Guids {B}));
   EXPECT_FALSE(GetAppList(k.mApps, C).mCycleAllApps);
-  EXPECT_EQ(k.mViews.mViews[0].mDefaultTabID, winrt::guid {});
-  EXPECT_EQ(k.mViews.mViews[1].mDefaultTabID, B);
 
   // An app that can't be loaded isn't a deleted one
   auto broken = Tab(X);
   broken["Type"] = "FromANewerVersion";
   k = before;
-  DropDeletedApps(k, nlohmann::json::array({Tab(A), broken}));
+  DropDeletedApps(k.mApps, nlohmann::json::array({Tab(A), broken}));
   EXPECT_EQ(k, before);
   // The apps aren't known
-  DropDeletedApps(k, nullptr);
+  DropDeletedApps(k.mApps, nullptr);
   EXPECT_EQ(k, before);
   // Which app was this?
   auto damaged = Tab(X);
   damaged["ID"] = "nonsense";
-  DropDeletedApps(k, nlohmann::json::array({Tab(A), damaged}));
+  DropDeletedApps(k.mApps, nlohmann::json::array({Tab(A), damaged}));
   EXPECT_EQ(k, before);
+}
+
+// Or the next save would stop it from following the default profile's
+TEST(KneeboardApps, DropDeletedAppsKeepsInheritedKneeboards) {
+  const auto defaultTabs = nlohmann::json::array({Tab(A), Tab(B)});
+  auto defaults = With({Kneeboard(K1)}, {{K1, false, {X, A}}});
+  defaults.mViews.mViews[0].mDefaultTabID = B;
+  DropDeletedApps(defaults.mApps, defaultTabs);
+  ASSERT_EQ(List(defaults, K1), (Guids {A}));
+
+  // It has its own apps, without the one that the kneeboard opens with
+  auto profile = defaults;
+  DropDeletedApps(profile.mApps, nlohmann::json::array({Tab(A)}));
+  EXPECT_EQ(profile.mViews, defaults.mViews);
+
+  // The lists are only inherited along with the apps
+  profile = defaults;
+  DropDeletedApps(profile.mApps, defaultTabs);
+  EXPECT_FALSE(ShouldSaveKneeboardApps(
+    false, profile.mApps, defaults.mApps, defaultTabs, defaultTabs));
 }
 
 TEST(KneeboardApps, PlaceApp) {

@@ -413,11 +413,13 @@ void DropMissingApps(Kneeboards& k, const Guids& available) {
   }
 }
 
-void DropDeletedApps(Kneeboards& k, const nlohmann::json& savedTabs) {
+void DropDeletedApps(
+  KneeboardAppsSettings& apps,
+  const nlohmann::json& savedTabs) {
   if (!savedTabs.is_array()) {
     return;
   }
-  const auto& removed = k.mApps.mRemovedApps;
+  const auto& removed = apps.mRemovedApps;
   if (std::ranges::contains(savedTabs, winrt::guid {}, &GetSavedAppID)) {
     // It could be any of the missing ones
     return;
@@ -427,14 +429,9 @@ void DropDeletedApps(Kneeboards& k, const nlohmann::json& savedTabs) {
       std::ranges::contains(savedTabs, id, &GetSavedAppID)
       || std::ranges::contains(removed, id, &GetSavedAppID));
   };
-  for (auto& list: k.mApps.mKneeboards) {
+  for (auto& list: apps.mKneeboards) {
     if (std::erase_if(list.mApps, isDeleted) && list.mApps.empty()) {
       list.mCycleAllApps = true;
-    }
-  }
-  for (auto& view: k.mViews.mViews) {
-    if (isDeleted(view.mDefaultTabID)) {
-      view.mDefaultTabID = {};
     }
   }
 }

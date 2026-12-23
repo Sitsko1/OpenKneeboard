@@ -364,10 +364,7 @@ Settings Settings::Load(
     settings.mUnreadable.insert("KneeboardApps");
   }
   if (haveTabs) {
-    Kneeboards kneeboards {settings.mViews, settings.mKneeboardApps};
-    DropDeletedApps(kneeboards, settings.mTabs);
-    settings.mViews = std::move(kneeboards.mViews);
-    settings.mKneeboardApps = std::move(kneeboards.mApps);
+    DropDeletedApps(settings.mKneeboardApps, settings.mTabs);
   }
 
   if (

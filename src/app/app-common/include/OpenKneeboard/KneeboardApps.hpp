@@ -175,7 +175,10 @@ void DropMissingApps(Kneeboards&, const Guids& available);
 /// follows: drops IDs that are neither in the saved apps nor in mRemovedApps.
 /// An app that fails to load is still in `savedTabs`, so it keeps its places. A
 /// list that this leaves empty turns cycle on.
-void DropDeletedApps(Kneeboards&, const nlohmann::json& savedTabs);
+///
+/// `ViewSettings::mDefaultTabID` can still be a deleted app: the kneeboards may
+/// be the default profile's, and changing them would stop following those.
+void DropDeletedApps(KneeboardAppsSettings&, const nlohmann::json& savedTabs);
 
 std::optional<uint8_t> ClampActiveKneeboard(uint8_t current, std::size_t count);
 
