@@ -33,7 +33,8 @@ CefString GetSimHubJS() { return JSSources::Get().SimHub<CefString>(); }
 // Empty for those that don't have one, such as `about:blank`
 std::string GetOrigin(const CefString& url) {
   CefURLParts parts;
-  if (!CefParseURL(url, parts)) {
+  // CEF asserts that it has one to parse
+  if (url.empty() || !CefParseURL(url, parts)) {
     return {};
   }
   return CefString(&parts.origin).ToString();
