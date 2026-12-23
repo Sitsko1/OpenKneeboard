@@ -19,7 +19,8 @@ void UILayerBase::PostNextCursorEvent(
   const auto [first, rest] = Split(next);
 
   if (cursorEvent.mTouchState == CursorTouchState::NotNearSurface) {
-    first->PostCursorEvent(rest, context, KneeboardViewID, {});
+    first->PostCursorEvent(
+      rest, context, KneeboardViewID, {.mSource = cursorEvent.mSource});
     return;
   }
 
@@ -39,7 +40,8 @@ void UILayerBase::PostNextCursorEvent(
   if (
     nextEvent.mX < 0 || nextEvent.mX > 1 || nextEvent.mY < 0
     || nextEvent.mY > 1) {
-    first->PostCursorEvent(rest, context, KneeboardViewID, {});
+    first->PostCursorEvent(
+      rest, context, KneeboardViewID, {.mSource = cursorEvent.mSource});
   } else {
     first->PostCursorEvent(rest, context, KneeboardViewID, nextEvent);
   }

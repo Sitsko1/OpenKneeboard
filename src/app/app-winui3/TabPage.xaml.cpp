@@ -142,6 +142,12 @@ OpenKneeboard::fire_and_forget TabPage::final_release(
   co_await instance->mUIThread;
 }
 
+// With the source, or the header takes it for a tablet's and drops it, as this
+// window doesn't draw the header
+static constexpr CursorEvent OutsidePage {
+  .mSource = CursorSource::WindowPointer,
+};
+
 void TabPage::InitializePointerSource() {
   mDQC = DispatcherQueueController::CreateOnDedicatedThread();
   mDQC.DispatcherQueue().TryEnqueue([weak = get_weak()]() {
@@ -168,7 +174,7 @@ void TabPage::InitializePointerSource() {
     ips.PointerWheelChanged(onPointerEvent);
     ips.PointerExited([weak](const auto&, const auto&) {
       if (auto self = weak.get()) {
-        self->EnqueueCursorEvent({});
+        self->EnqueueCursorEvent(OutsidePage);
       }
     });
   });
@@ -794,7 +800,7 @@ void TabPage::EnqueuePointerPoint(const PointerPoint& pp) {
   y /= metrics.mRenderSize.Height();
 
   if (x < 0 || x > 1 || y < 0 || y > 1) {
-    this->EnqueueCursorEvent({});
+    this->EnqueueCursorEvent(OutsidePage);
     return;
   }
 
