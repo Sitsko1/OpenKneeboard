@@ -41,11 +41,21 @@
         </VisualState>
         <VisualState>
           <VisualState.StateTriggers>
+            <AdaptiveTrigger MinWindowWidth="480"/>
+          </VisualState.StateTriggers>
+          <VisualState.Setters>
+            <Setter Target="Buttons.(Grid.Row)" Value="1"/>
+            <Setter Target="Buttons.(Grid.Column)" Value="0"/>
+          </VisualState.Setters>
+        </VisualState>
+        <VisualState>
+          <VisualState.StateTriggers>
             <AdaptiveTrigger MinWindowWidth="0"/>
           </VisualState.StateTriggers>
           <VisualState.Setters>
             <Setter Target="Buttons.(Grid.Row)" Value="1"/>
             <Setter Target="Buttons.(Grid.Column)" Value="0"/>
+            <Setter Target="Buttons.Orientation" Value="Vertical"/>
           </VisualState.Setters>
         </VisualState>
       </VisualStateGroup>
@@ -88,6 +98,18 @@
             <TextBlock Text="Edit layout"/>
           </StackPanel>
         </Button>
+        <!-- A disabled button shows no tooltip, so this does -->
+        <Border x:Name="AddAnotherFrame" Background="Transparent">
+          <Button
+            x:Name="AddAnotherButton"
+            AutomationProperties.Name="Add kneeboard"
+            Click="OnAddClick">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <FontIcon FontSize="16" Glyph="&#xE710;"/>
+              <TextBlock Text="Add kneeboard"/>
+            </StackPanel>
+          </Button>
+        </Border>
       </StackPanel>
     </Grid>
     <ScrollViewer Grid.Row="1">

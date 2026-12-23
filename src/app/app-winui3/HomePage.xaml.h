@@ -35,6 +35,7 @@ struct HomePage : HomePageT<HomePage>, OpenKneeboard::EventReceiver {
   void OnTilesSizeChanged(
     const IInspectable&,
     const Microsoft::UI::Xaml::SizeChangedEventArgs&);
+  void OnStartClick(const IInspectable&, const IInspectable&);
   void OnAppsClick(const IInspectable&, const IInspectable&);
   void OnKneeboardsClick(const IInspectable&, const IInspectable&);
 
@@ -42,7 +43,11 @@ struct HomePage : HomePageT<HomePage>, OpenKneeboard::EventReceiver {
   winrt::apartment_context mUIThread {};
   OpenKneeboard::audited_ptr<OpenKneeboard::KneeboardState> mKneeboard;
 
+  std::ptrdiff_t mNextStep {};
+
   void Refresh();
+  /// What's left to do before a kneeboard shows something
+  void RefreshSteps();
   void RefreshApps();
   void RefreshKneeboards();
 };

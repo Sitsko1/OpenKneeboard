@@ -36,6 +36,29 @@
           x:Name="SubtitleText"
           Style="{StaticResource SecondaryTextStyle}"/>
       </StackPanel>
+      <StackPanel
+        x:Name="StartCard"
+        Padding="24,20"
+        Spacing="16"
+        CornerRadius="{ThemeResource ControlCornerRadius}"
+        BorderThickness="2"
+        BorderBrush="{ThemeResource AccentButtonBackground}"
+        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+        <TextBlock
+          Style="{StaticResource SubtitleTextBlockStyle}"
+          AutomationProperties.HeadingLevel="Level2"
+          Text="Start here"/>
+        <StackPanel x:Name="Steps" Spacing="8"/>
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button
+            x:Name="StartButton"
+            Style="{StaticResource AccentButtonStyle}"
+            Click="OnStartClick"/>
+          <HyperlinkButton
+            Content="Quick-start guide"
+            NavigateUri="https://github.com/Sitsko1/OpenKneeboard/blob/master/docs/quick-start.md"/>
+        </StackPanel>
+      </StackPanel>
       <Grid
         x:Name="Tiles"
         ColumnSpacing="24"
@@ -67,43 +90,11 @@
               Style="{StaticResource SecondaryTextStyle}"/>
           </Grid>
         </Button>
-        <Grid>
-          <Button
-            x:Name="KneeboardsTile"
-            Style="{StaticResource TileStyle}"
-            Click="OnKneeboardsClick">
-            <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="16">
-              <StackPanel>
-                <TextBlock
-                  Style="{StaticResource TitleTextBlockStyle}"
-                  Text="Kneeboards"/>
-                <TextBlock
-                  Style="{StaticResource SecondaryTextStyle}"
-                  Text="Where they sit, and which apps each one shows"/>
-              </StackPanel>
-              <Viewbox
-                x:Name="Picture"
-                Grid.Row="1"
-                MaxWidth="480"/>
-              <StackPanel
-                x:Name="KneeboardList"
-                Grid.Row="2"
-                Spacing="4"/>
-              <TextBlock
-                x:Name="NextAppText"
-                Grid.Row="3"
-                Style="{StaticResource SecondaryTextStyle}"/>
-            </Grid>
-          </Button>
-          <Grid
-            x:Name="FirstKneeboard"
-            Padding="24,20"
-            RowDefinitions="Auto,Auto,*"
-            RowSpacing="16"
-            CornerRadius="{ThemeResource ControlCornerRadius}"
-            BorderThickness="2"
-            BorderBrush="{ThemeResource AccentButtonBackground}"
-            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+        <Button
+          x:Name="KneeboardsTile"
+          Style="{StaticResource TileStyle}"
+          Click="OnKneeboardsClick">
+          <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="16">
             <StackPanel>
               <TextBlock
                 Style="{StaticResource TitleTextBlockStyle}"
@@ -113,30 +104,19 @@
                 Text="Where they sit, and which apps each one shows"/>
             </StackPanel>
             <Viewbox
-              x:Name="EmptyPicture"
+              x:Name="Picture"
               Grid.Row="1"
               MaxWidth="480"/>
-            <StackPanel Grid.Row="2">
-              <TextBlock
-                Style="{StaticResource BodyStrongTextBlockStyle}"
-                TextWrapping="Wrap"
-                Text="Start here: place your first kneeboard"/>
-              <TextBlock
-                Style="{StaticResource SecondaryTextStyle}"
-                Text="Then choose which apps it shows."/>
-              <Button
-                Margin="0,16,0,0"
-                Style="{StaticResource AccentButtonStyle}"
-                AutomationProperties.Name="Place a kneeboard"
-                Click="OnKneeboardsClick">
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                  <FontIcon FontSize="16" Glyph="&#xE710;"/>
-                  <TextBlock Text="Place a kneeboard"/>
-                </StackPanel>
-              </Button>
-            </StackPanel>
+            <StackPanel
+              x:Name="KneeboardList"
+              Grid.Row="2"
+              Spacing="4"/>
+            <TextBlock
+              x:Name="NextAppText"
+              Grid.Row="3"
+              Style="{StaticResource SecondaryTextStyle}"/>
           </Grid>
-        </Grid>
+        </Button>
       </Grid>
     </StackPanel>
   </ScrollViewer>

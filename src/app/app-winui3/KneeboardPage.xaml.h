@@ -17,6 +17,8 @@
 #include <OpenKneeboard/ITab.hpp>
 #include <OpenKneeboard/KneeboardApps.hpp>
 
+#include <OpenKneeboard/KneeboardsUndo.hpp>
+
 #include <OpenKneeboard/audited_ptr.hpp>
 #include <OpenKneeboard/task.hpp>
 
@@ -54,6 +56,12 @@ struct KneeboardPage : KneeboardPageT<KneeboardPage>,
   void OnEditLayoutClick(const IInspectable&, const IInspectable&);
   void OnDeleteClick(const IInspectable&, const IInspectable&);
   void OnAssignAppsClick(const IInspectable&, const IInspectable&);
+
+  void OnWhileFlyingClick(const IInspectable&, const IInspectable&);
+  void OnUndoClick(const IInspectable&, const IInspectable&);
+  void OnPageKeyDown(
+    const IInspectable&,
+    const Microsoft::UI::Xaml::Input::KeyRoutedEventArgs&);
 
   void OnDragStarting(const IInspectable&, const IInspectable&);
   void OnDragCompleted(const IInspectable&, const IInspectable&);
@@ -97,6 +105,8 @@ struct KneeboardPage : KneeboardPageT<KneeboardPage>,
     nullptr};
   std::shared_ptr<OpenKneeboard::KneeboardView> mView;
   OpenKneeboard::EventHandlerToken mViewEvent;
+  OpenKneeboard::EventHandlerToken mCurrentAppEvent;
+  OpenKneeboard::KneeboardsUndo mUndo;
 
   /// The controls are being filled in, not changed by the user
   bool mRefreshing = false;
@@ -123,6 +133,9 @@ struct KneeboardPage : KneeboardPageT<KneeboardPage>,
 
   /// These save the kneeboard's settings, if it's still there and they change
   /// something.
+  void Enqueue(std::function<void(OpenKneeboard::Kneeboards&)>);
+  void Undo();
+  /// Saves it, so that it can be undone
   void Change(std::function<void(OpenKneeboard::Kneeboards&)>);
   void ChangeView(std::function<void(OpenKneeboard::ViewSettings&)>);
   void ChangeVR(std::function<void(VRSettings&)>);

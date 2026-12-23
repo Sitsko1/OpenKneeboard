@@ -10,6 +10,7 @@
 #include "HomePage.g.cpp"
 // clang-format on
 
+#include "AssignAppsPage.xaml.h"
 #include "Globals.h"
 #include "KneeboardControls.h"
 #include "KneeboardThumbnail.h"
@@ -30,6 +31,9 @@
 
 #include <algorithm>
 #include <format>
+#include <iterator>
+#include <string_view>
+#include <utility>
 
 using namespace OpenKneeboard;
 using namespace winrt::Microsoft::UI::Xaml;
@@ -66,21 +70,60 @@ void HomePage::OnNavigatedFrom(const Navigation::NavigationEventArgs&) {
 }
 
 void HomePage::Refresh() {
-  const auto isAnyKneeboard =
-    !mKneeboard->GetKneeboards().mViews.mViews.empty();
   const auto profiles = mKneeboard->GetProfileSettings();
   std::string subtitle;
-  if (!isAnyKneeboard) {
-    subtitle = _("Two steps: place your kneeboards, then assign apps");
-  } else if (profiles.mEnabled) {
+  if (profiles.mEnabled) {
     subtitle =
       std::format(_("For the {} profile"), profiles.GetActiveProfile().mName);
   }
   SubtitleText().Text(to_hstring(subtitle));
   SubtitleText().Visibility(VisibleIf(!subtitle.empty()));
 
+  this->RefreshSteps();
   this->RefreshApps();
   this->RefreshKneeboards();
+}
+
+void HomePage::RefreshSteps() {
+  const auto k = mKneeboard->GetKneeboards();
+  const auto available = GetAvailableApps(mKneeboard.get());
+  const std::pair<std::string_view, bool> steps[] {
+    {_("Place a kneeboard"), !k.mViews.mViews.empty()},
+    {_("Add apps"), !available.empty()},
+    {_("Assign the apps to your kneeboard"),
+     !GetAppsOnKneeboards(k, available).empty()},
+  };
+  const auto next = std::ranges::find(steps, false, [](const auto& it) {
+    return it.second;
+  }) - std::begin(steps);
+  mNextStep = next;
+  const auto isDone = next == std::ssize(steps);
+  StartCard().Visibility(VisibleIf(!isDone));
+  if (isDone) {
+    return;
+  }
+
+  Steps().Children().Clear();
+  for (int i = 0; i < std::ssize(steps); ++i) {
+    const auto& [name, done] = steps[i];
+    TextBlock text;
+    text.Text(to_hstring(
+      done ? std::format("\u2713  {}", name)
+           : std::format("{}.  {}", i + 1, name)));
+    text.TextWrapping(TextWrapping::Wrap);
+    if (done) {
+      text.Opacity(0.7);
+      Automation::AutomationProperties::SetName(
+        text, to_hstring(std::format(_("{}, done"), name)));
+    } else if (i == next) {
+      text.FontWeight(Microsoft::UI::Text::FontWeights::SemiBold());
+    }
+    Steps().Children().Append(text);
+  }
+  StartButton().Content(box_value(
+    next == 0       ? _(L"Place a kneeboard")
+      : next == 1   ? _(L"Add apps")
+                    : _(L"Assign apps")));
 }
 
 void HomePage::RefreshApps() {
@@ -128,13 +171,6 @@ void HomePage::RefreshApps() {
 
 void HomePage::RefreshKneeboards() {
   const auto views = mKneeboard->GetKneeboards().mViews.mViews;
-  KneeboardsTile().Visibility(VisibleIf(!views.empty()));
-  FirstKneeboard().Visibility(VisibleIf(views.empty()));
-  if (views.empty()) {
-    EmptyPicture().Child(CreateKneeboardThumbnail({}, {}, PictureSize));
-    return;
-  }
-
   Picture().Child(CreateKneeboardThumbnail(views, views, PictureSize));
 
   KneeboardList().Children().Clear();
@@ -170,7 +206,8 @@ void HomePage::RefreshKneeboards() {
 
   const auto bindings =
     DescribeBindings(mKneeboard.get(), UserAction::NEXT_TAB);
-  const auto nextApp = bindings.empty()
+  const auto nextApp = views.empty() ? std::string {_("No kneeboards yet.")}
+    : bindings.empty()
     ? std::string {_("Next app: not set")}
     : std::format(_("Next app: {}"), bindings);
   NextAppText().Text(to_hstring(nextApp));
@@ -183,6 +220,21 @@ void HomePage::OnTilesSizeChanged(
   const SizeChangedEventArgs& args) {
   if (args.NewSize().Width != args.PreviousSize().Width) {
     ArrangeInColumns(Tiles(), args.NewSize().Width, MinTileWidth);
+  }
+}
+
+void HomePage::OnStartClick(
+  const IInspectable& sender,
+  const IInspectable& args) {
+  switch (mNextStep) {
+    case 0:
+      this->OnKneeboardsClick(sender, args);
+      return;
+    case 1:
+      this->OnAppsClick(sender, args);
+      return;
+    default:
+      AssignAppsPage::Open(Frame());
   }
 }
 

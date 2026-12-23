@@ -7,6 +7,7 @@
   xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
   mc:Ignorable="d"
   SizeChanged="OnSizeChanged"
+  KeyDown="OnPageKeyDown"
   Background="{ThemeResource SystemChromeMediumLowColor}">
   <Page.Resources>
     <Style x:Key="CardStyle" TargetType="StackPanel">
@@ -44,12 +45,17 @@
         <FontIcon
           FontSize="16"
           Glyph="{x:Bind Glyph, Mode=OneWay}"/>
-        <TextBlock
-          Grid.Column="1"
-          VerticalAlignment="Center"
-          TextTrimming="CharacterEllipsis"
-          TextWrapping="NoWrap"
-          Text="{x:Bind Name, Mode=OneWay}"/>
+        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+          <TextBlock
+            TextTrimming="CharacterEllipsis"
+            TextWrapping="NoWrap"
+            Text="{x:Bind Name, Mode=OneWay}"/>
+          <TextBlock
+            Style="{StaticResource CaptionTextBlockStyle}"
+            Foreground="{ThemeResource SystemFillColorSuccessBrush}"
+            Text="{x:Bind Status, Mode=OneWay}"
+            Visibility="{x:Bind local:AppUIData.VisibleIfText(Status), Mode=OneWay}"/>
+        </StackPanel>
         <Button
           Grid.Column="2"
           Tag="{x:Bind InstanceID, Mode=OneWay}"
@@ -120,6 +126,18 @@
       Spacing="8">
       <StackPanel Orientation="Horizontal" Spacing="8">
         <Button
+          x:Name="UndoButton"
+          IsEnabled="False"
+          AutomationProperties.Name="Undo"
+          AutomationProperties.AcceleratorKey="Ctrl+Z"
+          ToolTipService.ToolTip="Undo (Ctrl+Z)"
+          Click="OnUndoClick">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <FontIcon FontSize="16" Glyph="&#xE7A7;"/>
+            <TextBlock Text="Undo"/>
+          </StackPanel>
+        </Button>
+        <Button
           AutomationProperties.Name="Edit layout"
           Click="OnEditLayoutClick">
           <StackPanel Orientation="Horizontal" Spacing="8">
@@ -142,6 +160,7 @@
           </StackPanel>
         </Button>
         <Button
+          x:Name="AssignButton"
           Style="{StaticResource AccentButtonStyle}"
           AutomationProperties.Name="Assign apps"
           Click="OnAssignAppsClick">
@@ -209,7 +228,9 @@
                   Toggled="OnCycleToggled"/>
               </StackPanel>
             </StackPanel>
-            <local:WhileFlyingControl/>
+            <HyperlinkButton
+              Content="Set the buttons for use while flying"
+              Click="OnWhileFlyingClick"/>
           </StackPanel>
           <StackPanel
             x:Name="SettingsPane"
@@ -317,7 +338,7 @@
                     x:Name="ZoomBox"
                     Grid.Row="0"
                     Grid.Column="0"
-                    Header="Zoom"
+                    Header="Zoom amount"
                     SpinButtonPlacementMode="Compact"/>
                   <ComboBox
                     x:Name="LookAreaCombo"
@@ -352,7 +373,7 @@
                     x:Name="LookOpacityBox"
                     Grid.Row="2"
                     Grid.Column="1"
-                    Header="When looked at"
+                    Header="Opacity when looked at"
                     SpinButtonPlacementMode="Compact"/>
                   <ComboBox
                     x:Name="MirrorCombo"
@@ -366,16 +387,22 @@
                     Grid.Row="3"
                     Grid.Column="1"
                     HorizontalAlignment="Stretch"
-                    Header="Toolbar, footer"
+                    Header="Toolbar and footer"
                     SelectionChanged="OnToolbarChanged">
                     <x:String>Shown</x:String>
                     <x:String>Hidden</x:String>
                   </ComboBox>
-                  <TextBlock
-                    x:Name="MirrorText"
+                  <StackPanel
                     Grid.Row="4"
                     Grid.ColumnSpan="2"
-                    Style="{StaticResource SecondaryTextStyle}"/>
+                    Spacing="4">
+                    <TextBlock
+                      Style="{StaticResource SecondaryTextStyle}"
+                      Text="Look area is how near the kneeboard you need to look for it to count. Larger counts sooner."/>
+                    <TextBlock
+                      x:Name="MirrorText"
+                      Style="{StaticResource SecondaryTextStyle}"/>
+                  </StackPanel>
                 </Grid>
                 <InfoBar
                   x:Name="MirrorBar"
@@ -393,7 +420,7 @@
                 <ComboBox
                   x:Name="OpensWithCombo"
                   HorizontalAlignment="Stretch"
-                  Header="Opens with"
+                  Header="App it starts with"
                   SelectionChanged="OnOpensWithChanged"
                   DropDownClosed="OnDropDownClosed"/>
               </StackPanel>

@@ -179,6 +179,9 @@ struct AssignAppsPage : AssignAppsPageT<AssignAppsPage>,
     std::optional<winrt::guid> before);
   void Remove(const Row&);
   void Clear(const winrt::guid& kneeboard);
+  OpenKneeboard::fire_and_forget Rename(
+    winrt::guid kneeboard,
+    std::string oldName);
   void Undo();
 };
 

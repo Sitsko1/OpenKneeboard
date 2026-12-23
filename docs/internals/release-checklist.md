@@ -6,7 +6,7 @@ parent: Internals
 
 ## Before Release
 
-* Update `Quick Start.pdf`
+* Update `quick-start.md`
 * Update the `APIEvent` path if the format of existing messages has changed in a backwards-incompatible way
 * Check version number in CMakeLists.txt
 

@@ -48,7 +48,7 @@ namespace {
 
 /// On both sides of the page
 constexpr double PagePadding = 48;
-constexpr double MinColumnWidth = 180;
+constexpr double MinColumnWidth = 200;
 constexpr double MaxColumnWidth = 420;
 /// With more, they scroll sideways. A part of the next one shows that.
 constexpr double MaxColumnsInView = 3;
@@ -133,7 +133,7 @@ void AssignAppsPage::Arrange() {
   Grid::SetRow(Buttons(), isStacked ? 1 : 0);
   Grid::SetColumn(Buttons(), isStacked ? 0 : 1);
 
-  const auto appsWidth = std::clamp(width * 0.28, 180.0, 320.0);
+  const auto appsWidth = std::clamp(width * 0.24, 180.0, 320.0);
   AppsPanel().Width(appsWidth);
   const auto spacing = Columns().Spacing();
   const auto available = width - appsWidth - Body().ColumnSpacing();
@@ -207,6 +207,11 @@ AssignAppsPage::Column AssignAppsPage::MakeColumn(const winrt::guid& id) {
           self.Place(
             app->GetPersistentID(), std::nullopt, column.mID, std::nullopt);
         }
+      }));
+  ret.Find<Button>(L"RenameButton")
+    .Click(
+      withColumn([](AssignAppsPage& self, const Column& column, const auto&) {
+        self.Rename(column.mID, column.mName);
       }));
   ret.Find<Button>(L"ClearButton")
     .Click(
@@ -292,7 +297,13 @@ void AssignAppsPage::Refresh() {
 
   std::vector<AppUIData::Data> rows;
   const auto available = GetAvailableApps(mKneeboard.get());
-  const auto shown = GetAppsOnKneeboards(k, available);
+  // Cycling puts every app on a kneeboard, which would hide the ones that the
+  // user hasn't placed yet
+  auto placed = k;
+  for (const auto& view: k.mViews.mViews) {
+    SetCycleAllApps(placed, view.mGuid, false, {});
+  }
+  const auto shown = GetAppsOnKneeboards(placed, available);
   for (const auto& tab: mKneeboard->GetTabsList()->GetTabs()) {
     const auto id = tab->GetPersistentID();
     rows.push_back({
@@ -300,7 +311,7 @@ void AssignAppsPage::Refresh() {
       .mGlyph = to_hstring(GetAppGlyph(tab)),
       .mName = to_hstring(tab->GetTitle()),
       .mKneeboards = shown.contains(id)
-        ? to_hstring(DescribeKneeboards(k, id, available))
+        ? to_hstring(DescribeKneeboards(placed, id, available))
         : hstring {},
     });
   }
@@ -434,6 +445,9 @@ void AssignAppsPage::RefreshColumn(const Column& column, const Kneeboards& k) {
   AutomationProperties::SetName(
     column.mList, to_hstring(std::format(_("Apps on {}"), column.mName)));
   column.Find<UIElement>(L"DropHint").Visibility(VisibleIf(rows.empty()));
+  AutomationProperties::SetName(
+    column.Find<Button>(L"RenameButton"),
+    to_hstring(std::format(_("Rename {}"), column.mName)));
   const auto clear = column.Find<Button>(L"ClearButton");
   clear.Visibility(VisibleIf(!rows.empty()));
   const auto clearName =
@@ -443,7 +457,8 @@ void AssignAppsPage::RefreshColumn(const Column& column, const Kneeboards& k) {
 
   const auto others = column.Find<TextBlock>(L"OthersText");
   others.Text(
-    rows.empty() ? _(L"Every app, in the order of the Apps page")
+    rows.empty() ? _(L"This still shows every app. To empty it, turn off Cycle "
+                     L"through all apps, then select Clear all.")
                  : _(L"and every other app"));
   others.Visibility(VisibleIf(cycles && count > rows.size()));
 
@@ -732,6 +747,28 @@ void AssignAppsPage::Clear(const winrt::guid& kneeboard) {
         : std::format(
             _("All apps removed from {}. Ctrl+Z brings them back."),
             view->mName));
+  });
+}
+
+OpenKneeboard::fire_and_forget AssignAppsPage::Rename(
+  const winrt::guid kneeboard,
+  const std::string oldName) {
+  const auto self = get_strong();
+  // The page can be gone by the time the dialog closes
+  const auto xamlRoot = this->XamlRoot();
+  const auto name =
+    co_await AskKneeboardName(xamlRoot, oldName, /* isNew = */ false);
+  if (name.empty()) {
+    co_return;
+  }
+  if (mHasLeft || this->IsGone() || !this->FindColumn(kneeboard)) {
+    co_await ShowSomethingChanged(xamlRoot, _("Nothing was renamed"));
+    co_return;
+  }
+  this->Change(kneeboard, [kneeboard, name](Kneeboards& k) {
+    if (const auto view = FindView(k, kneeboard)) {
+      view->mName = name;
+    }
   });
 }
 

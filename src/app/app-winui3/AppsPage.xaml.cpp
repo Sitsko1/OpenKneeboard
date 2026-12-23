@@ -125,10 +125,6 @@ AppUIData::Data AppsPage::GetData(const std::shared_ptr<ITab>& tab) const {
   }
 
   const auto [problem, fix] = DescribeAppProblem(kneeboard, tab);
-  const auto isOnKneeboard =
-    GetAppsOnKneeboards(kneeboard->GetKneeboards(), available)
-      .contains(tab->GetPersistentID());
-
   return {
     .mInstanceID = tab->GetRuntimeID().GetTemporaryValue(),
     .mGlyph = to_hstring(GetAppGlyph(tab)),
@@ -141,9 +137,7 @@ AppUIData::Data AppsPage::GetData(const std::shared_ptr<ITab>& tab) const {
       : hstring {},
     .mProblem = to_hstring(problem),
     .mFixLabel = to_hstring(fix),
-    .mAssignLabel = !fix.empty() ? L""
-      : isOnKneeboard            ? _(L"Change kneeboards")
-                                 : _(L"Add to a kneeboard"),
+    .mAssignLabel = fix.empty() ? _(L"Assign to kneeboards") : L"",
   };
 }
 
@@ -159,6 +153,12 @@ void AppsPage::Refresh() {
   }
 
   AppUIData::UpdateRows(List(), mItems, rows);
+  List().Visibility(VisibleIf(!rows.empty()));
+  NoApps().Visibility(VisibleIf(rows.empty()));
+}
+
+void AppsPage::OnAddFirstClick(const IInspectable&, const IInspectable&) {
+  AddButton().Flyout().ShowAt(AddFirstButton());
 }
 
 OpenKneeboard::fire_and_forget AppsPage::RestoreDefaults(

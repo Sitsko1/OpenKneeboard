@@ -272,3 +272,18 @@ TEST(KneeboardsUndo, UndoingAMoveKeepsWhatARestoredKneeboardShows) {
   EXPECT_TRUE(p.Undo({A}));
   EXPECT_TRUE(GetAppList(p.mK.mApps, K2).mCycleAllApps);
 }
+
+TEST(KneeboardsUndo, RestoresTheAppItStartsWith) {
+  Page p;
+  const auto startWith = [&](const winrt::guid& app) {
+    p.Apps(K1, [&](Kneeboards& k) { k.mViews.mViews.at(0).mDefaultTabID = app; });
+  };
+  startWith(A);
+  startWith(B);
+  EXPECT_TRUE(p.Undo());
+  EXPECT_EQ(p.mK.mViews.mViews.at(0).mDefaultTabID, A);
+  startWith(B);
+  // A was deleted since
+  EXPECT_TRUE(p.Undo({B}));
+  EXPECT_EQ(p.mK.mViews.mViews.at(0).mDefaultTabID, B);
+}

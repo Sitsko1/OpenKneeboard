@@ -117,6 +117,11 @@ std::optional<KneeboardsUndo::Entry> KneeboardsUndo::Undo(
     const auto view = FindView(k, entry.mID); view != k.mViews.mViews.end()) {
     view->mName = old->mName;
     view->mVR = old->mVR;
+    if (
+      old->mDefaultTabID == winrt::guid {}
+      || std::ranges::contains(available, old->mDefaultTabID)) {
+      view->mDefaultTabID = old->mDefaultTabID;
+    }
     for (const auto& id: entry.mAppLists) {
       RestoreAppList(k, entry.mBefore, id, available);
     }

@@ -70,7 +70,7 @@
           x:Name="TitleText"
           Style="{StaticResource TitleTextBlockStyle}"
           AutomationProperties.HeadingLevel="Level1"
-          Text="Kneeboards"/>
+          Text="Edit layout"/>
         <TextBlock
           Style="{StaticResource BodyTextBlockStyle}"
           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -220,12 +220,9 @@
                   DropDownClosed="OnDropDownClosed"/>
                 <Button
                   Grid.Column="1"
-                  VerticalAlignment="Stretch"
+                  Content="Rename"
                   AutomationProperties.Name="Rename this kneeboard"
-                  ToolTipService.ToolTip="Rename"
-                  Click="OnRenameClick">
-                  <FontIcon FontSize="16" Glyph="&#xE8AC;"/>
-                </Button>
+                  Click="OnRenameClick"/>
               </Grid>
               <TextBlock
                 x:Name="DistanceText"

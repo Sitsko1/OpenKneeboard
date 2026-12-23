@@ -14,19 +14,19 @@ The Kneeboards page shows them all:
 
 ## Adding a kneeboard
 
-1. Open Kneeboards -> Edit layout
-2. Click "Add kneeboard", and give it a name if you like
+1. Open Kneeboards -> Add kneeboard, and give it a name if you like
+2. Click "Edit layout"
 3. Drag it into place, or use the numbers below the drawing for its position and size
 
 ![The layout page](../screenshots/kneeboard-layout.png)
 
 The drawing is a guide: your cockpit can be different. Check the position in the headset, and recenter first.
 
-To rename a kneeboard, select it on this page and click the button next to its name, or click "Rename" on its own page.
+To rename a kneeboard, click "Rename" next to its name on this page, on the Assign apps page, or on its own page.
 
 ## Choosing the apps
 
-Open Kneeboards -> Assign apps, then drag each app to a kneeboard, or select an app and use the buttons. "Clear all" takes every app off one kneeboard; the apps and their settings stay, and "Undo" brings them back.
+Open Kneeboards -> Assign apps, then drag each app to a kneeboard, or select an app and use the buttons. "Clear all" takes every app off one kneeboard; the apps and their settings stay, and "Undo" brings them back. If "Cycle through all apps" is on, the kneeboard still shows every app: turn that off first to empty it.
 
 ![The Assign apps page](../screenshots/assign-apps.png)
 
@@ -36,7 +36,7 @@ You can also do this for one kneeboard on its own page, or for one app on the ap
 
 ## Showing an app in the game
 
-The OpenKneeboard window has its own view: clicking an app or turning a page there doesn't change what you see in the game. To put an app and its current page on a kneeboard, click "Show on" on the app's page, or "Show now" on the kneeboard's page.
+The OpenKneeboard window has its own view: clicking an app or turning a page there doesn't change what you see in the game. To put an app and its current page on a kneeboard, click "Show on" on the app's page, or "Show now" on the kneeboard's page. Both pages say which app is showing now.
 
 ## Hiding or deleting a kneeboard
 

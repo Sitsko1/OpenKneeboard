@@ -82,6 +82,9 @@ struct AppsPage : AppsPageT<AppsPage>, OpenKneeboard::EventReceiver {
   OpenKneeboard::fire_and_forget RestoreDefaults(
     Windows::Foundation::IInspectable,
     Windows::Foundation::IInspectable);
+  void OnAddFirstClick(
+    const Windows::Foundation::IInspectable&,
+    const Windows::Foundation::IInspectable&);
   OpenKneeboard::fire_and_forget FixProblem(
     Windows::Foundation::IInspectable,
     Windows::Foundation::IInspectable);

@@ -235,5 +235,37 @@
         </Style>
       </ListView.ItemContainerStyle>
     </ListView>
+    <StackPanel
+      x:Name="NoApps"
+      Grid.Row="1"
+      HorizontalAlignment="Center"
+      Margin="0,96"
+      Spacing="16"
+      Visibility="Collapsed">
+      <TextBlock
+        HorizontalAlignment="Center"
+        Style="{StaticResource SubtitleTextBlockStyle}"
+        Text="Add your first app"/>
+      <TextBlock
+        HorizontalAlignment="Center"
+        HorizontalTextAlignment="Center"
+        MaxWidth="480"
+        Style="{StaticResource BodyTextBlockStyle}"
+        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+        Text="An app is something to read or write on: a chart, a folder of images, a mission briefing, a notebook, a web page or a plugin."/>
+      <StackPanel
+        HorizontalAlignment="Center"
+        Orientation="Horizontal"
+        Spacing="8">
+        <Button
+          x:Name="AddFirstButton"
+          Style="{StaticResource AccentButtonStyle}"
+          Content="Add an app"
+          Click="OnAddFirstClick"/>
+        <Button
+          Content="Restore default apps…"
+          Click="RestoreDefaults"/>
+      </StackPanel>
+    </StackPanel>
   </Grid>
 </Page>

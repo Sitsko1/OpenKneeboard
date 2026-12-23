@@ -67,6 +67,18 @@ KneeboardsPage::KneeboardsPage() {
 
 KneeboardsPage::~KneeboardsPage() { this->RemoveAllEventListeners(); }
 
+void KneeboardsPage::OnNavigatedTo(
+  const Navigation::NavigationEventArgs& args) {
+  if (
+    args.NavigationMode() != Navigation::NavigationMode::New
+    || unbox_value_or<hstring>(args.Parameter(), {}) != ShowWhileFlying) {
+    return;
+  }
+  WhileFlying().Loaded([](const IInspectable& sender, auto&&) {
+    sender.as<UIElement>().StartBringIntoView();
+  });
+}
+
 void KneeboardsPage::OnNavigatedFrom(const Navigation::NavigationEventArgs&) {
   this->RemoveAllEventListeners();
 }
@@ -90,14 +102,32 @@ void KneeboardsPage::Refresh() {
     cards.push_back(std::move(card));
   }
 
+  std::vector<std::string> empty;
+  for (const auto& card: cards) {
+    if (card.mApps.empty()) {
+      empty.push_back(card.mName);
+    }
+  }
   SubtitleText().Text(
-    std::ranges::any_of(cards, [](const auto& it) { return it.mApps.empty(); })
-      ? _(L"Next, choose which apps it shows.")
-      : _(L"Select a kneeboard to change its apps or settings."));
+    empty.empty()
+      ? hstring {_(L"Select a kneeboard to change its apps or settings.")}
+      : to_hstring(
+          empty.size() == 1
+            ? std::format(_("{} has no apps yet."), empty.front())
+            : std::format(_("{} have no apps yet."), JoinNames(empty))));
   SubtitleText().Visibility(VisibleIf(!cards.empty()));
   NoKneeboards().Visibility(VisibleIf(cards.empty()));
   WhileFlying().Visibility(VisibleIf(!cards.empty()));
   Buttons().Visibility(VisibleIf(!cards.empty()));
+  const auto isFull = views.size() >= MaxViewCount;
+  const auto reason = isFull
+    ? to_hstring(
+        std::format(_("{} kneeboards is the most you can have."), MaxViewCount))
+    : hstring {};
+  AddAnotherButton().IsEnabled(!isFull);
+  Automation::AutomationProperties::SetHelpText(AddAnotherButton(), reason);
+  ToolTipService::SetToolTip(
+    AddAnotherFrame(), isFull ? box_value(reason) : nullptr);
 
   const auto offerUndo = gDeleted
     && gDeleted->mProfile == mKneeboard->GetProfileSettings().mActiveProfile
@@ -280,10 +310,6 @@ OpenKneeboard::fire_and_forget KneeboardsPage::OnAddClick(
   }
   mKneeboard->ChangeKneeboards(
     profile, [weak = get_weak(), name](Kneeboards& k) {
-      // A second click, before the button was gone
-      if (!k.mViews.mViews.empty()) {
-        return;
-      }
       const auto id = AddKneeboard(k, name);
       if (const auto self = weak.get(); self && id) {
         self->mCardToFocus = *id;

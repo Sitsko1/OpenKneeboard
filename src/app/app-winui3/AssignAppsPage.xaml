@@ -80,24 +80,19 @@
       x:Key="KneeboardAppRow"
       x:DataType="local:AppUIData">
       <Grid
-        ColumnDefinitions="Auto,Auto,*,Auto"
+        ColumnDefinitions="Auto,*,Auto"
         Style="{StaticResource RowStyle}">
         <FontIcon
           FontSize="16"
-          Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-          Glyph="&#xE76F;"/>
-        <FontIcon
-          Grid.Column="1"
-          FontSize="16"
           Glyph="{x:Bind Glyph, Mode=OneWay}"/>
         <TextBlock
-          Grid.Column="2"
+          Grid.Column="1"
           VerticalAlignment="Center"
           TextTrimming="CharacterEllipsis"
           TextWrapping="NoWrap"
           Text="{x:Bind Name, Mode=OneWay}"/>
         <Button
-          Grid.Column="3"
+          Grid.Column="2"
           AutomationProperties.Name="{x:Bind local:AppUIData.ActionName('Remove from this kneeboard', Name), Mode=OneWay}"
           ToolTipService.ToolTip="Remove from this kneeboard"
           Click="OnRemoveClick">
@@ -141,11 +136,13 @@
             ItemContainerStyle="{StaticResource RowContainerStyle}"
             ItemTemplate="{StaticResource KneeboardAppRow}">
             <ListView.Header>
-              <Button
-                x:Name="ClearButton"
+              <StackPanel
                 Margin="0,0,0,4"
-                HorizontalAlignment="Right"
-                Content="Clear all"/>
+                Orientation="Horizontal"
+                Spacing="8">
+                <Button x:Name="RenameButton" Content="Rename"/>
+                <Button x:Name="ClearButton" Content="Clear all"/>
+              </StackPanel>
             </ListView.Header>
             <ListView.Footer>
               <StackPanel Spacing="8" Padding="0,2,0,0">
@@ -291,7 +288,7 @@
               Text="All apps"/>
             <TextBlock
               Style="{StaticResource SecondaryTextStyle}"
-              Text="A dot means it's on a kneeboard already"/>
+              Text="A dot means you put it on a kneeboard"/>
             <TextBlock
               x:Name="NoAppsText"
               Margin="0,12,0,0"

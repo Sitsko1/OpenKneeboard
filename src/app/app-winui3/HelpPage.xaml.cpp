@@ -16,8 +16,6 @@
 
 #include <OpenKneeboard/Filesystem.hpp>
 #include <OpenKneeboard/KneeboardState.hpp>
-#include <OpenKneeboard/LaunchURI.hpp>
-#include <OpenKneeboard/RuntimeFiles.hpp>
 #include <OpenKneeboard/SHM/ActiveConsumers.hpp>
 #include <OpenKneeboard/Settings.hpp>
 #include <OpenKneeboard/TroubleshootingStore.hpp>
@@ -93,13 +91,6 @@ HelpPage::HelpPage() {
 
   this->PopulateVersion();
   this->PopulateLicenses();
-
-  QuickStartLink().Click([]() -> OpenKneeboard::fire_and_forget {
-    const auto quickStartPath =
-      RuntimeFiles::GetInstallationDirectory() / RuntimeFiles::QUICK_START_PDF;
-
-    co_await LaunchURI(to_utf8(quickStartPath));
-  } | drop_winrt_event_args());
 }
 
 HelpPage::~HelpPage() { this->RemoveAllEventListeners(); }

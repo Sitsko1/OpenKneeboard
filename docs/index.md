@@ -18,6 +18,8 @@ Note that OpenKneeboard has **NO WARRANTY**, and [anti-cheat software could theo
 3. Choose what to show in Apps, and where in Kneeboards
 4. Configure your bindings in Settings -> Input; if you're playing in VR, **you almost certainly want to bind 'recenter'** to the same buttons you use for the game.
 
+For more about steps 3 and 4, see the [Quick Start](quick-start.md).
+
 ## WARNING: Anti-Cheat ##
 
 While OpenKneeboard is not a cheat, it does hook into the games rendering and input pipelines, which over-eager anti-cheat systems may consider ban-worthy. While this is similar to how other overlays work (e.g. Steam and Discord), it is possible that using OpenKneeboard may lead to an anti-cheat ban.

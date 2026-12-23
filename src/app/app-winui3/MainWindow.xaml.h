@@ -93,6 +93,9 @@ struct MainWindow : MainWindowT<MainWindow>,
   /// Going back to the page of an app or kneeboard that's gone would show
   /// nothing. Without them, the same page can be there twice in a row.
   void ForgetMissingPages();
+  /// Assigning apps needs the width, so the side menu shrinks to icons there
+  void MakeRoomFor(const winrt::Windows::UI::Xaml::Interop::TypeName& page);
+  bool mReopenPane = false;
   /// What the shown page was opened with
   IInspectable mPageParameter {nullptr};
   OpenKneeboard::fire_and_forget OnAPIEvent(APIEvent);

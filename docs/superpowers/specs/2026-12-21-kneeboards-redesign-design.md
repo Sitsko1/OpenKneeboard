@@ -395,3 +395,23 @@ starts before the results are known.
 | The drawing doesn't match a real cockpit | It's labeled as a guide; phase 2 is the accurate way |
 | Phase 1 is large | The plan orders it so the app works after each task: data model, kneeboards, assign, apps, plugin settings, then removing the old pages |
 | Conflicts with upstream's settings pages | Accepted; the fork has already diverged there |
+
+## 12. Changes after the critique of the built app (2026-12-23, owner approved)
+
+These replace what sections 5.1 to 5.6 say.
+
+- **Home:** until a kneeboard shows an app, a **Start here** card comes first. It has three steps
+  (place a kneeboard, add apps, assign them), a button for the next one, and the Quick Start guide.
+- **Apps:** has an empty state. The button on each row and on the app's page is
+  **Assign to kneeboards**. The DCS apps are named **DCS Aircraft**, **DCS Mission** and
+  **DCS Theater**.
+- **Kneeboards:** has **Add kneeboard**, and names the kneeboards without apps.
+- **Assign apps:** the side menu shrinks to icons while the window is under 1500 wide. Each
+  kneeboard has **Rename**. A dot means the user put the app on a kneeboard; cycling doesn't count.
+  The menu highlights **Kneeboards**, or **Apps** when it was opened for an app.
+- **Kneeboard page:** every change can be undone, as on Assign apps and Edit layout. The app that's
+  showing is marked **Showing now**; the app's page says so too. **While flying** is only on the
+  Kneeboards page, with a link to it (owner). Clearer labels: **Zoom amount**, **Opacity when looked
+  at**, **Toolbar and footer**, **App it starts with**.
+- **Edit layout:** is titled that, and has **Rename** in words.
+- **Quick Start:** `docs/quick-start.md` replaces the PDF in Help.

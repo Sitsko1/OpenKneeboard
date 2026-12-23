@@ -923,23 +923,49 @@ void MainWindow::OpenPage(
   }
 }
 
+void MainWindow::MakeRoomFor(
+  const winrt::Windows::UI::Xaml::Interop::TypeName& page) {
+  constexpr double WideEnough = 1500;
+  const auto navigation = Navigation();
+  const auto isExpanded =
+    navigation.DisplayMode() == NavigationViewDisplayMode::Expanded;
+  if (page.Name == xaml_typename<OpenKneeboardApp::AssignAppsPage>().Name) {
+    if (
+      isExpanded && navigation.IsPaneOpen()
+      && navigation.ActualWidth() < WideEnough) {
+      navigation.IsPaneOpen(false);
+      mReopenPane = true;
+    }
+  } else if (std::exchange(mReopenPane, false) && isExpanded) {
+    navigation.IsPaneOpen(true);
+  }
+}
+
 void MainWindow::OnNavigated(
   const IInspectable&,
   const NavigationEventArgs& args) noexcept {
   const auto page = args.SourcePageType();
   mPageParameter = args.Parameter();
   const auto navigation = Navigation();
+  this->MakeRoomFor(page);
+  const auto isAssigning = IsAnyOf<OpenKneeboardApp::AssignAppsPage>(page);
+  // It can be opened for an app, or from Kneeboards
+  const auto isAssigningApp = isAssigning
+    && AssignAppsTarget::Parse(
+         to_string(unbox_value_or<hstring>(args.Parameter(), {})))
+         .mApp;
   if (IsAnyOf<HomePage>(page)) {
     navigation.SelectedItem(HomeNavItem());
   } else if (
-    IsAnyOf<
+    isAssigningApp
+    || IsAnyOf<
       AppsPage,
       OpenKneeboardApp::AppPage,
-      OpenKneeboardApp::AssignAppsPage,
       OpenKneeboardApp::TabPage>(page)) {
     navigation.SelectedItem(AppsNavItem());
   } else if (
-    IsAnyOf<
+    isAssigning
+    || IsAnyOf<
       OpenKneeboardApp::KneeboardLayoutPage,
       OpenKneeboardApp::KneeboardPage,
       OpenKneeboardApp::KneeboardsPage>(page)) {

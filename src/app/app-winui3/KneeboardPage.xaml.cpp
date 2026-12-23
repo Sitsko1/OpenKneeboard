@@ -61,6 +61,7 @@ KneeboardPage::~KneeboardPage() { this->RemoveAllEventListeners(); }
 void KneeboardPage::OnNavigatedTo(const Navigation::NavigationEventArgs& args) {
   mID = unbox_value<winrt::guid>(args.Parameter());
   mProfile = mKneeboard->GetProfileSettings().mActiveProfile;
+  mUndo = KneeboardsUndo {mKneeboard->GetKneeboards()};
 
   const auto refresh = [](auto self) { self->Refresh(); }
     | bind_refs_front(this) | bind_winrt_context(mUIThread);
@@ -159,7 +160,7 @@ void KneeboardPage::AddFields() {
   addOpacity(LookOpacityBox(), &VROpacitySettings::mGaze);
 }
 
-void KneeboardPage::Change(std::function<void(Kneeboards&)> change) {
+void KneeboardPage::Enqueue(std::function<void(Kneeboards&)> change) {
   ++mPendingChanges;
   mKneeboard->ChangeKneeboards(
     mProfile,
@@ -174,6 +175,44 @@ void KneeboardPage::Change(std::function<void(Kneeboards&)> change) {
         self->Refresh();
       }
     });
+}
+
+void KneeboardPage::Change(std::function<void(Kneeboards&)> change) {
+  this->Enqueue([weak = get_weak(), id = mID, change](Kneeboards& k) {
+    const auto before = k;
+    change(k);
+    if (const auto self = weak.get()) {
+      self->mUndo.Add(before, k, id);
+    }
+  });
+}
+
+void KneeboardPage::OnPageKeyDown(
+  const IInspectable&,
+  const Input::KeyRoutedEventArgs& args) {
+  if (IsUndoKey(args)) {
+    args.Handled(true);
+    this->Undo();
+  }
+}
+
+void KneeboardPage::OnUndoClick(const IInspectable&, const IInspectable&) {
+  this->Undo();
+}
+
+void KneeboardPage::Undo() {
+  if (mIsDragging) {
+    return;
+  }
+  this->Enqueue([weak = get_weak()](Kneeboards& k) {
+    const auto self = weak.get();
+    if (!self || self->mHasLeft) {
+      return;
+    }
+    if (self->mUndo.Undo(k, GetAvailableApps(self->mKneeboard.get()))) {
+      Announce(self->TitleText(), _("Undone"));
+    }
+  });
 }
 
 void KneeboardPage::ChangeView(std::function<void(ViewSettings&)> change) {
@@ -205,6 +244,7 @@ void KneeboardPage::Refresh() {
     return;
   }
   auto k = mKneeboard->GetKneeboards();
+  mUndo.Update(k);
   const auto& views = k.mViews.mViews;
   const auto& view = *FindView(k, mID);
 
@@ -224,6 +264,13 @@ void KneeboardPage::Refresh() {
   this->RefreshVR(view, views);
   this->RefreshApps(k);
   this->RefreshOpensWith(view);
+
+  const auto canUndo = mUndo.CanUndo();
+  const auto wasFocused = UndoButton().FocusState();
+  UndoButton().IsEnabled(canUndo);
+  if (!canUndo && wasFocused != FocusState::Unfocused) {
+    AssignButton().Focus(wasFocused);
+  }
 }
 
 void KneeboardPage::RefreshVR(
@@ -344,12 +391,18 @@ void KneeboardPage::RefreshApps(const Kneeboards& k) {
   const auto view = it == views.end() ? nullptr : *it;
   if (view != mView) {
     this->RemoveEventListener(mViewEvent);
+    this->RemoveEventListener(mCurrentAppEvent);
     mViewEvent = {};
+    mCurrentAppEvent = {};
     mView = view;
     if (view) {
       mViewEvent = AddEventListener(view->evTabsChangedEvent, [](auto self) {
         self->Refresh();
       } | bind_refs_front(this) | bind_winrt_context(mUIThread));
+      mCurrentAppEvent = AddEventListener(
+        view->evCurrentTabChangedEvent,
+        [](auto self, const auto&) { self->Refresh(); } | bind_refs_front(this)
+          | bind_winrt_context(mUIThread));
     }
   }
 
@@ -361,6 +414,7 @@ void KneeboardPage::RefreshApps(const Kneeboards& k) {
   // Swapping kneeboards can give it the other one's apps for a while
   const auto shown =
     view ? view->GetRootTabs() : std::vector<std::shared_ptr<ITab>> {};
+  const auto current = view ? view->GetCurrentTab().lock() : nullptr;
   const auto tabs = mKneeboard->GetTabsList()->GetTabs();
   list.mCycleAllApps = false;
   std::vector<AppUIData::Data> rows;
@@ -373,6 +427,7 @@ void KneeboardPage::RefreshApps(const Kneeboards& k) {
       .mInstanceID = tab->GetRuntimeID().GetTemporaryValue(),
       .mGlyph = to_hstring(GetAppGlyph(tab)),
       .mName = to_hstring(tab->GetTitle()),
+      .mStatus = tab == current ? _(L"Showing now") : L"",
       .mCanShow = std::ranges::contains(shown, tab),
     });
   }
@@ -446,6 +501,14 @@ void KneeboardPage::OnAssignAppsClick(
   const IInspectable&,
   const IInspectable&) {
   AssignAppsPage::Open(Frame(), {.mKneeboard = mID});
+}
+
+void KneeboardPage::OnWhileFlyingClick(
+  const IInspectable&,
+  const IInspectable&) {
+  Frame().Navigate(
+    xaml_typename<OpenKneeboardApp::KneeboardsPage>(),
+    box_value(hstring {KneeboardsPage::ShowWhileFlying}));
 }
 
 void KneeboardPage::OnDeleteClick(const IInspectable&, const IInspectable&) {
@@ -529,6 +592,12 @@ void KneeboardPage::OnShowNowClick(
   const IInspectable&) {
   if (const auto tab = this->GetApp(sender)) {
     ShowOnKneeboard(mKneeboard.get(), mID, tab->GetRuntimeID());
+    Announce(
+      TitleText(),
+      std::format(
+        _("{} is showing on {}"),
+        tab->GetTitle(),
+        to_string(TitleText().Text())));
   }
 }
 

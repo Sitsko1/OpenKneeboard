@@ -176,10 +176,6 @@ void AppPage::Refresh() {
     std::format(
       _("{}. Changes save automatically."),
       DescribeKneeboards(kneeboards, id, available))));
-  AssignButton().Content(box_value(
-    GetAppsOnKneeboards(kneeboards, available).contains(id)
-      ? _(L"Change kneeboards")
-      : _(L"Add to a kneeboard")));
 
   const auto [problem, fix] = DescribeAppProblem(mKneeboard.get(), tab);
   ProblemBar().Message(to_hstring(problem));
@@ -216,11 +212,16 @@ void AppPage::RefreshShowOn() {
         view->evTabsChangedEvent,
         [](auto self) { self->RefreshShowOn(); } | bind_refs_front(this)
           | bind_winrt_context(mUIThread)));
+      mViewEvents.push_back(AddEventListener(
+        view->evCurrentTabChangedEvent,
+        [](auto self, const auto&) { self->RefreshShowOn(); }
+          | bind_refs_front(this) | bind_winrt_context(mUIThread)));
     }
   }
 
   const auto settings = mKneeboard->GetKneeboards().mViews.mViews;
   std::vector<ShowOnTarget> targets;
+  std::vector<std::string> showing;
   for (const auto& view: mViews) {
     const auto it = std::ranges::find(
       settings, view->GetPersistentGUID(), &ViewSettings::mGuid);
@@ -229,8 +230,15 @@ void AppPage::RefreshShowOn() {
       && std::ranges::contains(
         view->GetRootTabs(), mAppID, &ITab::GetRuntimeID)) {
       targets.push_back({it->mGuid, it->mName});
+      const auto current = view->GetCurrentTab().lock();
+      if (current && current->GetRuntimeID() == mAppID) {
+        showing.push_back(it->mName);
+      }
     }
   }
+  ShowingText().Visibility(VisibleIf(!showing.empty()));
+  ShowingText().Text(
+    to_hstring(std::format(_("Showing now on {}."), JoinNames(showing))));
   ShowOnButton().Visibility(VisibleIf(!targets.empty()));
   if (targets == mShowOnTargets) {
     return;
@@ -268,6 +276,14 @@ void AppPage::RefreshShowOn() {
 
 void AppPage::ShowOn(const winrt::guid& kneeboard) {
   ShowOnKneeboard(mKneeboard.get(), kneeboard, mAppID);
+  const auto it =
+    std::ranges::find(mShowOnTargets, kneeboard, &ShowOnTarget::mKneeboard);
+  if (it != mShowOnTargets.end()) {
+    Announce(
+      TitleText(),
+      std::format(
+        _("{} is showing on {}"), to_string(TitleText().Text()), it->mName));
+  }
 }
 
 void AppPage::RefreshTextSize(const std::shared_ptr<ITab>& tab) {

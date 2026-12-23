@@ -21,6 +21,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -49,6 +50,11 @@ struct KneeboardsPage : KneeboardsPageT<KneeboardsPage>,
   /// while the same profile is active. nullopt if it was undone elsewhere.
   static void OfferUndo(std::optional<DeletedKneeboard>);
 
+  /// Navigate with this to scroll to the buttons for use while flying
+  static constexpr std::wstring_view ShowWhileFlying {L"WhileFlying"};
+
+  void OnNavigatedTo(
+    const Microsoft::UI::Xaml::Navigation::NavigationEventArgs&);
   void OnNavigatedFrom(
     const Microsoft::UI::Xaml::Navigation::NavigationEventArgs&);
   void OnCardsSizeChanged(
