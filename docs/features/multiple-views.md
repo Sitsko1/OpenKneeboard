@@ -49,4 +49,4 @@ In VR, looking at a kneeboard makes it the active one: graphics tablets and bind
 
 To always use the first kneeboard instead, turn off "Change the active kneeboard by looking" in Settings -> Virtual Reality. You can change how close you need to look with "Look area" on the kneeboard's page.
 
-You can also bind a button or combination to swap the first two kneeboards in Settings -> Input, or use the [remote controls](../features/remote-controls.md), e.g. from Voice Attack or a StreamDeck.
+You can also bind a button or combination to swap the first two kneeboards in Settings -> Input, or use the [remote controls](../features/remote-controls.md), e.g. from Voice Attack or a StreamDeck. This also works without VR: [OpenKneeboard-Viewer](../how-to/OpenKneeboard-Viewer.md) shows the first kneeboard, so swapping shows the other one. You can also press `2` in the Viewer.

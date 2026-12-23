@@ -16,9 +16,7 @@ If the game supports OpenXR without using OpenComposite, use OpenXR instead. Ope
 
 ## Game crashes
 
-If OpenKneeboard's Games List, change 'Rendering API' from 'Auto-detect' to SteamVR or OpenXR; this isn't usually needed, but reduces the changes of incompatibilities with other programs. If the game is not in OpenKneeboard's game's list, ignore this - it isn't needed for SteamVR or OpenXR.
-
-If this does not solve the problem, try unplugging any graphics tablets (e.g. Wacom or Huion) and restarting OpenKneeboard. If that fixes the problem, please file a GitHub Issue.
+Try unplugging any graphics tablets (e.g. Wacom or Huion) and restarting OpenKneeboard. If that fixes the problem, please file a GitHub Issue.
 
 ## Kneeboard is not visible
 
@@ -26,7 +24,6 @@ If this does not solve the problem, try unplugging any graphics tablets (e.g. Wa
 - Try binding a button to 'Recenter' in OpenKneeboard's Input settings; it usually works best to to use the same keys/buttons as you use for in-game VR recenter, then recenter once you're in-game.
 - Do not run OpenKneeboard or the game elevated/as administrator.
 - Follow the [additional steps](wmr-kneeboard-position.md) for WMR if you are using a WMR headset (e.g. HP Reverb G2).
-- If the game is in OpenKneeboard's games list, make sure the API is either set to 'Auto-detect', or 'SteamVR' or 'OpenXR' depending on what you want. If the game is not listed (or if the path is different) that's fine for SteamVR or OpenXR - in which case, ignore this step.
 - If you have a recent version of the Ultraleap driver, use [OpenXR API Layers GUI](https://github.com/fredemmott/OpenXR-API-Layers-GUI) to make the Ultraleap driver the last layer. This is required because current versions of the Ultraleap driver bypass any later layers.
 - If you have a Pico headset with SteamVR, due to [known issues](../compatibility/hardware.md) in Pico's SteamVR drivers, you may need to use alternatives to SteamVR, such as Steam Link or Virtual Desktop
 
