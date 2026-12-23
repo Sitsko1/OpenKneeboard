@@ -42,8 +42,8 @@ OpenKneeboard::fire_and_forget VRSettingsPage::RestoreDefaults(
   dialog.XamlRoot(this->XamlRoot());
   dialog.Title(box_value(to_hstring(_("Restore defaults?"))));
   dialog.Content(box_value(to_hstring(
-    _("Do you want to restore the default VR settings, "
-      "removing your preferences? Your kneeboards stay as they are."))));
+    _("This resets SteamVR support and changing the active kneeboard by "
+      "looking. OpenXR support and your kneeboards stay as they are."))));
   dialog.PrimaryButtonText(to_hstring(_("Restore Defaults")));
   dialog.CloseButtonText(to_hstring(_("Cancel")));
   dialog.DefaultButton(ContentDialogButton::Close);
