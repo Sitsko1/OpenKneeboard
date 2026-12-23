@@ -109,7 +109,7 @@
       <TextBlock
         Style="{StaticResource BodyTextBlockStyle}"
         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-        Text="Changes save automatically. Alt+Up or Alt+Down moves the selected app."/>
+        Text="Changes save automatically. Alt+Up or Alt+Down moves an app."/>
     </StackPanel>
     <StackPanel
       x:Name="Buttons"

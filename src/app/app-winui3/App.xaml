@@ -15,8 +15,9 @@
               <StaticResource x:Key="SystemChromeMediumColor" ResourceKey="SystemColorWindowColor"/>
               <StaticResource x:Key="SystemChromeMediumLowColor" ResourceKey="SystemColorWindowColor"/>
               <StaticResource x:Key="TextFillColorSecondary" ResourceKey="SystemColorWindowTextColor"/>
-              <!-- Our rows have a background of their own, so the highlight
-                   isn't behind their text and selection marker -->
+              <!-- For every ListView: the rows must have a background of their
+                   own, so that the highlight isn't behind their text and
+                   selection marker -->
               <SolidColorBrush x:Key="ListViewItemForegroundPointerOver" Color="{ThemeResource SystemColorWindowTextColor}"/>
               <SolidColorBrush x:Key="ListViewItemForegroundPressed" Color="{ThemeResource SystemColorWindowTextColor}"/>
               <SolidColorBrush x:Key="ListViewItemForegroundSelected" Color="{ThemeResource SystemColorWindowTextColor}"/>
