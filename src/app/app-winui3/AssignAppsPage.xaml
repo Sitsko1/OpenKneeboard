@@ -59,6 +59,7 @@
           Glyph="&#xE76F;"/>
         <FontIcon
           Grid.Column="1"
+          FontFamily="{StaticResource AppSymbolFontFamily}"
           FontSize="16"
           Glyph="{x:Bind Glyph, Mode=OneWay}"/>
         <TextBlock
@@ -83,6 +84,7 @@
         ColumnDefinitions="Auto,*,Auto"
         Style="{StaticResource RowStyle}">
         <FontIcon
+          FontFamily="{StaticResource AppSymbolFontFamily}"
           FontSize="16"
           Glyph="{x:Bind Glyph, Mode=OneWay}"/>
         <TextBlock

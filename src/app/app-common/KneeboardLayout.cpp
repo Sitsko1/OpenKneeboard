@@ -139,6 +139,60 @@ std::optional<std::array<Point, 4>> ProjectKneeboard(
   return ret;
 }
 
+std::optional<PageProjection> PageProjection::ForCorners(
+  const std::span<const Point, 4> corners,
+  const float minArea) {
+  float area = 0;
+  for (std::size_t i = 0; i < 4; ++i) {
+    const auto& a = corners[i];
+    const auto& b = corners[(i + 1) % 4];
+    area += ((a.mX * b.mY) - (b.mX * a.mY)) / 2;
+  }
+  // Clockwise, as down is positive. It's negative from behind.
+  if (!(area >= minArea && area > 0)) {
+    return std::nullopt;
+  }
+  // The usual square to quadrilateral projection
+  const auto& topLeft = corners[0];
+  const auto& topRight = corners[1];
+  const auto& bottomRight = corners[2];
+  const auto& bottomLeft = corners[3];
+  const Point a {topRight.mX - bottomRight.mX, topRight.mY - bottomRight.mY};
+  const Point b {
+    bottomLeft.mX - bottomRight.mX, bottomLeft.mY - bottomRight.mY};
+  const Point sum {
+    topLeft.mX - topRight.mX + bottomRight.mX - bottomLeft.mX,
+    topLeft.mY - topRight.mY + bottomRight.mY - bottomLeft.mY,
+  };
+  const auto divisor = (a.mX * b.mY) - (b.mX * a.mY);
+  if (std::abs(divisor) < 1e-3f) {
+    return std::nullopt;
+  }
+  PageProjection ret;
+  const auto x = ((sum.mX * b.mY) - (b.mX * sum.mY)) / divisor;
+  const auto y = ((a.mX * sum.mY) - (sum.mX * a.mY)) / divisor;
+  ret.mPerspectiveX = x;
+  ret.mPerspectiveY = y;
+  ret.mOrigin = topLeft;
+  ret.mRight = {
+    topRight.mX - topLeft.mX + (x * topRight.mX),
+    topRight.mY - topLeft.mY + (x * topRight.mY),
+  };
+  ret.mDown = {
+    bottomLeft.mX - topLeft.mX + (y * bottomLeft.mX),
+    bottomLeft.mY - topLeft.mY + (y * bottomLeft.mY),
+  };
+  return ret;
+}
+
+Point PageProjection::Project(const float x, const float y) const {
+  const auto depth = 1 + (mPerspectiveX * x) + (mPerspectiveY * y);
+  return {
+    (mOrigin.mX + (mRight.mX * x) + (mDown.mX * y)) / depth,
+    (mOrigin.mY + (mRight.mY * x) + (mDown.mY * y)) / depth,
+  };
+}
+
 Vec3 GetDirection(const SeatCamera& camera, Point point) {
   const auto sin = std::sin(CameraPitch);
   const auto cos = std::cos(CameraPitch);

@@ -110,7 +110,7 @@ DCSAircraftTab::~DCSAircraftTab() { this->RemoveAllEventListeners(); }
 
 std::string DCSAircraftTab::GetGlyph() const { return GetStaticGlyph(); }
 
-std::string DCSAircraftTab::GetStaticGlyph() { return "\uE709"; }
+std::string DCSAircraftTab::GetStaticGlyph() { return "\uF8EF"; }
 
 task<void> DCSAircraftTab::Reload() {
   mPaths = {};

@@ -10,6 +10,7 @@
 #include "pch.h"
 // clang-format on
 
+#include "CockpitDrawing.h"
 #include "KneeboardControls.h"
 #include "KneeboardLayoutPage.g.h"
 
@@ -29,6 +30,7 @@
 #include <set>
 #include <span>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -93,6 +95,7 @@ struct KneeboardLayoutPage : KneeboardLayoutPageT<KneeboardLayoutPage>,
     /// is only a line
     Microsoft::UI::Xaml::Shapes::Polygon mTarget {nullptr};
     Microsoft::UI::Xaml::Shapes::Polygon mPolygon {nullptr};
+    std::optional<PageDrawing> mPage;
     Microsoft::UI::Xaml::Controls::Border mLabel {nullptr};
     Microsoft::UI::Xaml::Controls::TextBlock mName {nullptr};
   };
@@ -136,6 +139,8 @@ struct KneeboardLayoutPage : KneeboardLayoutPageT<KneeboardLayoutPage>,
 
   OpenKneeboard::KneeboardLayout::SeatCamera mSeat {};
   OpenKneeboard::KneeboardLayout::AboveCamera mAbove {};
+  /// What the cockpit from above was last drawn for: scale, and center
+  std::tuple<float, float, float> mDrawnAbove {};
   std::vector<Board> mBoards;
   std::array<Microsoft::UI::Xaml::Controls::Grid, 4> mCornerGrips {
     nullptr,

@@ -68,6 +68,11 @@ MenuFlyoutItem MakeItem(
   if (!glyph.empty()) {
     FontIcon icon;
     icon.Glyph(winrt::to_hstring(glyph));
+    // Default styles don't reach into the menu
+    icon.FontFamily(Application::Current()
+                      .Resources()
+                      .Lookup(winrt::box_value(L"AppSymbolFontFamily"))
+                      .as<Media::FontFamily>());
     item.Icon(icon);
   }
   item.Click([onClick = std::move(onClick)](auto&&, auto&&) { onClick(); });

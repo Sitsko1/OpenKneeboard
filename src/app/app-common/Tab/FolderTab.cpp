@@ -72,7 +72,7 @@ bool FolderTab::HasPlainText() const {
 
 std::string FolderTab::GetGlyph() const { return GetStaticGlyph(); }
 
-std::string FolderTab::GetStaticGlyph() { return "\uE838"; }
+std::string FolderTab::GetStaticGlyph() { return "\uF8EC"; }
 
 task<void> FolderTab::Reload() { return mPageSource->Reload(); }
 

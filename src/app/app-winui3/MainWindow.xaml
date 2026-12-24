@@ -92,14 +92,14 @@
           x:Name="AppsNavItem"
           Content="Apps">
           <NavigationViewItem.Icon>
-            <FontIcon Glyph="&#xE71D;"/>
+            <FontIcon Glyph="&#xF8E1;"/>
           </NavigationViewItem.Icon>
         </NavigationViewItem>
         <NavigationViewItem
           x:Name="KneeboardsNavItem"
           Content="Kneeboards">
           <NavigationViewItem.Icon>
-            <FontIcon Glyph="&#xE7C3;"/>
+            <FontIcon Glyph="&#xF8E0;"/>
           </NavigationViewItem.Icon>
         </NavigationViewItem>
       </NavigationView.MenuItems>

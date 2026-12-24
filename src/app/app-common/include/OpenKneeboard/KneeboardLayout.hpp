@@ -14,6 +14,7 @@
 #include <array>
 #include <cstddef>
 #include <optional>
+#include <span>
 #include <vector>
 
 /** Saved VR positions to a drawing, and mouse drags back to positions.
@@ -52,6 +53,24 @@ std::optional<Point> Project(const SeatCamera&, const Vec3&);
 /// project, or if its center is outside the drawing.
 std::optional<std::array<Point, 4>>
 ProjectKneeboard(const SeatCamera&, const VRPose&, Geometry2D::Size<float>);
+/// Points of a page, from 0 to 1, to where they are in a drawing
+class PageProjection final {
+ public:
+  /// The corners are in the order of `GetCorners`. Empty if it's smaller than
+  /// this, or seen from behind.
+  static std::optional<PageProjection> ForCorners(
+    std::span<const Point, 4>,
+    float minArea);
+  Point Project(float x, float y) const;
+
+ private:
+  PageProjection() = default;
+  Point mOrigin;
+  Point mRight;
+  Point mDown;
+  float mPerspectiveX {};
+  float mPerspectiveY {};
+};
 /// Unit vector from the eyes through a point of the drawing
 Vec3 GetDirection(const SeatCamera&, Point);
 

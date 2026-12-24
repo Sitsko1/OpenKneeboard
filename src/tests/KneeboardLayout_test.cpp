@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numbers>
 
@@ -69,6 +70,48 @@ TEST(KneeboardLayout, DirectionInvertsProject) {
     ASSERT_TRUE(p);
     ExpectNear(GetDirection(Cam(), *p) * v.Length(), v);
   }
+}
+
+TEST(KneeboardLayout, PageCornersAreTheKneeboardsCorners) {
+  const std::array<Point, 4> corners {
+    Point {10, 10}, Point {90, 20}, Point {110, 120}, Point {0, 100}};
+  const auto page = PageProjection::ForCorners(corners, 300);
+  ASSERT_TRUE(page);
+  const std::array<Point, 4> projected {
+    page->Project(0, 0),
+    page->Project(1, 0),
+    page->Project(1, 1),
+    page->Project(0, 1)};
+  for (std::size_t i = 0; i < 4; ++i) {
+    EXPECT_NEAR(projected[i].mX, corners[i].mX, 1e-3f);
+    EXPECT_NEAR(projected[i].mY, corners[i].mY, 1e-3f);
+  }
+}
+
+TEST(KneeboardLayout, PageHasPerspective) {
+  // A point halfway down a page that lies flat is where the seat view has it
+  const auto at = [](const float x, const float z) {
+    return *Project(Cam(), {x, -0.6f, z});
+  };
+  const std::array<Point, 4> corners {
+    at(-0.1f, -0.7f), at(0.1f, -0.7f), at(0.1f, -0.4f), at(-0.1f, -0.4f)};
+  const auto page = PageProjection::ForCorners(corners, 300);
+  ASSERT_TRUE(page);
+  const auto middle = page->Project(0.5f, 0.5f);
+  EXPECT_NEAR(middle.mX, at(0, -0.55f).mX, 0.01f);
+  EXPECT_NEAR(middle.mY, at(0, -0.55f).mY, 0.01f);
+}
+
+TEST(KneeboardLayout, NoPageFromBehindOrTooSmall) {
+  const std::array<Point, 4> front {
+    Point {0, 0}, Point {20, 0}, Point {20, 20}, Point {0, 20}};
+  const std::array<Point, 4> back {
+    Point {20, 0}, Point {0, 0}, Point {0, 20}, Point {20, 20}};
+  const std::array<Point, 4> line {};
+  EXPECT_TRUE(PageProjection::ForCorners(front, 300));
+  EXPECT_FALSE(PageProjection::ForCorners(front, 500));
+  EXPECT_FALSE(PageProjection::ForCorners(back, 300));
+  EXPECT_FALSE(PageProjection::ForCorners(line, 0));
 }
 
 TEST(KneeboardLayout, SeatDragKeepsDistanceAndRotation) {

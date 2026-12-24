@@ -90,19 +90,19 @@ bool SingleFileTab::HasPlainText() const { return static_cast<bool>(mText); }
 std::string SingleFileTab::GetGlyph() const {
   switch (mKind) {
     case Kind::PDFFile:
-      return "\uEA90";
+      return "\uF8E8";
     case Kind::ImageFile:
-      return "\uE91B";
+      return "\uF8E9";
     case Kind::PlainTextFile:
-      return "\uE8A5";
+      return "\uF8E7";
     case Kind::HTMLFile:
-      return "\ueb41";
+      return "\uF8EA";
     default:
       return "";
   }
 }
 
-std::string SingleFileTab::GetStaticGlyph() { return "\ue8e5"; }
+std::string SingleFileTab::GetStaticGlyph() { return "\uF8E7"; }
 
 std::filesystem::path SingleFileTab::GetPath() const { return mPath; }
 

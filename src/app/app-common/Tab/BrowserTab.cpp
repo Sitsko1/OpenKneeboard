@@ -48,7 +48,7 @@ std::string BrowserTab::GetGlyph() const { return GetStaticGlyph(); }
 
 std::string BrowserTab::GetStaticGlyph() {
   // Website
-  return {"\ueb41"};
+  return {"\uF8EB"};
 }
 
 task<void> BrowserTab::Reload() {
