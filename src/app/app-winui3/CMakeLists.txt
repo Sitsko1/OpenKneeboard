@@ -106,14 +106,16 @@ target_include_directories(
   "${CMAKE_CURRENT_SOURCE_DIR}"
 )
 
-# App.xaml refers to it as `ms-appx:///`: next to the executable
-set(ICON_FONT "${CMAKE_SOURCE_DIR}/assets/icons/OpenKneeboardIcons.ttf")
-add_custom_command(
-  OUTPUT "${BUILD_OUT_BINDIR}/OpenKneeboardIcons.ttf"
-  COMMAND "${CMAKE_COMMAND}" -E copy "${ICON_FONT}" "${BUILD_OUT_BINDIR}/OpenKneeboardIcons.ttf"
-  DEPENDS "${ICON_FONT}"
+# App.xaml refers to these as `ms-appx:///`: next to the executable
+ok_add_runtime_files(
+  copy-app-assets
+  "${CMAKE_SOURCE_DIR}/assets/icons/OpenKneeboardIcons.ttf"
+  "${CMAKE_SOURCE_DIR}/assets/cockpit/CockpitFromAbove-dark.png"
+  "${CMAKE_SOURCE_DIR}/assets/cockpit/CockpitFromAbove-light.png"
+  "${CMAKE_SOURCE_DIR}/assets/cockpit/CockpitFromSeat-dark.png"
+  "${CMAKE_SOURCE_DIR}/assets/cockpit/CockpitFromSeat-light.png"
 )
-target_sources(OpenKneeboard-App-WinUI3 PRIVATE "${BUILD_OUT_BINDIR}/OpenKneeboardIcons.ttf")
+add_dependencies(OpenKneeboard-App-WinUI3 copy-app-assets)
 
 set(BUILD_TIME_MARKER_FILE "${CMAKE_CURRENT_BINARY_DIR}/openkneeboard-build-time-marker.hpp")
 add_custom_command(

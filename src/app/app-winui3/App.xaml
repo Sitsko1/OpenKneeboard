@@ -11,6 +11,9 @@
           <ResourceDictionary.ThemeDictionaries>
             <!-- For CockpitDrawing.cpp -->
             <ResourceDictionary x:Key="Light">
+              <BitmapImage x:Key="CockpitFromSeatImage" UriSource="ms-appx:///CockpitFromSeat-light.png"/>
+              <BitmapImage x:Key="CockpitFromAboveImage" UriSource="ms-appx:///CockpitFromAbove-light.png"/>
+              <Visibility x:Key="CockpitImageVisibility">Visible</Visibility>
               <LinearGradientBrush x:Key="SeatOutsideBrush" StartPoint="0,0" EndPoint="0,1">
                 <GradientStop Offset="0" Color="#BBD6E6"/>
                 <GradientStop Offset="1" Color="#DCEBF3"/>
@@ -42,6 +45,9 @@
               <SolidColorBrush x:Key="PageClipBrush" Color="#7B8992"/>
             </ResourceDictionary>
             <ResourceDictionary x:Key="Dark">
+              <BitmapImage x:Key="CockpitFromSeatImage" UriSource="ms-appx:///CockpitFromSeat-dark.png"/>
+              <BitmapImage x:Key="CockpitFromAboveImage" UriSource="ms-appx:///CockpitFromAbove-dark.png"/>
+              <Visibility x:Key="CockpitImageVisibility">Visible</Visibility>
               <LinearGradientBrush x:Key="SeatOutsideBrush" StartPoint="0,0" EndPoint="0,1">
                 <GradientStop Offset="0" Color="#5A7182"/>
                 <GradientStop Offset="1" Color="#8AA0AE"/>
@@ -90,6 +96,9 @@
               <SolidColorBrush x:Key="ListViewItemSelectionIndicatorPointerOverBrush" Color="{ThemeResource SystemColorHighlightColor}"/>
               <SolidColorBrush x:Key="ListViewItemSelectionIndicatorPressedBrush" Color="{ThemeResource SystemColorHighlightColor}"/>
               <!-- An outline drawing. Only the kneeboards stand out. -->
+              <BitmapImage x:Key="CockpitFromSeatImage" UriSource="ms-appx:///CockpitFromSeat-dark.png"/>
+              <BitmapImage x:Key="CockpitFromAboveImage" UriSource="ms-appx:///CockpitFromAbove-dark.png"/>
+              <Visibility x:Key="CockpitImageVisibility">Collapsed</Visibility>
               <SolidColorBrush x:Key="SeatOutsideBrush" Color="{ThemeResource SystemColorWindowColor}"/>
               <SolidColorBrush x:Key="SeatFrameBrush" Color="{ThemeResource SystemColorWindowColor}"/>
               <SolidColorBrush x:Key="SeatWallBrush" Color="{ThemeResource SystemColorWindowColor}"/>
@@ -144,6 +153,23 @@
            brushes, unlike the accent brush itself, stand out in high contrast. -->
       <Style x:Key="KneeboardDrawingStyle" TargetType="Canvas">
         <Setter Property="Background" Value="{ThemeResource SeatFloorBrush}"/>
+      </Style>
+      <!-- These cover the shapes, except in high contrast -->
+      <Style x:Key="CockpitImageStyle" TargetType="Image">
+        <Setter Property="Visibility" Value="{ThemeResource CockpitImageVisibility}"/>
+        <Setter Property="AutomationProperties.AccessibilityView" Value="Raw"/>
+      </Style>
+      <Style
+        x:Key="CockpitFromSeatStyle"
+        TargetType="Image"
+        BasedOn="{StaticResource CockpitImageStyle}">
+        <Setter Property="Source" Value="{ThemeResource CockpitFromSeatImage}"/>
+      </Style>
+      <Style
+        x:Key="CockpitFromAboveStyle"
+        TargetType="Image"
+        BasedOn="{StaticResource CockpitImageStyle}">
+        <Setter Property="Source" Value="{ThemeResource CockpitFromAboveImage}"/>
       </Style>
       <Style x:Key="SeatShapeStyle" TargetType="Shape">
         <Setter Property="Stroke" Value="{ThemeResource SeatLineBrush}"/>

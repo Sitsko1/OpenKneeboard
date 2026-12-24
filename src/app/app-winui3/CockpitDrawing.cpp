@@ -86,6 +86,21 @@ class CockpitDrawing final {
   Projection mProject;
 };
 
+/// One of assets/cockpit, which are drawn for the cameras of `KneeboardLayout`.
+/// It covers the shapes, which are for high contrast.
+void AddImage(
+  const Canvas& canvas,
+  const wchar_t* style,
+  const Windows::Foundation::Rect& rect) {
+  Image image;
+  image.Style(GetAppStyle(style));
+  image.Width(rect.Width);
+  image.Height(rect.Height);
+  Canvas::SetLeft(image, rect.X);
+  Canvas::SetTop(image, rect.Y);
+  canvas.Children().Append(image);
+}
+
 /// A horizontal rectangle
 Outline
 MakeRect(float left, float right, float front, float back, float y = 0) {
@@ -481,6 +496,9 @@ void DrawSeat(const Canvas& canvas, const SeatCamera& camera) {
     1);
   drawing.AddPair(MakeLeg(), L"SeatLegStyle", 1);
   AddStick(drawing, camera, isDetailed);
+  if (isDetailed) {
+    AddImage(canvas, L"CockpitFromSeatStyle", {0, 0, width, height});
+  }
 }
 
 void DrawCockpitFromAbove(const Canvas& canvas, const AboveCamera& camera) {
@@ -540,6 +558,18 @@ void DrawCockpitFromAbove(const Canvas& canvas, const AboveCamera& camera) {
       {0.06f * std::cos(angle), 0, -0.03f - (0.04f * std::sin(angle))});
   }
   drawing.Add(Join(front, back), L"SeatVisorStyle");
+
+  // It's 1.5 by 2.5 meters, with the pilot's head 1.3 meters from the top
+  const auto scale = camera.mScale;
+  AddImage(
+    canvas,
+    L"CockpitFromAboveStyle",
+    {
+      camera.mCenterX - (0.75f * scale),
+      camera.mCenterY - (1.3f * scale),
+      1.5f * scale,
+      2.5f * scale,
+    });
 }
 
 namespace {
